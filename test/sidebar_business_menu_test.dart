@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -64,10 +65,41 @@ void main() {
     expect(find.text('播放列表业务菜单内容'), findsNothing);
     expect(find.text('游戏库'), findsWidgets);
 
-    await tester.tap(find.byKey(const ValueKey('sidebar-mode-business')));
+    // 侧栏切换条悬停与选中的高亮矩形、内边距、圆角与字重保持一致。
+    final Finder businessTab = find.byKey(const ValueKey('sidebar-mode-business'));
+    final TestGesture mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(businessTab));
+    await tester.pumpAndSettle();
+    Rect highlightRect() => tester.getRect(
+      find.descendant(of: businessTab, matching: find.byType(AnimatedContainer)),
+    );
+    AnimatedContainer highlightBox() => tester.widget<AnimatedContainer>(
+      find.descendant(of: businessTab, matching: find.byType(AnimatedContainer)),
+    );
+    FontWeight? labelWeight() => tester
+        .widget<Text>(
+          find.descendant(of: businessTab, matching: find.text('播放列表')),
+        )
+        .style
+        ?.fontWeight;
+    final Rect hoverRect = highlightRect();
+    final AnimatedContainer hoverBox = highlightBox();
+    final FontWeight? hoverWeight = labelWeight();
+
+    await tester.tap(businessTab);
     await tester.pump();
     await advance(tester, steps: 20);
     expect(find.text('播放列表业务菜单内容'), findsOneWidget);
+    expect(highlightRect(), hoverRect);
+    final AnimatedContainer selectedBox = highlightBox();
+    expect(selectedBox.padding, hoverBox.padding);
+    expect(
+      (selectedBox.decoration! as BoxDecoration).borderRadius,
+      (hoverBox.decoration! as BoxDecoration).borderRadius,
+    );
+    expect(labelWeight(), hoverWeight);
 
     controller.syncBusinessMenuAvailability(false);
     await tester.pump();

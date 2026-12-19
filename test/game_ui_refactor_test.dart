@@ -189,6 +189,45 @@ void main() {
       expect(find.byType(AppPillTabBar), findsOneWidget);
       expect(find.text('测试游戏'), findsOneWidget);
 
+      // 悬停与选中同一项时，高亮层矩形、内边距、圆角与字重保持一致。
+      final Finder categoryTab = find.byKey(const ValueKey('app-pill-tab-分类'));
+      final TestGesture mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(categoryTab));
+      await tester.pumpAndSettle();
+      Rect highlightRectOf(String label) => tester.getRect(
+        find.descendant(
+          of: find.byKey(ValueKey('app-pill-tab-$label')),
+          matching: find.byType(AnimatedContainer),
+        ),
+      );
+      AnimatedContainer highlightBoxOf(String label) =>
+          tester.widget<AnimatedContainer>(
+            find.descendant(
+              of: find.byKey(ValueKey('app-pill-tab-$label')),
+              matching: find.byType(AnimatedContainer),
+            ),
+          );
+      final Rect hoverRect = highlightRectOf('分类');
+      final AnimatedContainer hoverBox = highlightBoxOf('分类');
+      final FontWeight? hoverWeight =
+          tester.widget<Text>(find.text('分类')).style?.fontWeight;
+      await tester.tap(categoryTab);
+      await tester.pumpAndSettle();
+      expect(find.text('RPG'), findsOneWidget);
+      expect(highlightRectOf('分类'), hoverRect);
+      final AnimatedContainer selectedBox = highlightBoxOf('分类');
+      expect(selectedBox.padding, hoverBox.padding);
+      expect(
+        (selectedBox.decoration! as BoxDecoration).borderRadius,
+        (hoverBox.decoration! as BoxDecoration).borderRadius,
+      );
+      expect(
+        tester.widget<Text>(find.text('分类')).style?.fontWeight,
+        hoverWeight,
+      );
+
       await tester.tap(find.byKey(const ValueKey('app-pill-tab-概览')));
       await tester.pumpAndSettle();
       expect(find.text('今日游玩'), findsOneWidget);
@@ -357,13 +396,34 @@ void main() {
       addTearDown(mouse.removePointer);
       await mouse.moveTo(tester.getCenter(find.byKey(const ValueKey('app-pill-tab-编辑'))));
       await tester.pumpAndSettle();
+      final Finder editTab = find.byKey(const ValueKey('app-pill-tab-编辑'));
       final AnimatedContainer hovered = tester.widget<AnimatedContainer>(
-        find.descendant(
-          of: find.byKey(const ValueKey('app-pill-tab-编辑')),
-          matching: find.byType(AnimatedContainer),
-        ),
+        find.descendant(of: editTab, matching: find.byType(AnimatedContainer)),
       );
       expect((hovered.decoration! as BoxDecoration).color, s.surfaceHover);
+      final Rect hoverRect = tester.getRect(
+        find.descendant(of: editTab, matching: find.byType(AnimatedContainer)),
+      );
+      final FontWeight? hoverWeight =
+          tester.widget<Text>(find.text('编辑')).style?.fontWeight;
+      await tester.tap(editTab);
+      await tester.pumpAndSettle();
+      final AnimatedContainer selected = tester.widget<AnimatedContainer>(
+        find.descendant(of: editTab, matching: find.byType(AnimatedContainer)),
+      );
+      expect((selected.decoration! as BoxDecoration).color, s.accentContainer);
+      expect(
+        tester.getRect(
+          find.descendant(of: editTab, matching: find.byType(AnimatedContainer)),
+        ),
+        hoverRect,
+      );
+      expect(selected.padding, hovered.padding);
+      expect(
+        (selected.decoration! as BoxDecoration).borderRadius,
+        (hovered.decoration! as BoxDecoration).borderRadius,
+      );
+      expect(tester.widget<Text>(find.text('编辑')).style?.fontWeight, hoverWeight);
       await _flushDetailDisposeTimer(tester);
     });
 

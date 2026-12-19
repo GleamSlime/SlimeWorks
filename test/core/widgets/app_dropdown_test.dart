@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
@@ -51,6 +52,144 @@ void main() {
     expect(lastItem, findsOneWidget);
     expect(tester.getBottomLeft(lastItem).dy, lessThan(900));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('下拉菜单选中项与悬停项高亮矩形一致，选中态不再铺满整行', (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: Center(
+            child: AppDropdownButton<String>(
+              value: 'updatedAt_desc',
+              items: const <DropdownMenuItem<String>>[
+                DropdownMenuItem<String>(value: 'updatedAt_desc', child: Text('最近更新')),
+                DropdownMenuItem<String>(value: 'name_asc', child: Text('名称 A-Z')),
+                DropdownMenuItem<String>(value: 'rating_desc', child: Text('评分高到低')),
+                DropdownMenuItem<String>(value: 'last_played_desc', child: Text('最近游玩')),
+              ],
+              onChanged: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('最近更新'));
+    await tester.pumpAndSettle();
+
+    final BuildContext menuContext = tester.element(find.text('最近游玩').last);
+    final AppSemantic s = AppSemantic.of(menuContext);
+    Finder highlightFinder(String label) => find
+        .ancestor(
+          of: find.text(label).last,
+          matching: find.byType(AnimatedContainer),
+        )
+        .first;
+    AnimatedContainer highlightBox(String label) =>
+        tester.widget<AnimatedContainer>(highlightFinder(label));
+    Rect highlightRect(String label) => tester.getRect(highlightFinder(label));
+
+    final Rect selectedRect = highlightRect('最近更新');
+    final AnimatedContainer selectedBox = highlightBox('最近更新');
+    expect((selectedBox.decoration! as BoxDecoration).color, s.accentContainer);
+
+    // 悬停另一项：高亮矩形尺寸与水平位置必须与选中项完全一致。
+    final TestGesture mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.text('最近游玩').last));
+    await tester.pumpAndSettle();
+    final Rect hoverRect = highlightRect('最近游玩');
+    final AnimatedContainer hoverBox = highlightBox('最近游玩');
+    expect((hoverBox.decoration! as BoxDecoration).color, s.surfaceHover);
+    expect(hoverRect.size, selectedRect.size);
+    expect(hoverRect.left, selectedRect.left);
+    expect(hoverRect.right, selectedRect.right);
+    expect(selectedBox.padding, hoverBox.padding);
+    expect(
+      (selectedBox.decoration! as BoxDecoration).borderRadius,
+      (hoverBox.decoration! as BoxDecoration).borderRadius,
+    );
+
+    // 悬停选中项本身时高亮矩形不偏移。
+    await mouse.moveTo(tester.getCenter(find.text('最近更新').last));
+    await tester.pumpAndSettle();
+    expect(highlightRect('最近更新'), selectedRect);
+  });
+
+  testWidgets('表单下拉选中项高亮跟随当前值并与悬停几何一致', (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: const Scaffold(
+          body: Form(
+            child: Center(
+              child: AppDropdownFormField<int>(
+                initialValue: 1,
+                items: <DropdownMenuItem<int>>[
+                  DropdownMenuItem<int>(value: 1, child: Text('不删除')),
+                  DropdownMenuItem<int>(value: 2, child: Text('永久删除')),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Finder highlightFinder(String label) => find
+        .ancestor(
+          of: find.text(label).last,
+          matching: find.byType(AnimatedContainer),
+        )
+        .first;
+    AnimatedContainer highlightBox(String label) =>
+        tester.widget<AnimatedContainer>(highlightFinder(label));
+    BoxDecoration decorationOf(String label) =>
+        highlightBox(label).decoration! as BoxDecoration;
+
+    await tester.tap(find.text('不删除'));
+    await tester.pumpAndSettle();
+    final BuildContext menuContext = tester.element(find.text('永久删除').last);
+    final AppSemantic s = AppSemantic.of(menuContext);
+    expect(decorationOf('不删除').color, s.accentContainer);
+    final Rect selectedRect = tester.getRect(highlightFinder('不删除'));
+
+    await tester.tap(find.text('永久删除').last);
+    await tester.pumpAndSettle();
+
+    // 重新打开后高亮跟随表单内部的新值，且几何与悬停项一致。
+    await tester.tap(find.text('永久删除').first);
+    await tester.pumpAndSettle();
+    expect(decorationOf('永久删除').color, s.accentContainer);
+    final Rect newSelectedRect = tester.getRect(highlightFinder('永久删除'));
+    final TestGesture mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.text('不删除').last));
+    await tester.pumpAndSettle();
+    final Rect hoverRect = tester.getRect(highlightFinder('不删除'));
+    expect(decorationOf('不删除').color, s.surfaceHover);
+    expect(hoverRect.size, selectedRect.size);
+    expect(hoverRect.size, newSelectedRect.size);
+    expect(hoverRect.left, newSelectedRect.left);
+    expect(
+      (highlightBox('不删除').decoration! as BoxDecoration).borderRadius,
+      (highlightBox('永久删除').decoration! as BoxDecoration).borderRadius,
+      reason: '选中与悬停仅背景色不同，圆角等几何必须一致',
+    );
+    expect(highlightBox('不删除').padding, highlightBox('永久删除').padding);
   });
 
   testWidgets('暗色主题使用暗色实色菜单，而不是透明 canvas', (tester) async {

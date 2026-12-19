@@ -26,6 +26,40 @@ BoxDecoration _itemDecoration(WidgetTester tester, String label) {
   return container.decoration! as BoxDecoration;
 }
 
+/// 读取高亮层（AnimatedContainer）的矩形，用于断言选中/悬停几何一致。
+Rect _highlightRect(WidgetTester tester, String label) {
+  return tester.getRect(
+    find.descendant(
+      of: find.byKey(ValueKey('app-pill-tab-$label')),
+      matching: find.byType(AnimatedContainer),
+    ),
+  );
+}
+
+/// 读取指定键高亮层的矩形。
+Rect _highlightRectByKey(WidgetTester tester, Key key) {
+  return tester.getRect(
+    find.descendant(of: find.byKey(key), matching: find.byType(AnimatedContainer)),
+  );
+}
+
+/// 读取高亮层组件，用于比较内边距与边框宽度。
+AnimatedContainer _highlightBox(WidgetTester tester, String label) {
+  return tester.widget<AnimatedContainer>(
+    find.descendant(
+      of: find.byKey(ValueKey('app-pill-tab-$label')),
+      matching: find.byType(AnimatedContainer),
+    ),
+  );
+}
+
+/// 读取指定键的高亮层组件。
+AnimatedContainer _highlightBoxByKey(WidgetTester tester, Key key) {
+  return tester.widget<AnimatedContainer>(
+    find.descendant(of: find.byKey(key), matching: find.byType(AnimatedContainer)),
+  );
+}
+
 void main() {
   group('AppPillTabBar 公共胶囊页签', () {
     testWidgets('文字可见，选中态/悬停水洗/圆角/间距与对比度符合规范', (tester) async {
@@ -102,6 +136,93 @@ void main() {
       expect(selected, 1);
       expect(_itemDecoration(tester, '游戏库').color, s.accentContainer);
       expect(_itemDecoration(tester, '概览').color, isNot(s.accentContainer));
+    });
+
+    testWidgets('选中态与悬停态高亮层矩形、内边距与字重完全一致', (tester) async {
+      int selected = 0;
+      const List<String> labels = <String>['概览', '游戏库', '设置'];
+      await pumpAppPage(
+        tester,
+        StatefulBuilder(
+          builder: (BuildContext context, void Function(void Function()) setState) {
+            return Center(
+              child: SizedBox(
+                width: 420,
+                child: AppPillTabBar(
+                  items: const <AppTabItem>[
+                    AppTabItem(label: '概览'),
+                    AppTabItem(label: '游戏库'),
+                    AppTabItem(label: '设置'),
+                  ],
+                  selectedIndex: selected,
+                  onSelected: (int index) => setState(() => selected = index),
+                ),
+              ),
+            );
+          },
+        ),
+        size: const Size(800, 400),
+        designSize: const Size(800, 400),
+      );
+      await tester.pumpAndSettle();
+
+      final Map<String, Rect> initialItemRects = <String, Rect>{
+        for (final String label in labels)
+          label: tester.getRect(find.byKey(ValueKey('app-pill-tab-$label'))),
+      };
+      final Rect selectedRect = _highlightRect(tester, '概览');
+      final AnimatedContainer selectedBox = _highlightBox(tester, '概览');
+      final TextStyle selectedStyle = tester.widget<Text>(find.text('概览')).style!;
+
+      final TestGesture mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+
+      // 悬停「游戏库」：记录悬停高亮矩形与样式。
+      await mouse.moveTo(tester.getCenter(find.byKey(const ValueKey('app-pill-tab-游戏库'))));
+      await tester.pumpAndSettle();
+      final Rect hoverRect = _highlightRect(tester, '游戏库');
+      final AnimatedContainer hoverBox = _highlightBox(tester, '游戏库');
+      final TextStyle hoverStyle = tester.widget<Text>(find.text('游戏库')).style!;
+      expect(hoverBox.padding, selectedBox.padding);
+      expect(
+        (hoverBox.decoration! as BoxDecoration).borderRadius,
+        (selectedBox.decoration! as BoxDecoration).borderRadius,
+      );
+      expect(
+        (hoverBox.decoration! as BoxDecoration).border!.top.width,
+        (selectedBox.decoration! as BoxDecoration).border!.top.width,
+      );
+      expect(hoverStyle.fontWeight, selectedStyle.fontWeight);
+      expect(hoverStyle.fontSize, selectedStyle.fontSize);
+
+      // 点击同一项后选中：高亮矩形必须与悬停时完全一致，其他项位置不抖动。
+      await tester.tap(find.byKey(const ValueKey('app-pill-tab-游戏库')));
+      await tester.pumpAndSettle();
+      expect(selected, 1);
+      expect(_highlightRect(tester, '游戏库'), hoverRect);
+      for (final String label in labels) {
+        expect(
+          tester.getRect(find.byKey(ValueKey('app-pill-tab-$label'))),
+          initialItemRects[label],
+          reason: '$label 选中切换后位置不应变化',
+        );
+      }
+
+      // 原选中项变为未选中后悬停：高亮矩形仍等于它选中时的矩形。
+      await mouse.moveTo(tester.getCenter(find.byKey(const ValueKey('app-pill-tab-概览'))));
+      await tester.pumpAndSettle();
+      expect(_highlightRect(tester, '概览'), selectedRect);
+      final AnimatedContainer hoveredOld = _highlightBox(tester, '概览');
+      expect(hoveredOld.padding, selectedBox.padding);
+      expect(
+        (hoveredOld.decoration! as BoxDecoration).borderRadius,
+        (selectedBox.decoration! as BoxDecoration).borderRadius,
+      );
+      expect(
+        tester.widget<Text>(find.text('概览')).style!.fontWeight,
+        selectedStyle.fontWeight,
+      );
     });
 
     testWidgets('工具栏按推荐高度预留时文字不被裁掉，字号放大同样成立', (tester) async {
@@ -252,12 +373,39 @@ void main() {
         _itemDecorationByKey(tester, const ValueKey('sidebar-mode-business')).color,
         s.surfaceHover,
       );
+      final Rect hoverRect = _highlightRectByKey(
+        tester,
+        const ValueKey('sidebar-mode-business'),
+      );
+      final AnimatedContainer hoverBox = _highlightBoxByKey(
+        tester,
+        const ValueKey('sidebar-mode-business'),
+      );
+      final TextStyle hoverStyle = tester.widget<Text>(find.text('播放列表')).style!;
       await tester.tap(find.byKey(const ValueKey('sidebar-mode-business')));
       await tester.pumpAndSettle();
       expect(selected, 1);
       expect(
         _itemDecorationByKey(tester, const ValueKey('sidebar-mode-business')).color,
         s.accentContainer,
+      );
+      // 紧凑等分模式下选中与悬停的高亮几何同样保持一致。
+      expect(
+        _highlightRectByKey(tester, const ValueKey('sidebar-mode-business')),
+        hoverRect,
+      );
+      final AnimatedContainer selectedBox = _highlightBoxByKey(
+        tester,
+        const ValueKey('sidebar-mode-business'),
+      );
+      expect(selectedBox.padding, hoverBox.padding);
+      expect(
+        (selectedBox.decoration! as BoxDecoration).borderRadius,
+        (hoverBox.decoration! as BoxDecoration).borderRadius,
+      );
+      expect(
+        tester.widget<Text>(find.text('播放列表')).style!.fontWeight,
+        hoverStyle.fontWeight,
       );
     });
 
