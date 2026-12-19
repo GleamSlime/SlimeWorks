@@ -59,6 +59,29 @@ class AboutRoute extends AppRouteData with $AboutRoute {
   }
 }
 
+/// 隐藏的自测实验室路由：不进侧栏，只从关于页连点版本号进入。
+class AboutLabRoute extends AppRouteData with $AboutLabRoute {
+  const AboutLabRoute();
+
+  @override
+  String get title => '自测实验室';
+
+  /// 明确不进入侧栏，只能从关于页隐藏手势或直达 URL 进入。
+  @override
+  StrokeIcon? get sidebarIcon => null;
+
+  /// 让侧栏选中态和面包屑都归到「关于」。
+  @override
+  String? get sidebarParent => '/about';
+
+  static const Permission routePermission = Permission.viewDashboard;
+
+  @override
+  Page<void> buildPage(BuildContext context, GoRouterState state) {
+    return AppRoutes.buildPage(context, state, const DebugLabScreen());
+  }
+}
+
 class SettingsRoute extends AppRouteData with $SettingsRoute {
   const SettingsRoute();
 
