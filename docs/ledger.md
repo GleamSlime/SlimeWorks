@@ -51,7 +51,7 @@ rust/
 | `/ledger?tab=<id>` | `LedgerScreen`（概览/明细/统计/待确认/账户/分类与标签/模板与定时/导入导出/设置） | 顶层唯一一格 |
 | `/ledger/records`、`/ledger/stats`、`/ledger/pending`、`/ledger/settings`、`/ledger/accounts`、`/ledger/organize`、`/ledger/templates`、`/ledger/data` | 旧路径兼容，重定向到 `/ledger?tab=<末段>` | 不进侧栏 |
 
-侧栏只露"流水账"一格，所有子页面收敛为 `LedgerScreen` 单页内的胶囊页签（`AnimatedPillTabBar` + `TabBarView`，切换带过渡动画，页签状态保活）；旧子页面以嵌入模式（`EmbeddedScreenChrome` 隐藏各自顶栏）保留全部功能与数据。窄屏与手机仍由底部导航四个落点 + 中间"记一笔"进入，页签条在页面顶栏内横向滚动。两条导航的第一项都叫"概览"，同一个目的地不该有两种叫法。
+侧栏只露"流水账"一格，所有子页面收敛为 `LedgerScreen` 单页内的胶囊页签（`AppPillTabBar` / `AnimatedPillTabBar` + `TabBarView`，指示层随页面拖动连续插值、松手吸附，点击按 `AppMotion.base` 过渡，页签状态保活）；旧子页面以嵌入模式（`EmbeddedScreenChrome` 隐藏各自顶栏）保留全部功能与数据。窄屏与手机仍由底部导航四个落点 + 中间"记一笔"进入，页签条在页面顶栏内横向滚动。两条导航的第一项都叫"概览"，同一个目的地不该有两种叫法。
 
 设置页、账户页内的 `LedgerNavTile` 与待确认页空态入口在单页内直接切页签；单独复用旧页面时仍回落到原路由跳转。
 

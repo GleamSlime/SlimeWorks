@@ -324,7 +324,15 @@ void main() {
 
       final BuildContext barContext = tester.element(find.byType(AppPillTabBar));
       final AppSemantic s = AppSemantic.of(barContext);
-      expect(decorationOf('pill-stats').color, s.accentContainer);
+      BoxDecoration indicatorDecoration() {
+        final DecoratedBox box = tester.widget<DecoratedBox>(
+          find.byKey(const ValueKey('app-pill-tab-indicator')),
+        );
+        return box.decoration as BoxDecoration;
+      }
+
+      expect(indicatorDecoration().color, s.accentContainer);
+      expect(decorationOf('pill-stats').color, Colors.transparent);
       expect(decorationOf('pill-edit').color, Colors.transparent);
 
       final TestGesture mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -337,8 +345,18 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('pill-edit')));
       await tester.pumpAndSettle();
       expect(selected, 1);
-      expect(decorationOf('pill-edit').color, s.accentContainer);
-      expect(decorationOf('pill-stats').color, isNot(s.accentContainer));
+      expect(indicatorDecoration().color, s.accentContainer);
+      expect(
+        tester.getRect(find.byKey(const ValueKey('app-pill-tab-indicator'))),
+        tester.getRect(
+          find.descendant(
+            of: find.byKey(const ValueKey('pill-edit')),
+            matching: find.byType(AnimatedContainer),
+          ),
+        ),
+      );
+      expect(decorationOf('pill-edit').color, Colors.transparent);
+      expect(decorationOf('pill-stats').color, Colors.transparent);
     });
   });
 
@@ -411,7 +429,12 @@ void main() {
       final AnimatedContainer selected = tester.widget<AnimatedContainer>(
         find.descendant(of: editTab, matching: find.byType(AnimatedContainer)),
       );
-      expect((selected.decoration! as BoxDecoration).color, s.accentContainer);
+      final DecoratedBox indicator = tester.widget<DecoratedBox>(
+        find.byKey(const ValueKey('app-pill-tab-indicator')),
+      );
+      expect((indicator.decoration as BoxDecoration).color, s.accentContainer);
+      expect((selected.decoration! as BoxDecoration).color, Colors.transparent);
+      expect(tester.getRect(find.byKey(const ValueKey('app-pill-tab-indicator'))), hoverRect);
       expect(
         tester.getRect(
           find.descendant(of: editTab, matching: find.byType(AnimatedContainer)),

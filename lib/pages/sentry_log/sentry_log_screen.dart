@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
@@ -13,10 +12,10 @@ import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/sentry_settings_service.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
-import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
 
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/pages/sentry_log/components/app_log_terminal.dart';
@@ -83,7 +82,11 @@ class _SentryLogScreenState extends State<SentryLogScreen>
     if (!widget.deviceOnly) {
       _viewModel = Get.put(SentryLogViewModel());
       _appLogViewModel = Get.put(AppLogViewModel());
-      _tabController = TabController(length: 2, vsync: this);
+      _tabController = TabController(
+        length: 2,
+        vsync: this,
+        animationDuration: AppMotion.base,
+      );
       _sentrySettings = GetIt.instance.get<SentrySettingsService>();
     }
     _deviceLogViewModel = Get.put(
@@ -259,7 +262,7 @@ class _SentryLogScreenState extends State<SentryLogScreen>
                             viewModel: _viewModel!,
                             onFilterChanged: () => _viewModel!.applyFilter(),
                           ),
-                          _buildTabBar(context, theme, m, s),
+                          _buildTabBar(context, m),
                           SizedBox(height: m.kSpace12),
                           Expanded(
                             child: TabBarView(
@@ -280,82 +283,18 @@ class _SentryLogScreenState extends State<SentryLogScreen>
     );
   }
 
-  /// 构建毛玻璃风格 TabBar
-  Widget _buildTabBar(
-    BuildContext context,
-    ThemeData theme,
-    ThemeMetrics m,
-    AppSemantic s,
-  ) {
-    return Container(
-      margin: EdgeInsets.symmetric(horizontal: m.kSpace16),
-      child: ClipRRect(
-        borderRadius: m.radius12,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(
-            sigmaX: AppGlass.blurSoft,
-            sigmaY: AppGlass.blurSoft,
-          ),
-          child: Container(
-            decoration: BoxDecoration(
-              color: s.glassTint,
-              borderRadius: m.radius12,
-              border: Border.all(
-                color: s.glassBorder,
-                width: AppTheme.metrics.strokeUltraThin,
-              ),
-              boxShadow: [
-                ...s.elevation(Elevation.raised),
-                BoxShadow(
-                  color: s.accent.withAlpha(6),
-                  blurRadius: scaleW(20),
-                  offset: Offset(0, scaleW(4)),
-                ),
-              ],
-            ),
-            child: TabBar(
-              controller: _tabController!,
-              indicatorSize: TabBarIndicatorSize.label,
-              indicator: UnderlineTabIndicator(
-                borderSide: BorderSide(color: s.accent, width: 3),
-                insets: EdgeInsets.symmetric(horizontal: -m.kSpace8),
-              ),
-              labelColor: s.accent,
-              unselectedLabelColor: s.textTertiary,
-              labelStyle: theme.textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-              unselectedLabelStyle: theme.textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w400,
-              ),
-              dividerColor: Colors.transparent,
-              padding: EdgeInsets.symmetric(horizontal: m.kSpace24),
-              tabs: [
-                Tab(
-                  height: m.kSpace40,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      DrawIcon(StrokeIcons.listAlt, size: m.iconSize16),
-                      SizedBox(width: m.kSpace6),
-                      const Text('日志列表'),
-                    ],
-                  ),
-                ),
-                Tab(
-                  height: m.kSpace40,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      DrawIcon(StrokeIcons.insights, size: m.iconSize16),
-                      SizedBox(width: m.kSpace6),
-                      const Text('统计'),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
+  /// 构建统一胶囊页签条
+  Widget _buildTabBar(BuildContext context, ThemeMetrics m) {
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: m.kSpace16),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: AppPillTabBar(
+          controller: _tabController!,
+          items: const <AppTabItem>[
+            AppTabItem(label: '日志列表', icon: StrokeIcons.listAlt),
+            AppTabItem(label: '统计', icon: StrokeIcons.insights),
+          ],
         ),
       ),
     );

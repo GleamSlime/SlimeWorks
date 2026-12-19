@@ -6,9 +6,9 @@ import 'package:get/get.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/feedback/feedback_portal.dart';
-import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/page_container.dart';
 import 'package:slime_works/core/provider/main.dart';
@@ -257,16 +257,14 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
                 padding: EdgeInsets.symmetric(horizontal: metrics.kSpace16),
                 child: Row(
                   children: [
-                    _ScopeChip(
-                      label: '书名',
-                      selected: !_contentSearch.value,
-                      onTap: () => _switchScope(false),
-                    ),
-                    SizedBox(width: metrics.kSpace8),
-                    _ScopeChip(
-                      label: '全文',
-                      selected: _contentSearch.value,
-                      onTap: () => _switchScope(true),
+                    AppPillTabBar(
+                      dense: true,
+                      selectedIndex: _contentSearch.value ? 1 : 0,
+                      onSelected: (int index) => _switchScope(index == 1),
+                      items: const <AppTabItem>[
+                        AppTabItem(label: '书名'),
+                        AppTabItem(label: '全文'),
+                      ],
                     ),
                     const Spacer(),
                     Obx(() {
@@ -536,47 +534,6 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
   /// 关键词结果叠加搜索结果页筛选条件后的展示列表。
   List<NovelMetadata> get _results =>
       _viewModel.applySearchResultFilters(_rawResults);
-}
-
-class _ScopeChip extends StatelessWidget {
-  const _ScopeChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final semantic = AppSemantic.of(context);
-    final metrics = AppTheme.metrics;
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: AppMotion.fast,
-        padding: EdgeInsets.symmetric(
-          horizontal: metrics.kSpace12,
-          vertical: metrics.kSpace4,
-        ),
-        decoration: BoxDecoration(
-          color: selected ? semantic.accent : semantic.surface,
-          borderRadius: metrics.radiusPill,
-          border: Border.all(
-            color: selected ? semantic.accent : semantic.border,
-          ),
-        ),
-        child: Text(
-          label,
-          style: AppTextStyles.caption(context).copyWith(
-            color: selected ? semantic.accentOn : semantic.textSecondary,
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class LibrarySearchResultTile extends StatelessWidget {

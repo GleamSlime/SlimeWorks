@@ -42,7 +42,6 @@ class _GameDetailScreenState
   static const List<String> _tabLabels = <String>['统计', '编辑', '启动', '分类', '进度'];
 
   late TabController _tabController;
-  int _selectedTab = 0;
 
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _companyController = TextEditingController();
@@ -60,16 +59,11 @@ class _GameDetailScreenState
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: _tabLabels.length, vsync: this);
-    _tabController.addListener(_handleTabChange);
-  }
-
-  /// 同步滑动/点击导致的页签变化，只驱动胶囊选中态重建。
-  void _handleTabChange() {
-    if (!mounted) return;
-    if (_tabController.index != _selectedTab) {
-      setState(() => _selectedTab = _tabController.index);
-    }
+    _tabController = TabController(
+      length: _tabLabels.length,
+      vsync: this,
+      animationDuration: AppMotion.base,
+    );
   }
 
   @override
@@ -207,11 +201,7 @@ class _GameDetailScreenState
           alignment: Alignment.centerLeft,
           child: AppPillTabBar(
             items: items,
-            selectedIndex: _selectedTab,
-            onSelected: (int index) {
-              setState(() => _selectedTab = index);
-              _tabController.animateTo(index);
-            },
+            controller: _tabController,
           ),
         ),
         SizedBox(height: m.kSpace4),
@@ -289,7 +279,6 @@ class _GameDetailScreenState
 
   @override
   void dispose() {
-    _tabController.removeListener(_handleTabChange);
     _tabController.dispose();
     // 离开详情页时，等路由反向过渡动画结束后再清除全局背景。
     Future<void>.delayed(AppMotion.emphasis, () {

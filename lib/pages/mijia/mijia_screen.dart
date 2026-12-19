@@ -20,6 +20,7 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
 import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/pages/mijia/mijia_log_card.dart';
@@ -90,6 +91,7 @@ class _MijiaScreenState extends State<MijiaScreen>
       length: MijiaTab.values.length,
       vsync: this,
       initialIndex: MijiaTab.fromId(widget.initialTab).index,
+      animationDuration: AppMotion.base,
     );
 
     _nodeListSub = _nodeService!.remoteNodes.listen((_) {
@@ -135,7 +137,13 @@ class _MijiaScreenState extends State<MijiaScreen>
     super.didUpdateWidget(oldWidget);
     if (widget.initialTab != oldWidget.initialTab) {
       final index = MijiaTab.fromId(widget.initialTab).index;
-      if (index != _tabController.index) _tabController.animateTo(index);
+      if (index != _tabController.index) {
+        _tabController.animateTo(
+          index,
+          duration: AppMotion.base,
+          curve: AppMotion.standard,
+        );
+      }
     }
   }
 
@@ -419,38 +427,21 @@ class _MijiaScreenState extends State<MijiaScreen>
 
   /// 密码 / 扫码两种登录方式的切换胶囊
   Widget _buildLoginModeToggle(ThemeMetrics m, PowerStatsPalette p) {
-    Widget chip(String label, bool active, VoidCallback onTap) {
-      return InkWell(
-        borderRadius: m.radius20,
-        onTap: onTap,
-        child: Container(
-          padding: EdgeInsets.symmetric(horizontal: m.kSpace10, vertical: m.kSpace4),
-          decoration: BoxDecoration(
-            color: active ? p.accentDeep.withAlpha(30) : Colors.transparent,
-            borderRadius: m.radius20,
-            border: Border.all(
-              color: active ? p.accentDeep.withAlpha(90) : p.ink.withAlpha(40),
-              width: AppTheme.metrics.strokeHairline,
-            ),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: m.fontSize12,
-              fontWeight: FontWeight.w600,
-              color: active ? p.accentDeep : p.ink.withAlpha(140),
-            ),
-          ),
+    return AppPillTabBar(
+      dense: true,
+      decoration: BoxDecoration(
+        color: p.ink.withAlpha(18),
+        borderRadius: m.radiusPill,
+        border: Border.all(
+          color: p.ink.withAlpha(40),
+          width: m.strokeHairline,
         ),
-      );
-    }
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        chip('密码', !_qrMode, () => _switchLoginMode(false)),
-        SizedBox(width: m.kSpace6),
-        chip('扫码', _qrMode, () => _switchLoginMode(true)),
+      ),
+      selectedIndex: _qrMode ? 1 : 0,
+      onSelected: (int index) => _switchLoginMode(index == 1),
+      items: const <AppTabItem>[
+        AppTabItem(label: '密码'),
+        AppTabItem(label: '扫码'),
       ],
     );
   }

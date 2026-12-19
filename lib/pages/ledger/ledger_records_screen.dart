@@ -8,6 +8,7 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
+import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
 import 'package:slime_works/pages/ledger/components/ledger_filter_controls.dart';
 import 'package:slime_works/pages/ledger/components/ledger_icons.dart';
@@ -619,71 +620,21 @@ class _ViewToggle extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    return Container(
+    return SizedBox(
       height: m.kSpace32,
-      padding: EdgeInsets.symmetric(horizontal: m.kSpace2),
-      decoration: BoxDecoration(
-        color: s.surfaceSunken,
-        borderRadius: m.radiusPill,
-        border: Border.all(color: s.hairline),
-      ),
-      child: Row(
-        children: <Widget>[
-          _Segment(
-            icon: StrokeIcons.list,
-            tooltip: '列表',
-            selected: !calendar,
-            onTap: () => onChanged(false),
-          ),
-          _Segment(
-            icon: StrokeIcons.calendarViewWeek,
-            tooltip: '日历',
-            selected: calendar,
-            onTap: () => onChanged(true),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Segment extends StatelessWidget {
-  const _Segment({
-    required this.icon,
-    required this.tooltip,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final StrokeIcon icon;
-  final String tooltip;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: m.radiusPill,
-        child: Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: m.kSpace8,
-            vertical: m.kSpace4,
-          ),
-          decoration: BoxDecoration(
-            color: selected ? s.accentContainer : Colors.transparent,
-            borderRadius: m.radiusPill,
-          ),
-          child: DrawIcon(
-            icon,
-            size: m.iconSize14,
-            color: selected ? s.accentText : s.textTertiary,
-          ),
+      child: AppPillTabBar(
+        dense: true,
+        decoration: BoxDecoration(
+          color: s.surfaceSunken,
+          borderRadius: m.radiusPill,
+          border: Border.all(color: s.hairline),
         ),
+        selectedIndex: calendar ? 1 : 0,
+        onSelected: (int index) => onChanged(index == 1),
+        items: const <AppTabItem>[
+          AppTabItem(label: '列表', icon: StrokeIcons.list),
+          AppTabItem(label: '日历', icon: StrokeIcons.calendarViewWeek),
+        ],
       ),
     );
   }

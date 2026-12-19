@@ -21,6 +21,7 @@ import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
 import 'package:slime_works/pages/collection/library/collection_library_screen.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_info_dialog.dart';
@@ -605,11 +606,15 @@ void main() {
     await tester.tap(find.byTooltip('搜索书籍'));
     await tester.pumpAndSettle();
     // 搜索改成独立页面，页内仍提供书名/全文范围切换
+    expect(find.byType(AppPillTabBar), findsOneWidget);
     expect(find.text('书名'), findsOneWidget);
     expect(find.text('全文'), findsOneWidget);
+    final Finder indicator = find.byKey(const ValueKey('app-pill-tab-indicator'));
+    final double initialLeft = tester.getRect(indicator).left;
 
     await tester.tap(find.text('全文'));
     await tester.pumpAndSettle();
+    expect(tester.getRect(indicator).left, greaterThan(initialLeft));
     expect(
       find.byWidgetPredicate(
         (widget) =>

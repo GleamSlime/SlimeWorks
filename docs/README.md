@@ -53,6 +53,7 @@
 | `lib/core/theme/app_theme.dart` | `AppTheme.metrics`——全局尺寸定义（禁止直接使用数字） |
 | `lib/core/theme/app_colors.dart` | `DarkColors` / `LightColors`——所有颜色常量 |
 | `lib/core/theme/app_text_styles.dart` | `AppTextStyles`——所有文字样式 |
+| `lib/core/widgets/app_pill_tab_bar.dart` | `AppPillTabBar`——全局统一胶囊页签：绑定 `TabController`/`PageController` 跟手插值指示层、点击 `AppMotion.base` 过渡、窄屏横向滚动、`disableAnimations` 兼容 |
 | `lib/core/utils/size_utils.dart` | `scaleW()`——响应式宽度换算；`isDesktop` / `isMobile` 判断 |
 
 ### 服务层（GetIt 单例）

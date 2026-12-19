@@ -22,6 +22,7 @@ import 'package:slime_works/pages/novel_library/components/novel_library_states.
 import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
@@ -183,43 +184,6 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
     await _controller.moveNovelToFolder(
       novel.id,
       targetFolderId == kLibraryMoveToRootValue ? null : targetFolderId,
-    );
-  }
-
-  /// 搜索范围 tab：选中项用卡片底板托起，未选中融进太阳凹槽
-  Widget _buildSearchTab(
-    BuildContext context, {
-    required String label,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Expanded(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          padding: EdgeInsets.symmetric(vertical: m.kSpace6),
-          decoration: BoxDecoration(
-            color: selected ? s.surface : Colors.transparent,
-            borderRadius: m.radius8,
-            border: Border.all(color: selected ? s.border : Colors.transparent),
-          ),
-          child: Center(
-            child: Text(
-              label,
-              style: AppTextStyles.role(
-                context,
-                fontSize: m.fontSize13,
-                color: selected ? s.accent : s.textSecondary,
-                weight: selected ? FontWeight.w600 : FontWeight.w500,
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 
@@ -479,44 +443,28 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                             ),
                             SizedBox(height: m.kSpace8),
                             // 搜索范围 tabs：书名（实时过滤） / 全文（提交后扫描正文）
-                            Container(
-                              padding: EdgeInsets.all(m.kSpace4),
-                              decoration: BoxDecoration(
-                                color: s.surfaceSunken,
-                                borderRadius: m.radius8,
-                              ),
-                              child: Row(
-                                children: [
-                                  _buildSearchTab(
-                                    context,
-                                    label: '书名',
-                                    selected: !controller.searchByContent.value,
-                                    onTap: () {
-                                      if (!controller.searchByContent.value) {
-                                        return;
-                                      }
-                                      controller.searchByContent.value = false;
-                                      controller.contentSearchResults.clear();
-                                    },
-                                  ),
-                                  SizedBox(width: m.kSpace4),
-                                  _buildSearchTab(
-                                    context,
-                                    label: '全文',
-                                    selected: controller.searchByContent.value,
-                                    onTap: () {
-                                      if (controller.searchByContent.value) {
-                                        return;
-                                      }
-                                      controller.searchByContent.value = true;
-                                      final query = controller.searchQuery.value.trim();
-                                      if (query.isNotEmpty) {
-                                        controller.searchInContent(query);
-                                      }
-                                    },
-                                  ),
-                                ],
-                              ),
+                            AppPillTabBar(
+                              expand: true,
+                              dense: true,
+                              selectedIndex: controller.searchByContent.value ? 1 : 0,
+                              onSelected: (int index) {
+                                final bool content = index == 1;
+                                if (content == controller.searchByContent.value) return;
+                                if (!content) {
+                                  controller.searchByContent.value = false;
+                                  controller.contentSearchResults.clear();
+                                } else {
+                                  controller.searchByContent.value = true;
+                                  final query = controller.searchQuery.value.trim();
+                                  if (query.isNotEmpty) {
+                                    controller.searchInContent(query);
+                                  }
+                                }
+                              },
+                              items: const <AppTabItem>[
+                                AppTabItem(label: '书名'),
+                                AppTabItem(label: '全文'),
+                              ],
                             ),
                           ],
                         ),

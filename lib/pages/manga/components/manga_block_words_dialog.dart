@@ -9,8 +9,10 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
 import 'package:slime_works/core/utils/logger.dart';
 
 import 'package:slime_works/core/utils/size_utils.dart';
@@ -164,7 +166,11 @@ class _BlockWordsDialogState extends State<_BlockWordsDialog> with SingleTickerP
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(
+      length: 3,
+      vsync: this,
+      animationDuration: AppMotion.base,
+    );
     _loadConfig();
   }
 
@@ -256,13 +262,22 @@ class _BlockWordsDialogState extends State<_BlockWordsDialog> with SingleTickerP
                 ],
               ),
             ),
-            TabBar(
-              controller: _tabController,
-              tabs: const [
-                Tab(text: '标题屏蔽'),
-                Tab(text: '分类屏蔽'),
-                Tab(text: 'Tag 屏蔽'),
-              ],
+            Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: metrics.kSpace20,
+                vertical: metrics.kSpace4,
+              ),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: AppPillTabBar(
+                  controller: _tabController,
+                  items: const <AppTabItem>[
+                    AppTabItem(label: '标题屏蔽'),
+                    AppTabItem(label: '分类屏蔽'),
+                    AppTabItem(label: 'Tag 屏蔽'),
+                  ],
+                ),
+              ),
             ),
             Expanded(
               child: _loading

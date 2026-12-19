@@ -146,7 +146,10 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.byType(AppPillTabBar), findsWidgets);
-    final Finder topBar = find.byType(AppPillTabBar).first;
+    final Finder topBar = find.ancestor(
+      of: find.text('主体设置'),
+      matching: find.byType(AppPillTabBar),
+    );
     final Rect barRect = tester.getRect(topBar);
     final Rect textRect = tester.getRect(find.text('主体设置'));
     expect(textRect.height, greaterThan(10));
@@ -164,7 +167,17 @@ void main() {
       return container.decoration! as BoxDecoration;
     }
 
-    expect(decorationOf('主体设置').color, s.accentContainer);
+    Finder topIndicator() => find.descendant(
+      of: topBar,
+      matching: find.byKey(const ValueKey('app-pill-tab-indicator')),
+    );
+    BoxDecoration indicatorDecoration() {
+      final DecoratedBox box = tester.widget<DecoratedBox>(topIndicator());
+      return box.decoration as BoxDecoration;
+    }
+
+    expect(indicatorDecoration().color, s.accentContainer);
+    expect(decorationOf('主体设置').color, Colors.transparent);
     final TestGesture mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: Offset.zero);
     addTearDown(mouse.removePointer);
@@ -196,7 +209,9 @@ void main() {
     // 节点页含加载指示器，用有限时长推进页签切换动画，避免 pumpAndSettle 卡住。
     await tester.pump(const Duration(milliseconds: 500));
     expect(tester.takeException(), isNull);
-    expect(decorationOf('节点设置').color, s.accentContainer);
+    expect(indicatorDecoration().color, s.accentContainer);
+    expect(decorationOf('节点设置').color, Colors.transparent);
+    expect(tester.getRect(topIndicator()), nodeHoverRect);
     expect(highlightRectOf('节点设置'), nodeHoverRect);
     final AnimatedContainer nodeSelectedBox = highlightBoxOf('节点设置');
     expect(nodeSelectedBox.padding, nodeHoverBox.padding);

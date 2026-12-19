@@ -7,7 +7,9 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
+import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_search_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_theme.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
@@ -150,8 +152,11 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 2, vsync: this)
-      ..addListener(() {
+    _tabs = TabController(
+      length: 2,
+      vsync: this,
+      animationDuration: AppMotion.base,
+    )..addListener(() {
         if (_tabs.index == 1) {
           _debounce?.cancel();
           _searchRequest++;
@@ -387,23 +392,15 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
   }
 
   Widget _buildTabs() {
-    return TabBar(
-      controller: _tabs,
-      isScrollable: true,
-      tabAlignment: TabAlignment.center,
-      labelColor: _textPrimary,
-      unselectedLabelColor: _textSecondary,
-      labelStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-      unselectedLabelStyle: const TextStyle(fontSize: 16),
-      indicator: _RoundedAccentIndicator(_accent),
-      indicatorSize: TabBarIndicatorSize.label,
-      padding: EdgeInsets.zero,
-      dividerColor: Colors.transparent,
-      overlayColor: WidgetStateProperty.all(Colors.transparent),
-      tabs: const [
-        Tab(height: 32, child: Text('目录', style: TextStyle(fontSize: 16))),
-        Tab(height: 32, child: Text('书签', style: TextStyle(fontSize: 16))),
-      ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: AppPillTabBar(
+        controller: _tabs,
+        items: const <AppTabItem>[
+          AppTabItem(label: '目录'),
+          AppTabItem(label: '书签'),
+        ],
+      ),
     );
   }
 
@@ -654,37 +651,3 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
       title.replaceAll(RegExp(r'<[^>]+>'), '').trim();
 }
 
-/// RK 的 24×3 圆角指示器，颜色跟随当前纸张强调色。
-class _RoundedAccentIndicator extends Decoration {
-  const _RoundedAccentIndicator(this.color);
-
-  final Color color;
-
-  @override
-  BoxPainter createBoxPainter([VoidCallback? onChanged]) =>
-      _RoundedAccentPainter(color);
-}
-
-class _RoundedAccentPainter extends BoxPainter {
-  _RoundedAccentPainter(this.color);
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {
-    final size = configuration.size;
-    if (size == null) return;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(
-          offset.dx + (size.width - 24) / 2,
-          offset.dy + size.height - 3,
-          24,
-          3,
-        ),
-        const Radius.circular(1.5),
-      ),
-      Paint()..color = color,
-    );
-  }
-}
