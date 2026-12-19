@@ -11,6 +11,7 @@ import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/routes/app_sidebars.dart';
 import 'package:slime_works/core/routes/role_manager.dart';
+import 'package:slime_works/core/services/app_update_service.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:slime_works/pages/about/about_page.dart';
@@ -100,6 +101,10 @@ void main() {
   testWidgets('关于页连点版本号 9 次不进入，第 10 次进入自测实验室', (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     registerPageServices();
+    // 关于页构建依赖更新服务，测试前注入独立实例。
+    if (!GetIt.instance.isRegistered<AppUpdateService>()) {
+      GetIt.instance.registerSingleton<AppUpdateService>(AppUpdateService());
+    }
     GetIt.instance<DesktopScreenProvider>().setWidth(_mobileSize.width);
     tester.view.physicalSize = _mobileSize;
     tester.view.devicePixelRatio = 1.0;
