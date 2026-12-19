@@ -70,6 +70,44 @@ void main() {
       }
     });
 
+    test('流水账与米家子菜单收敛为单页入口，旧路径重定向到页签', () {
+      RoleManager.setUserRole(UserRole.creator);
+      final locations = <String>{};
+      for (final group in buildSidebarGroupsFromRoutes(remoteMode: false)) {
+        for (final item in group.items) {
+          locations.add(item.route.location);
+          for (final child in item.children ?? const <SidebarMenuItem>[]) {
+            locations.add(child.route.location);
+          }
+        }
+      }
+      expect(locations, contains('/ledger'));
+      expect(locations, contains('/mijia'));
+      for (final legacy in <String>[
+        ...kLegacyLedgerTabPaths.keys,
+        ...kLegacyMijiaTabPaths.keys,
+      ]) {
+        expect(locations, isNot(contains(legacy)), reason: legacy);
+      }
+
+      final ledgerTarget = Uri.parse(legacyTabRedirectLocation(Uri.parse('/ledger/accounts'))!);
+      expect(ledgerTarget.path, '/ledger');
+      expect(ledgerTarget.queryParameters, {'tab': 'accounts'});
+
+      final mijiaTarget = Uri.parse(
+        legacyTabRedirectLocation(Uri.parse('/mijia/stats?did=plug%2F42'))!,
+      );
+      expect(mijiaTarget.path, '/mijia');
+      expect(mijiaTarget.queryParameters, {'tab': 'stats', 'did': 'plug/42'});
+
+      expect(const LedgerRoute(tab: 'templates').location, '/ledger?tab=templates');
+      final mijiaRoute = Uri.parse(const MijiaRoute(tab: 'stats', did: 'plug/42').location);
+      expect(mijiaRoute.path, '/mijia');
+      expect(mijiaRoute.queryParameters, {'tab': 'stats', 'did': 'plug/42'});
+      expect(AppRoutes.routeAt('/ledger?tab=accounts'), isA<LedgerRoute>());
+      expect(AppRoutes.routeAt('/mijia?tab=stats'), isA<MijiaRoute>());
+    });
+
     test('非 typed 路由登记表不与 typed 元数据重复', () {
       // typed 路由的权限写在 RouteData.routePermission 里；出现在登记表说明
       // 元数据缺失，权限会出现两份来源。
