@@ -7,6 +7,7 @@ import 'package:slime_works/core/services/novel_annotation_repository.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/utils/reader_annotation_render.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_catalog_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_chrome.dart';
@@ -338,6 +339,33 @@ void main() {
     expect(decoration.border, InputBorder.none);
     expect(decoration.enabledBorder, InputBorder.none);
     expect(decoration.focusedBorder, InputBorder.none);
+  });
+
+  testWidgets('目录/书签页签使用公共胶囊条并可切换', (tester) async {
+    final vm = NovelReaderViewModel(_panelBook('panel-tabs'));
+    final annotations = NovelAnnotationController(
+      repository: const LocalNovelAnnotationRepository(),
+      novelId: 'panel-tabs',
+    );
+    await pumpAppPage(
+      tester,
+      ReaderCatalogPanel.local(
+        controller: vm,
+        annotationController: annotations,
+        chapterTitle: (index) => '第${index + 1}章',
+        onAnnotationJump: (_) async {},
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(AppPillTabBar), findsOneWidget);
+    final Finder indicator = find.byKey(const ValueKey('app-pill-tab-indicator'));
+    expect(indicator, findsOneWidget);
+    final double initialLeft = tester.getRect(indicator).left;
+    await tester.tap(find.text('书签'));
+    await tester.pumpAndSettle();
+    expect(find.text('暂无书签'), findsOneWidget);
+    expect(tester.getRect(indicator).left, greaterThan(initialLeft));
+    vm.onClose();
   });
 
   testWidgets('笔记浮层只保留宿主顶部的一个拖拽柄', (tester) async {

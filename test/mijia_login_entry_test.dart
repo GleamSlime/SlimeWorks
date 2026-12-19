@@ -138,6 +138,30 @@ void main() {
     await advance(tester);
     expect(find.byType(MijiaStatsScreen), findsOneWidget);
   });
+
+  testWidgets('登录方式切换使用公共胶囊页签并可切到扫码', (tester) async {
+    mijia.loggedIn.value = false;
+    mijia.username.value = '';
+    mijia.lastResult.value = '';
+    registerPageServices();
+
+    await pumpAppPage(
+      tester,
+      const MijiaScreen(),
+      size: const Size(390, 844),
+      designSize: const Size(390, 844),
+    );
+    await advance(tester);
+    addTearDown(() => unmountPage(tester));
+
+    final Finder qrTab = find.byKey(const ValueKey('app-pill-tab-扫码'));
+    expect(qrTab, findsOneWidget);
+    expect(find.byKey(const ValueKey('app-pill-tab-密码')), findsOneWidget);
+    await tester.tap(qrTab);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('用米家 App 扫一扫授权登录'), findsOneWidget);
+  });
 }
 
 class _FakeMijiaService extends MijiaService {
@@ -155,4 +179,13 @@ class _FakeMijiaService extends MijiaService {
 
   @override
   Future<void> refreshLogs({bool throwOnError = false}) async {}
+
+  @override
+  Future<void> qrStart() async {}
+
+  @override
+  Future<void> qrPollStatus() async {}
+
+  @override
+  Future<void> qrCancel() async {}
 }

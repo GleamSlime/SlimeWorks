@@ -7,6 +7,7 @@ import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
 import 'package:slime_works/pages/settings/components/aliyun_settings_tab.dart';
@@ -51,7 +52,11 @@ class _SettingsPageState extends State<SettingsPage> with SingleTickerProviderSt
       if (!isMobile) const _SettingsTab(label: '工具设置', content: _ToolsSettingsWrapper()),
       const _SettingsTab(label: '其他设置', content: _OtherSettingsWrapper()),
     ];
-    _controller = TabController(length: _tabs.length, vsync: this);
+    _controller = TabController(
+      length: _tabs.length,
+      vsync: this,
+      animationDuration: AppMotion.base,
+    );
   }
 
   @override
@@ -109,6 +114,7 @@ class _NodeSettingsWrapper extends StatelessWidget {
       context,
       DefaultTabController(
         length: 2,
+        animationDuration: AppMotion.base,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final controller = DefaultTabController.of(context);
@@ -166,6 +172,7 @@ class _OtherSettingsWrapper extends StatelessWidget {
         context,
         DefaultTabController(
           length: tabLabels.length,
+          animationDuration: AppMotion.base,
           child: LayoutBuilder(
             builder: (context, constraints) {
               final controller = DefaultTabController.of(context);
@@ -214,6 +221,7 @@ class _ToolsSettingsWrapper extends StatelessWidget {
         context,
         DefaultTabController(
           length: tabLabels.length,
+          animationDuration: AppMotion.base,
           child: LayoutBuilder(
             builder: (context, constraints) {
               final controller = DefaultTabController.of(context);
@@ -244,7 +252,11 @@ class _ResourcesSettingsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const DefaultTabController(length: 2, child: MediaSettingsTab());
+    return const DefaultTabController(
+      length: 2,
+      animationDuration: AppMotion.base,
+      child: MediaSettingsTab(),
+    );
   }
 }
 

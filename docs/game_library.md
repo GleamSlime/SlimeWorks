@@ -47,6 +47,7 @@ lib/
 - 统一页用 `?tab=home|library|categories|stats|settings` 切换页签（默认 `library`）。
 - 旧路由保留重定向：`/game/home`、`/game/categories`、`/game/stats`、`/game/settings` → `/game/library?tab=...`。
 - 详情页宽屏（≥1000）为左右 2:4 布局：左侧头部 + 胶囊页签 + 内容，右侧约 4/6 宽度展示萌娘百科；窄屏百科回落统计页签底部。
+- 详情页签复用公共 `AppPillTabBar` 并绑定 `TabController`，滑动 `TabBarView` 时选中指示块按比例连续移动、松手吸附；列表五页签无 PageView，点击切换由受控指示层平滑过渡。
 
 ---
 

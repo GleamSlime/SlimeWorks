@@ -12,6 +12,7 @@ import 'package:slime_works/core/utils/breakpoints.dart';
 import 'package:slime_works/core/services/ledger_service.dart';
 import 'package:slime_works/pages/ledger/components/ledger_icons.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
+import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 
 /// 窄屏（移动端 + 桌面端窄窗）判定：账本这类列表页在 720 以下要收列
@@ -520,71 +521,17 @@ class LedgerTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = AppTheme.metrics;
+    final int selectedIndex = _entries.indexWhere((e) => current == e.location);
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace6),
-      child: Row(
-        children: <Widget>[
-          for (final entry in _entries)
-            Padding(
-              padding: EdgeInsets.only(right: m.kSpace6),
-              child: _LedgerTabPill(
-                label: entry.label,
-                icon: entry.icon,
-                selected: current == entry.location,
-                onTap: () => context.go(entry.location),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LedgerTabPill extends StatelessWidget {
-  const _LedgerTabPill({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final StrokeIcon icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: m.radiusPill,
-      child: AnimatedContainer(
-        duration: AppMotion.fast,
-        curve: AppMotion.standard,
-        padding: EdgeInsets.symmetric(horizontal: m.kSpace10, vertical: m.kSpace6),
-        decoration: BoxDecoration(
-          color: selected ? s.accentContainer : Colors.transparent,
-          borderRadius: m.radiusPill,
-          border: Border.all(color: selected ? s.accentContainerBorder : s.hairline),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            DrawIcon(
-              icon,
-              size: m.iconSize14,
-              color: selected ? s.accentText : s.textSecondary,
-            ),
-            SizedBox(width: m.kSpace6),
-            Text(
-              label,
-              style: AppTextStyles.body(context).copyWith(
-                color: selected ? s.accentText : s.textSecondary,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              ),
-            ),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: AppPillTabBar(
+          selectedIndex: selectedIndex < 0 ? 0 : selectedIndex,
+          onSelected: (int index) => context.go(_entries[index].location),
+          items: <AppTabItem>[
+            for (final entry in _entries)
+              AppTabItem(label: entry.label, icon: entry.icon),
           ],
         ),
       ),

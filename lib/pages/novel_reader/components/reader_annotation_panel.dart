@@ -12,9 +12,11 @@ import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/feedback/feedback_store.dart';
 import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
+import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
 import 'package:slime_works/core/widgets/page_container.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_theme.dart';
@@ -137,8 +139,11 @@ class _ReaderAnnotationPanelState extends State<ReaderAnnotationPanel>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this)
-      ..addListener(_onTabChanged);
+    _tabController = TabController(
+      length: 2,
+      vsync: this,
+      animationDuration: AppMotion.base,
+    )..addListener(_onTabChanged);
     unawaited(widget.controller.load().catchError((Object _) {}));
   }
 
@@ -273,32 +278,15 @@ class _ReaderAnnotationPanelState extends State<ReaderAnnotationPanel>
                 onCancel: _cancelSearch,
               ),
               SizedBox(height: metrics.kSpace10),
-              TabBar(
-                controller: _tabController,
-                isScrollable: true,
-                tabAlignment: TabAlignment.center,
-                labelColor: semantic.textPrimary,
-                unselectedLabelColor: semantic.textTertiary,
-                labelStyle: AppTextStyles.role(
-                  context,
-                  fontSize: metrics.fontSize16,
-                  color: semantic.textPrimary,
-                  weight: FontWeight.w600,
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: metrics.kSpace16),
+                child: AppPillTabBar(
+                  controller: _tabController,
+                  items: const <AppTabItem>[
+                    AppTabItem(label: '笔记'),
+                    AppTabItem(label: '划线'),
+                  ],
                 ),
-                unselectedLabelStyle: AppTextStyles.role(
-                  context,
-                  fontSize: metrics.fontSize16,
-                  color: semantic.textTertiary,
-                ),
-                indicator: _ReaderNoteIndicator(semantic.accent),
-                indicatorSize: TabBarIndicatorSize.label,
-                padding: EdgeInsets.zero,
-                dividerColor: Colors.transparent,
-                overlayColor: WidgetStatePropertyAll(Colors.transparent),
-                tabs: const [
-                  Tab(text: '笔记'),
-                  Tab(text: '划线'),
-                ],
               ),
               SizedBox(height: metrics.kSpace4),
               Expanded(
@@ -1757,40 +1745,6 @@ class _HighlightedText extends StatelessWidget {
       text: TextSpan(style: style, children: spans),
       maxLines: maxLines,
       overflow: maxLines == null ? TextOverflow.clip : TextOverflow.ellipsis,
-    );
-  }
-}
-
-class _ReaderNoteIndicator extends Decoration {
-  const _ReaderNoteIndicator(this.color);
-
-  final Color color;
-
-  @override
-  BoxPainter createBoxPainter([VoidCallback? onChanged]) =>
-      _ReaderNotePainter(color);
-}
-
-class _ReaderNotePainter extends BoxPainter {
-  _ReaderNotePainter(this.color);
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {
-    final size = configuration.size;
-    if (size == null) return;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(
-          offset.dx + (size.width - 24) / 2,
-          offset.dy + size.height - 3,
-          24,
-          3,
-        ),
-        const Radius.circular(1.5),
-      ),
-      Paint()..color = color,
     );
   }
 }

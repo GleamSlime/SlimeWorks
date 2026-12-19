@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
-import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/index.dart';
@@ -13,6 +12,7 @@ import 'package:slime_works/core/models/library_home_collection.dart';
 import 'package:slime_works/core/models/novel_details.dart';
 import 'package:slime_works/core/services/novel_book_cache_service.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
+import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_book_strip.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_common.dart';
@@ -28,8 +28,7 @@ export 'package:slime_works/pages/collection/library/components/library_home_com
 
 /// 书库根页签：首页 / 全部书籍。
 ///
-/// 页签胶囊直接放进顶栏居中槽位；选中态是一枚独立滑块，切换时用
-/// [AnimatedPositioned] 在页签之间平滑移动，文字/图标同步做颜色与字重过渡。
+/// 复用公共胶囊页签的跟手指示层；无 PageView 时点击按 [AppMotion.base] 平滑移动。
 class LibraryRootTabs extends StatelessWidget {
   const LibraryRootTabs({
     super.key,
@@ -44,17 +43,6 @@ class LibraryRootTabs extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    final textStyle = AppTextStyles.role(
-      context,
-      fontSize: m.fontSize14,
-      weight: FontWeight.w600,
-      color: s.textPrimary,
-    );
-    final widths = <double>[
-      _segmentWidth(context, '首页', textStyle, m),
-      _segmentWidth(context, '全部书籍', textStyle, m),
-    ];
-    final indicatorLeft = index <= 0 ? 0.0 : widths.first;
     return Container(
       key: const ValueKey('library-root-tabs-capsule'),
       padding: EdgeInsets.all(m.kSpace4),
@@ -63,124 +51,15 @@ class LibraryRootTabs extends StatelessWidget {
         borderRadius: m.radiusPill,
         border: Border.all(color: s.border.withValues(alpha: 0.6)),
       ),
-      child: Stack(
-        children: [
-          AnimatedPositioned(
-            duration: AppMotion.base,
-            curve: AppMotion.decelerate,
-            left: indicatorLeft,
-            top: 0,
-            bottom: 0,
-            width: widths[index.clamp(0, 1)],
-            child: DecoratedBox(
-              key: const ValueKey('library-root-tab-indicator'),
-              decoration: BoxDecoration(
-                color: s.accentSolid,
-                borderRadius: m.radiusPill,
-                boxShadow: [
-                  BoxShadow(
-                    color: s.accent.withValues(alpha: 0.26),
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _LibraryTabButton(
-                label: '首页',
-                icon: StrokeIcons.home,
-                selected: index == 0,
-                width: widths[0],
-                onTap: () => onChanged(0),
-              ),
-              _LibraryTabButton(
-                label: '全部书籍',
-                icon: StrokeIcons.libraryBooks,
-                selected: index == 1,
-                width: widths[1],
-                onTap: () => onChanged(1),
-              ),
-            ],
-          ),
+      child: AppPillTabBar(
+        framed: false,
+        indicatorKey: const ValueKey('library-root-tab-indicator'),
+        selectedIndex: index,
+        onSelected: onChanged,
+        items: const <AppTabItem>[
+          AppTabItem(label: '首页', icon: StrokeIcons.home),
+          AppTabItem(label: '全部书籍', icon: StrokeIcons.libraryBooks),
         ],
-      ),
-    );
-  }
-
-  double _segmentWidth(
-    BuildContext context,
-    String label,
-    TextStyle style,
-    ThemeMetrics m,
-  ) {
-    final painter = TextPainter(
-      text: TextSpan(text: label, style: style),
-      textDirection: TextDirection.ltr,
-      textScaler: MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling,
-    )..layout();
-    return painter.width +
-        m.kSpace16 * 2 +
-        m.kSpace16 +
-        m.kSpace6;
-  }
-}
-
-class _LibraryTabButton extends StatelessWidget {
-  const _LibraryTabButton({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.width,
-    required this.onTap,
-  });
-
-  final String label;
-  final StrokeIcon icon;
-  final bool selected;
-  final double width;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return SizedBox(
-      width: width,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: m.radiusPill,
-          onTap: selected ? null : onTap,
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: m.kSpace16, vertical: m.kSpace8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DrawIcon(
-                  icon,
-                  size: m.kSpace16,
-                  color: selected ? s.accentOn : s.textSecondary,
-                ),
-                SizedBox(width: m.kSpace6),
-                AnimatedDefaultTextStyle(
-                  duration: AppMotion.fast,
-                  curve: AppMotion.standard,
-                  style: AppTextStyles.role(
-                    context,
-                    fontSize: m.fontSize14,
-                    weight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: selected ? s.accentOn : s.textSecondary,
-                  ),
-                  child: Text(label),
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }

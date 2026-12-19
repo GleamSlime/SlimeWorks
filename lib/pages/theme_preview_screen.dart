@@ -14,6 +14,7 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_chips.dart';
+import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/core/widgets/empty_state.dart';
@@ -68,38 +69,37 @@ class _ThemePreviewScreenState extends State<ThemePreviewScreen> {
       child: Scaffold(
         body: DefaultTabController(
           length: 5,
-          child: Column(
-            children: [
-              Container(
-                padding: EdgeInsets.symmetric(horizontal: m.kSpace24),
-                decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: s.hairline, width: AppTheme.metrics.strokeHairline)),
+          animationDuration: AppMotion.base,
+          child: Builder(
+            builder: (BuildContext tabContext) => Column(
+              children: [
+                Container(
+                  alignment: Alignment.centerLeft,
+                  padding: EdgeInsets.symmetric(horizontal: m.kSpace24, vertical: m.kSpace8),
+                  child: AppPillTabBar(
+                    controller: DefaultTabController.of(tabContext),
+                    items: const <AppTabItem>[
+                      AppTabItem(label: '色彩与表面'),
+                      AppTabItem(label: '排版'),
+                      AppTabItem(label: '组件'),
+                      AppTabItem(label: '玻璃与投影'),
+                      AppTabItem(label: '动效'),
+                    ],
+                  ),
                 ),
-                child: const TabBar(
-                  isScrollable: true,
-                  tabAlignment: TabAlignment.start,
-                  dividerHeight: 0,
-                  tabs: [
-                    Tab(text: '色彩与表面'),
-                    Tab(text: '排版'),
-                    Tab(text: '组件'),
-                    Tab(text: '玻璃与投影'),
-                    Tab(text: '动效'),
-                  ],
+                const Expanded(
+                  child: TabBarView(
+                    children: [
+                      _ColorTab(),
+                      _TypographyTab(),
+                      _ComponentsTab(),
+                      _GlassTab(),
+                      _MotionTab(),
+                    ],
+                  ),
                 ),
-              ),
-              const Expanded(
-                child: TabBarView(
-                  children: [
-                    _ColorTab(),
-                    _TypographyTab(),
-                    _ComponentsTab(),
-                    _GlassTab(),
-                    _MotionTab(),
-                  ],
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

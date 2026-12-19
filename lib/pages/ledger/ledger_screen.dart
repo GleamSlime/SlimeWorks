@@ -59,6 +59,7 @@ class _LedgerScreenState extends BasePageState<LedgerViewModel, LedgerScreen>
       length: LedgerTab.values.length,
       vsync: this,
       initialIndex: LedgerTab.fromId(widget.initialTab).index,
+      animationDuration: AppMotion.base,
     );
   }
 
@@ -67,7 +68,13 @@ class _LedgerScreenState extends BasePageState<LedgerViewModel, LedgerScreen>
     super.didUpdateWidget(oldWidget);
     if (widget.initialTab != oldWidget.initialTab) {
       final index = LedgerTab.fromId(widget.initialTab).index;
-      if (index != _tabController.index) _tabController.animateTo(index);
+      if (index != _tabController.index) {
+        _tabController.animateTo(
+          index,
+          duration: AppMotion.base,
+          curve: AppMotion.standard,
+        );
+      }
     }
   }
 
