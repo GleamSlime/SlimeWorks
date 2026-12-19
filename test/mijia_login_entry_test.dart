@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -89,9 +90,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('抓取日志'), findsOneWidget);
 
-    await tester.tap(find.text('统计'));
+    // 米家顶栏页签悬停与选中高亮几何一致。
+    final Finder statsTab = find.byKey(const ValueKey('app-pill-tab-统计'));
+    final TestGesture mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(statsTab));
+    await tester.pumpAndSettle();
+    Rect highlightRect() => tester.getRect(
+      find.descendant(of: statsTab, matching: find.byType(AnimatedContainer)),
+    );
+    AnimatedContainer highlightBox() => tester.widget<AnimatedContainer>(
+      find.descendant(of: statsTab, matching: find.byType(AnimatedContainer)),
+    );
+    final Rect hoverRect = highlightRect();
+    final AnimatedContainer hoverBox = highlightBox();
+    final FontWeight? hoverWeight = tester
+        .widget<Text>(find.descendant(of: statsTab, matching: find.text('统计')))
+        .style
+        ?.fontWeight;
+
+    await tester.tap(statsTab);
     await tester.pumpAndSettle();
     expect(find.byType(MijiaStatsScreen), findsOneWidget);
+    expect(highlightRect(), hoverRect);
+    final AnimatedContainer selectedBox = highlightBox();
+    expect(selectedBox.padding, hoverBox.padding);
+    expect(
+      (selectedBox.decoration! as BoxDecoration).borderRadius,
+      (hoverBox.decoration! as BoxDecoration).borderRadius,
+    );
+    expect(
+      tester
+          .widget<Text>(find.descendant(of: statsTab, matching: find.text('统计')))
+          .style
+          ?.fontWeight,
+      hoverWeight,
+    );
 
     await unmountPage(tester);
     await pumpAppPage(
