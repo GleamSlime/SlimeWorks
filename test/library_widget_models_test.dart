@@ -223,6 +223,33 @@ void main() {
       expect(service.snapshot.value?.count, 1);
     });
 
+    test('失败后重试成功并清除错误码与加载态', () async {
+      final service = LibraryWidgetService(nodes: nodes, fetcher: fetcher);
+      addTearDown(service.dispose);
+      fetcher.errors.add(const WidgetSnapshotFetchException.offline());
+      await service.refresh();
+      expect(service.failed.value, isTrue);
+      expect(service.errorCode.value, 'offline');
+      expect(service.snapshot.value, isNull);
+
+      fetcher.queue.add(_libraryEnvelope());
+      await service.refresh(force: true);
+      expect(service.failed.value, isFalse);
+      expect(service.errorCode.value, isEmpty);
+      expect(service.loading.value, isFalse);
+      expect(service.snapshot.value?.count, 1);
+    });
+
+    test('空库快照正常标记为空数据而不是失败', () async {
+      final service = LibraryWidgetService(nodes: nodes, fetcher: fetcher);
+      addTearDown(service.dispose);
+      fetcher.queue.add(_libraryEnvelope(state: 'no_data', count: 0));
+      await service.refresh();
+      expect(service.failed.value, isFalse);
+      expect(service.snapshot.value?.isEmpty, isTrue);
+      expect(service.snapshot.value?.count, 0);
+    });
+
     test('阅读时长变化去抖刷新，销毁后计时器不再回写', () async {
       final seconds = <String, int>{}.obs;
       final service = LibraryWidgetService(
