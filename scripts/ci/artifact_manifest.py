@@ -26,10 +26,16 @@ def file_digest(path: Path) -> str:
     return digest.hexdigest()
 
 
-def artifact_files(root: Path, patterns: list[str]) -> list[Path]:
+def artifact_files(
+    root: Path,
+    patterns: list[str],
+    exclude: list[str] | None = None,
+) -> list[Path]:
     files = []
     for path in root.rglob("*"):
         if not path.is_file() or path.is_symlink():
+            continue
+        if exclude and any(fnmatch.fnmatch(path.name, pattern) for pattern in exclude):
             continue
         if any(fnmatch.fnmatch(path.name, pattern) for pattern in patterns):
             files.append(path)
@@ -40,7 +46,7 @@ def create_manifest(args: argparse.Namespace) -> int:
     root = args.root.resolve()
     if not root.is_dir():
         raise ValueError(f"产物目录不存在: {root}")
-    files = artifact_files(root, args.include)
+    files = artifact_files(root, args.include, getattr(args, "exclude", None))
     if not files:
         raise ValueError(f"未找到匹配 {args.include} 的产物: {root}")
 
@@ -166,6 +172,7 @@ def main() -> int:
     create.add_argument("--root", type=Path, required=True, help="产物根目录")
     create.add_argument("--name", required=True, help="清单名称，例如 macos-dmg")
     create.add_argument("--include", action="append", required=True, help="文件名匹配模式，可重复")
+    create.add_argument("--exclude", action="append", default=[], help="排除的文件名匹配模式，可重复")
     create.add_argument("--output", type=Path, help="清单路径，默认位于 root 下")
     create.add_argument("--github-output", help="接收 digest 输出的 GITHUB_OUTPUT")
     create.set_defaults(handler=create_manifest)

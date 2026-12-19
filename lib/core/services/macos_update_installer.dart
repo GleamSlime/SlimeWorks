@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
+import 'package:slime_works/core/services/system_tray_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/system_proxy.dart';
 
@@ -105,6 +106,7 @@ class MacosUpdateInstaller {
     );
     // 给脚本一点启动时间后主动退出，让它尽快拿到"主进程已消失"的信号
     await Future<void>.delayed(const Duration(milliseconds: 500));
+    await SystemTrayService.prepareForExitIfRegistered();
     exit(0);
   }
 

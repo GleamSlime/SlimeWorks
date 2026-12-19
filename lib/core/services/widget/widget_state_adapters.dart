@@ -75,7 +75,7 @@ class GetxWidgetNodeState implements WidgetNodeState {
   String get localNodeName => _nodes.localNodeName.value;
 
   @override
-  int get localNodePort => _nodes.localNodePort.value;
+  int get localNodePort => _nodes.localNodeEffectivePort;
 
   @override
   String get localAuthCode => _nodes.localNodeAuthCode.value;
