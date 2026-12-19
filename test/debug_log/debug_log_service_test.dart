@@ -28,6 +28,7 @@ void main() {
     server.listen((request) async {
       final body = await utf8.decoder.bind(request).join();
       final payload = jsonDecode(body) as Map<String, dynamic>;
+      expect(request.uri.path, '/node/call');
       expect(payload['action'], 'report_debug_logs');
       request.response.headers.contentType = ContentType.json;
       request.response.write(
@@ -44,7 +45,7 @@ void main() {
       NodeEndpoint(
         id: 'remote-a',
         name: '测试节点',
-        apiBaseUrl: 'http://127.0.0.1:${server.port}',
+        apiBaseUrl: 'http://127.0.0.1:${server.port}/',
       ),
     );
     nodes.activeNodeId.value = 'remote-a';
