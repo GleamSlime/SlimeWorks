@@ -7,6 +7,7 @@ import 'package:slime_works/components/window/desktop_head.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/view_models/media_library_viewmodel.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 /// 桌面端顶栏操作区（ScreenChrome.leading 注入）：
 /// 详情模式 = 返回按钮 + 集合内统计 + 列数调节 + 条目排序；
@@ -130,7 +131,7 @@ class PictureActionBar extends StatelessWidget {
                 ),
                 SizedBox(width: appMetrics.kSpace4),
                 // 排序按钮
-                PopupMenuButton<MediaItemSortOrder>(
+                AppPopupMenuButton<MediaItemSortOrder>(
                   tooltip: '排序',
                   icon: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -242,7 +243,7 @@ class PictureActionBar extends StatelessWidget {
                       SizedBox(width: appMetrics.kSpace8),
                     ],
                     // 集合排序按钮（浏览层：根目录、文件夹内、智能文件夹均显示）
-                    PopupMenuButton<CollectionSortOrder>(
+                    AppPopupMenuButton<CollectionSortOrder>(
                       tooltip: '集合排序',
                       icon: Row(
                         mainAxisSize: MainAxisSize.min,

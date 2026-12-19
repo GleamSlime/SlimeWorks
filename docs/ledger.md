@@ -48,19 +48,12 @@ rust/
 
 | 路由 | 页面 | 侧栏 |
 |------|------|------|
-| `/ledger` | `LedgerScreen` | 顶层唯一一格 |
-| `/ledger/records` | `LedgerRecordsScreen` | `sidebarParent=/ledger` |
-| `/ledger/stats` | `LedgerStatsScreen` | 同上 |
-| `/ledger/pending` | `LedgerPendingScreen` | 同上 |
-| `/ledger/settings` | `LedgerSettingsScreen` | 同上 |
-| `/ledger/accounts` | `LedgerAccountsScreen` | 同上 |
-| `/ledger/organize` | `LedgerOrganizeScreen` | 同上 |
-| `/ledger/templates` | `LedgerTemplatesScreen` | 同上 |
-| `/ledger/data` | `LedgerDataScreen` | 同上 |
+| `/ledger?tab=<id>` | `LedgerScreen`（概览/明细/统计/待确认/账户/分类与标签/模板与定时/导入导出/设置） | 顶层唯一一格 |
+| `/ledger/records`、`/ledger/stats`、`/ledger/pending`、`/ledger/settings`、`/ledger/accounts`、`/ledger/organize`、`/ledger/templates`、`/ledger/data` | 旧路径兼容，重定向到 `/ledger?tab=<末段>` | 不进侧栏 |
 
-侧栏只露"流水账"一格，子页挂在它下面：宽屏靠页内的胶囊 tab（`LedgerTabs`）互跳，窄屏与手机改走底部导航（`LedgerBottomNav`，四个落点 + 中间一颗"记一笔"）；把每一页都平铺到侧栏会把一个账本读成六个功能。两条导航的第一项都叫"概览"，同一个目的地不该有两种叫法。
+侧栏只露"流水账"一格，所有子页面收敛为 `LedgerScreen` 单页内的胶囊页签（`AnimatedPillTabBar` + `TabBarView`，切换带过渡动画，页签状态保活）；旧子页面以嵌入模式（`EmbeddedScreenChrome` 隐藏各自顶栏）保留全部功能与数据。窄屏与手机仍由底部导航四个落点 + 中间"记一笔"进入，页签条在页面顶栏内横向滚动。两条导航的第一项都叫"概览"，同一个目的地不该有两种叫法。
 
-`/ledger/accounts`、`/ledger/organize`、`/ledger/templates` 与 `/ledger/data` 不在两条导航里（它们是设置页的下级）：账户与分类两页的入口有三处——设置页的 `LedgerNavTile`、账户页里跳分类的 `LedgerNavTile`、侧栏展开后的子项；模板页与导入导出页只从设置页进，"常记的那几笔"和"搬账本"都不该和"看账"抢位置。
+设置页、账户页内的 `LedgerNavTile` 与待确认页空态入口在单页内直接切页签；单独复用旧页面时仍回落到原路由跳转。
 
 权限统一 `Permission.accessLedger`，分组 `sidebarGroupId: 'ledger'`（`sort: 44`）。
 

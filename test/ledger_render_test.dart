@@ -2121,4 +2121,40 @@ void main() {
       await unmountPage(tester);
     });
   });
+
+  group('流水账单页页签', () {
+    testWidgets('概览页签可切到账户/设置，旧子页作为嵌入页签保留', (tester) async {
+      await _pumpLedger(
+        tester,
+        const LedgerScreen(),
+        window: _desktopWindow,
+        design: _desktopDesign,
+      );
+      expect(find.text('账户'), findsOneWidget);
+      expect(find.text('分类与标签'), findsOneWidget);
+      expect(find.text('模板与定时'), findsOneWidget);
+      expect(find.text('导入导出'), findsOneWidget);
+
+      await tester.tap(find.text('账户').first);
+      await advance(tester);
+      expect(find.byType(LedgerAccountsScreen), findsOneWidget);
+      expect(find.text('添加账户'), findsOneWidget);
+
+      await tester.tap(find.text('设置').first);
+      await advance(tester);
+      expect(find.byType(LedgerSettingsScreen), findsOneWidget);
+      await unmountPage(tester);
+    });
+
+    testWidgets('旧路由页签参数可直达对应子页', (tester) async {
+      await _pumpLedger(
+        tester,
+        const LedgerScreen(initialTab: 'accounts'),
+        window: _desktopWindow,
+        design: _desktopDesign,
+      );
+      expect(find.byType(LedgerAccountsScreen), findsOneWidget);
+      await unmountPage(tester);
+    });
+  });
 }

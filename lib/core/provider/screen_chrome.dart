@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/core/widgets/breadcrumb.dart';
 
 @immutable
@@ -21,6 +22,16 @@ class ScreenChromeData {
   final double? toolbarHeight;
   final Widget? bottomBar;
   final double? bottomBarHeight;
+
+  /// 业务内菜单：桌面端左侧导航进入该页时自动切换到它，并可与主导航互相切换。
+  final Widget? businessSidebar;
+
+  /// 业务内菜单的切换标签（如「播放列表」）。
+  final String? businessSidebarTitle;
+
+  /// 业务内菜单的切换图标（收起态与切换条使用）。
+  final StrokeIcon? businessSidebarIcon;
+
   final bool enableMobileImmersiveMode;
 
   /// 移动端正文是否自行处理顶部 Insets。
@@ -45,6 +56,9 @@ class ScreenChromeData {
     this.breadcrumb,
     this.bottomBar,
     this.bottomBarHeight,
+    this.businessSidebar,
+    this.businessSidebarTitle,
+    this.businessSidebarIcon,
     this.enableMobileImmersiveMode = false,
     this.mobileBodyHandlesInsets = false,
     this.mobileImmersivePadding = EdgeInsets.zero,
@@ -63,6 +77,21 @@ class ScreenChromeData {
   bool get hasToolbar => toolbar != null && (toolbarHeight ?? 0) > 0;
 
   bool get hasBottomBar => bottomBar != null && (bottomBarHeight ?? 0) > 0;
+
+  /// 当前页面是否提供业务内菜单。
+  bool get hasBusinessSidebar => businessSidebar != null;
+}
+
+/// 嵌入在单页 Tab 内的页面不再自绘顶栏，由外层页面统一提供。
+class EmbeddedScreenChrome extends InheritedWidget {
+  const EmbeddedScreenChrome({super.key, required super.child});
+
+  /// 当前子树是否处于嵌入模式。
+  static bool isActive(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<EmbeddedScreenChrome>() != null;
+
+  @override
+  bool updateShouldNotify(EmbeddedScreenChrome oldWidget) => false;
 }
 
 @immutable
