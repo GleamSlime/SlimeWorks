@@ -7,9 +7,11 @@ import 'package:get_it/get_it.dart';
 
 import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
+import 'package:slime_works/core/services/novel_book_cache_service.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/core/utils/novel_cover_cache_paths.dart';
@@ -47,12 +49,55 @@ Future<void> openLibraryNovel(
   final stats = GetIt.I.isRegistered<NovelReadingStatsService>()
       ? GetIt.I<NovelReadingStatsService>()
       : null;
-  Future<void> recordSession() async {
+  Future<void> recordSession({bool localOnly = false}) async {
     if (stats == null) return;
     await stats.recordSession(
       novel: metadata,
       seconds: stopwatch.elapsed.inSeconds,
+      localOnly: localOnly,
     );
+  }
+
+  // 已缓存远程书优先使用本地缓存文件，离线/节点熔断时也能直接打开阅读。
+  final cache = bookCacheService;
+  final cachedRemote = parseRemoteNovelId(metadata.id) != null;
+  if (cachedRemote) {
+    await cache.ensureLoaded();
+    if (!context.mounted) return;
+  }
+  final cached = cachedRemote ? cache.cachedBooks[metadata.id] : null;
+  if (cached != null) {
+    try {
+      await cache.validateUsable(cached);
+    } on BookCacheException catch (e) {
+      if (context.mounted) {
+        AppFeedback.error(e.message);
+      }
+      return;
+    }
+    if (!context.mounted) return;
+    final localNovel = cache.localMetadataFor(cached);
+    await _openLocalNovel(
+      context,
+      viewModel,
+      localNovel,
+      useRootNavigator: useRootNavigator,
+      initialChapterIndex: initialChapterIndex,
+      searchKeyword: searchKeyword,
+      searchPosition: searchPosition,
+    );
+    final updated = cache.cachedBooks[metadata.id];
+    if (updated != null) {
+      viewModel.applyReadingProgress(
+        novelId: metadata.id,
+        progress: updated.novel.progress,
+        lastReadAt: updated.novel.lastReadAt?.toInt(),
+      );
+    } else {
+      viewModel.applyReturnedReadingProgress(metadata);
+    }
+    await recordSession(localOnly: true);
+    return;
   }
 
   if (viewModel.isRemoteNovel(metadata.id)) {
@@ -103,6 +148,29 @@ Future<void> openLibraryNovel(
     await recordSession();
     return;
   }
+  if (!context.mounted) return;
+  await _openLocalNovel(
+    context,
+    viewModel,
+    metadata,
+    useRootNavigator: useRootNavigator,
+    initialChapterIndex: initialChapterIndex,
+    searchKeyword: searchKeyword,
+    searchPosition: searchPosition,
+  );
+  await recordSession();
+}
+
+/// 打开本机阅读器（含缓存书籍），返回后同步进度并刷新本机书库。
+Future<void> _openLocalNovel(
+  BuildContext context,
+  NovelLibraryViewModel viewModel,
+  NovelMetadata metadata, {
+  bool useRootNavigator = false,
+  int? initialChapterIndex,
+  String? searchKeyword,
+  int? searchPosition,
+}) async {
   if (useRootNavigator) {
     await Navigator.of(context, rootNavigator: true).push<void>(
       MaterialPageRoute<void>(
@@ -115,15 +183,11 @@ Future<void> openLibraryNovel(
         ),
       ),
     );
-    viewModel.applyReturnedReadingProgress(metadata);
-    unawaited(viewModel.loadNovels());
-    await recordSession();
-    return;
+  } else {
+    await NovelReaderRoute($extra: metadata).push<void>(context);
   }
-  await NovelReaderRoute($extra: metadata).push<void>(context);
   viewModel.applyReturnedReadingProgress(metadata);
   unawaited(viewModel.loadNovels());
-  await recordSession();
 }
 
 class LibraryBookCard extends StatefulWidget {
