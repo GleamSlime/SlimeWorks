@@ -2,10 +2,12 @@ part of '../app_routes.dart';
 
 /// 流水账模块的路由。
 ///
-/// 顶层只有"流水账"一格，其余五页挂在它下面（`sidebarParent`）——
-/// 它们之间靠页内的胶囊 tab 互跳，侧栏再平铺六格会把"账本"读成六个功能。
+/// 顶层只有"流水账"一格，所有子页面收敛成单页内页签；旧子路由保留兼容重定向。
 class LedgerRoute extends AppRouteData with $LedgerRoute {
-  const LedgerRoute();
+  const LedgerRoute({this.tab = ''});
+
+  /// 页签 id，来自旧路由重定向或深链 `?tab=`。
+  final String tab;
 
   @override
   String get title => '流水账';
@@ -23,7 +25,7 @@ class LedgerRoute extends AppRouteData with $LedgerRoute {
 
   @override
   Page<void> buildPage(BuildContext context, GoRouterState state) {
-    return AppRoutes.buildPage(context, state, const LedgerScreen());
+    return AppRoutes.buildPage(context, state, LedgerScreen(initialTab: tab));
   }
 }
 

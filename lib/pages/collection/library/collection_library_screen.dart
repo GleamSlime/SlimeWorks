@@ -44,6 +44,7 @@ import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
 import 'package:slime_works/core/widgets/screen_chrome_title.dart';
 import 'package:slime_works/core/widgets/horizontal_toolbar_fade.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 class CollectionLibraryScreen extends BasePage<NovelLibraryViewModel> {
   const CollectionLibraryScreen({super.key});
@@ -450,7 +451,7 @@ class _CollectionLibraryScreenState
       position: position,
       constraints: const BoxConstraints(minWidth: 200),
       items: [
-        PopupMenuItem<void>(
+        AppMenuItem<void>(
           enabled: false,
           padding: EdgeInsets.zero,
           child: Obx(() {

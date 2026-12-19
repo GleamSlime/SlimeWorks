@@ -434,8 +434,6 @@ class AppTerminalPalette {
   const AppTerminalPalette({
     required this.screen,
     required this.chromeBorder,
-    required this.titleBar,
-    required this.titleText,
     required this.timestamp,
     required this.body,
     required this.sourceRust,
@@ -450,12 +448,6 @@ class AppTerminalPalette {
 
   /// 终端外框描边
   final Color chromeBorder;
-
-  /// 标题栏底
-  final Color titleBar;
-
-  /// 标题栏路径文字
-  final Color titleText;
 
   /// 时间戳与分隔空格
   final Color timestamp;
@@ -481,8 +473,6 @@ class AppTerminalPalette {
   static const AppTerminalPalette light = AppTerminalPalette(
     screen: Color(0xFFFAFAFA),
     chromeBorder: Color(0xFFE0E0E0),
-    titleBar: Color(0xFFE8E8E8),
-    titleText: Color(0xFF888888),
     timestamp: Color(0xFFA0A0A0),
     body: Color(0xFF383A42),
     sourceRust: Color(0xFFBE5046),
@@ -495,8 +485,6 @@ class AppTerminalPalette {
   static const AppTerminalPalette dark = AppTerminalPalette(
     screen: Color(0xFF0A0E14),
     chromeBorder: Color(0xFF1A1F29),
-    titleBar: Color(0xFF1A1F29),
-    titleText: Color(0xFF6C7A89),
     timestamp: Color(0xFF5C6370),
     body: Color(0xFFABB2BF),
     sourceRust: Color(0xFFE06C75),
@@ -505,11 +493,6 @@ class AppTerminalPalette {
     path: Color(0xFF98C379),
     number: Color(0xFFD19A66),
   );
-
-  /// 标题栏那三颗仿终端窗饰灯：恒为红/黄/绿，不跟主题反相
-  static const Color windowDotClose = Color(0xFFFF5F56);
-  static const Color windowDotMinimize = Color(0xFFFFBD2E);
-  static const Color windowDotZoom = Color(0xFF27C93F);
 }
 
 /// 阅读页正文的"纸张"预设（Reader Paper）

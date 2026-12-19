@@ -478,7 +478,18 @@ class MobileSidebarState extends State<MobileSidebar> {
                             ),
                           ]
                         : null,
-                    gradient: AppTheme.sideBarTheme(context),
+                    gradient: AppTheme.sideBarTheme(
+                      context,
+                      // 有全局背景图时与桌面侧栏同档透出同一张图，其余场景保持浮层实心。
+                      alpha:
+                          getIt.isRegistered<DesktopScreenProvider>() &&
+                              getIt<DesktopScreenProvider>()
+                                  .globalBackgroundPath
+                                  .value
+                                  .isNotEmpty
+                          ? WindowGlass.globalBackgroundAlpha
+                          : 255,
+                    ),
                     borderRadius: BorderRadius.only(
                       topRight: Radius.circular(scaleW(16)),
                       bottomRight: Radius.circular(scaleW(16)),

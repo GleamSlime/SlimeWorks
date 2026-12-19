@@ -7,6 +7,7 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 /// 通用的名称输入弹窗，复用于新建/重命名。
 void showPlaylistNameDialog(
@@ -222,7 +223,7 @@ class PlaylistPopupActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    return PopupMenuButton<String>(
+    return AppPopupMenuButton<String>(
       tooltip: tooltip,
       padding: EdgeInsets.zero,
       icon: DrawIcon(StrokeIcons.moreVert, size: m.iconSize16, color: s.textTertiary),

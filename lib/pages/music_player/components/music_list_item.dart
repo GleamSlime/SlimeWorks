@@ -9,6 +9,7 @@ import 'package:slime_works/core/widgets/glass_menu.dart';
 import 'package:slime_rust/rust/api/music_player.dart' as music_api;
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 /// 音乐列表条目
 class MusicListItem extends StatelessWidget {
@@ -95,7 +96,7 @@ class MusicListItem extends StatelessWidget {
               style: AppTextStyles.caption(context),
             ),
           // 更多操作
-          PopupMenuButton<String>(
+          AppPopupMenuButton<String>(
             // 行尾三个控件要有主次：菜单按钮是常规操作，压到次级灰，
             // 否则它比收藏那颗心还抢眼（golden 里实测就是反过来的）。
             icon: DrawIcon(StrokeIcons.moreVert,

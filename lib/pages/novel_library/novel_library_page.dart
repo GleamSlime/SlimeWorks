@@ -29,6 +29,7 @@ import 'package:slime_works/core/utils/app_error.dart';
 import 'package:slime_works/core/services/network_monitor.dart';
 import 'package:slime_works/core/services/page_state_lifecycle.dart';
 import 'package:slime_works/core/services/page_state_restoration.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 /// 书籍库页面
 ///
@@ -141,7 +142,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
 
   /// 显示书籍右键菜单
   void _showNovelContextMenu(BuildContext context, NovelMetadata novel, Offset position) {
-    showMenu(
+    showAppMenu(
       context: context,
       position: RelativeRect.fromLTRB(position.dx, position.dy, position.dx + 1, position.dy + 1),
       items: [

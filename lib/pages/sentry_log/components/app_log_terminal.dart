@@ -77,6 +77,8 @@ class _AppLogTerminalState extends State<AppLogTerminal> {
       }
 
       return Column(
+        // 工具条与下方终端卡片都按内容区整宽排布，避免 Wrap 收缩后浮在中部。
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _buildToolbar(context, s, m),
           SizedBox(height: m.kSpace8),
@@ -327,82 +329,25 @@ class _AppLogTerminalState extends State<AppLogTerminal> {
       ),
       child: ClipRRect(
         borderRadius: m.radius12,
-        child: Column(
-          children: [
-            Container(
-              padding: EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace6),
-              decoration: BoxDecoration(
-                color: t.titleBar,
-                borderRadius: BorderRadius.only(
-                  topLeft: m.radius12.topLeft,
-                  topRight: m.radius12.topRight,
-                ),
-              ),
-              child: Row(
-                children: [
-                  // 仿终端窗饰的三颗灯恒为红/黄/绿、不随主题反相，所以在
-                  // AppTerminalPalette 上是单一静态常量，而不是明暗两档的字段
-                  Container(
-                    width: scaleW(10),
-                    height: scaleW(10),
-                    decoration: const BoxDecoration(
-                      color: AppTerminalPalette.windowDotClose,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  SizedBox(width: m.kSpace4),
-                  Container(
-                    width: scaleW(10),
-                    height: scaleW(10),
-                    decoration: const BoxDecoration(
-                      color: AppTerminalPalette.windowDotMinimize,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  SizedBox(width: m.kSpace4),
-                  Container(
-                    width: scaleW(10),
-                    height: scaleW(10),
-                    decoration: const BoxDecoration(
-                      color: AppTerminalPalette.windowDotZoom,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  SizedBox(width: m.kSpace8),
-                  Expanded(
-                    child: Text(
-                      'slime_works — log terminal',
-                      style: AppTextStyles.mono(context, size: m.fontSize11, color: t.titleText)
-                          .copyWith(height: 1.4),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: ScrollConfiguration(
-                behavior: ScrollConfiguration.of(context).copyWith(
-                  dragDevices: {
-                    PointerDeviceKind.mouse,
-                    PointerDeviceKind.touch,
-                    PointerDeviceKind.stylus,
-                    PointerDeviceKind.unknown,
-                  },
-                ),
-                child: ListView.builder(
-                  controller: vm.scrollController,
-                  padding: EdgeInsets.symmetric(horizontal: m.kSpace8, vertical: m.kSpace4),
-                  itemCount: entries.length,
-                  itemBuilder: (ctx, i) {
-                    final entry = entries[i];
-                    return _buildLogLine(context, s, entry, m);
-                  },
-                ),
-              ),
-            ),
-          ],
+        // 终端直接呈现日志行：不再叠一层仿系统窗口标题栏（与真实窗口按钮重复且低对比）。
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(
+            dragDevices: {
+              PointerDeviceKind.mouse,
+              PointerDeviceKind.touch,
+              PointerDeviceKind.stylus,
+              PointerDeviceKind.unknown,
+            },
+          ),
+          child: ListView.builder(
+            controller: vm.scrollController,
+            padding: EdgeInsets.symmetric(horizontal: m.kSpace8, vertical: m.kSpace8),
+            itemCount: entries.length,
+            itemBuilder: (ctx, i) {
+              final entry = entries[i];
+              return _buildLogLine(context, s, entry, m);
+            },
+          ),
         ),
       ),
     );
