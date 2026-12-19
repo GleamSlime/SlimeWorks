@@ -8,24 +8,32 @@ import '../theme/app_theme.dart';
 /// 项目统一的下拉滚动区域最大高度。
 double get _defaultMenuMaxHeight => AppTheme.metrics.kSpace40 * 9;
 
-/// 把下拉项包进统一圆角悬停层，并保留原条目元数据。
+/// 把下拉项包进统一圆角高亮层，并保留原条目元数据。
+///
+/// 选中态与悬停态共用同一个 [_DropdownHoverItem]，仅背景色不同，
+/// 避免 Flutter 默认 focusColor 选中层铺满整行而与内缩胶囊错位。
 List<DropdownMenuItem<T>>? _styledDropdownItems<T>(
   List<DropdownMenuItem<T>>? items,
-  double itemHeight,
-) {
+  double itemHeight, {
+  T? selectedValue,
+}) {
   if (items == null) return null;
+  final int selectedIndex = items.indexWhere(
+    (DropdownMenuItem<T> item) => item.value == selectedValue,
+  );
   return [
-    for (final item in items)
+    for (int i = 0; i < items.length; i++)
       DropdownMenuItem<T>(
-        key: item.key,
-        value: item.value,
-        onTap: item.onTap,
-        enabled: item.enabled,
-        alignment: item.alignment,
+        key: items[i].key,
+        value: items[i].value,
+        onTap: items[i].onTap,
+        enabled: items[i].enabled,
+        alignment: items[i].alignment,
         child: _DropdownHoverItem(
           height: itemHeight,
-          enabled: item.enabled,
-          child: item.child,
+          enabled: items[i].enabled,
+          selected: i == selectedIndex,
+          child: items[i].child,
         ),
       ),
   ];
@@ -43,16 +51,18 @@ DropdownButtonBuilder? _selectedItemBuilderOrFallback<T>(
   return (_) => children;
 }
 
-/// 下拉菜单项的圆角悬停层：菜单路由已把悬停色置空，由这里画统一胶囊底。
+/// 下拉菜单项的圆角高亮层：选中与悬停共用同一尺寸和圆角，只切换底色。
 class _DropdownHoverItem extends StatefulWidget {
   const _DropdownHoverItem({
     required this.height,
     required this.enabled,
+    required this.selected,
     required this.child,
   });
 
   final double height;
   final bool enabled;
+  final bool selected;
   final Widget child;
 
   @override
@@ -66,6 +76,11 @@ class _DropdownHoverItemState extends State<_DropdownHoverItem> {
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
+    final Color background = widget.selected
+        ? s.accentContainer
+        : _hovered
+        ? AppMenuStyle.itemHoverColor(s)
+        : Colors.transparent;
     return MouseRegion(
       onEnter: (_) {
         if (widget.enabled) setState(() => _hovered = true);
@@ -80,9 +95,7 @@ class _DropdownHoverItemState extends State<_DropdownHoverItem> {
         height: widget.height,
         alignment: AlignmentDirectional.centerStart,
         decoration: BoxDecoration(
-          color: _hovered
-              ? AppMenuStyle.itemHoverColor(s)
-              : Colors.transparent,
+          color: background,
           borderRadius: AppMenuStyle.itemRadius(m.radiusControl),
         ),
         child: widget.child,
@@ -167,11 +180,19 @@ class AppDropdownButton<T> extends StatelessWidget {
     final s = AppSemantic.of(context);
     final theme = Theme.of(context);
     final effectiveItemHeight = itemHeight ?? kMinInteractiveDimension;
-    // 菜单路由继承此处 Theme：置空默认方形 hoverColor，改由圆角悬停层绘制。
+    // 菜单路由继承此处 Theme：置空默认方形 hoverColor 与 focusColor，
+    // 选中/悬停统一由内缩圆角高亮层绘制。
     return Theme(
-      data: theme.copyWith(hoverColor: Colors.transparent),
+      data: theme.copyWith(
+        hoverColor: Colors.transparent,
+        focusColor: Colors.transparent,
+      ),
       child: DropdownButton<T>(
-        items: _styledDropdownItems(items, effectiveItemHeight),
+        items: _styledDropdownItems(
+          items,
+          effectiveItemHeight,
+          selectedValue: value,
+        ),
         selectedItemBuilder: _selectedItemBuilderOrFallback(
           items,
           selectedItemBuilder,
@@ -293,50 +314,109 @@ class AppDropdownFormField<T> extends StatelessWidget {
     final s = AppSemantic.of(context);
     final theme = Theme.of(context);
     final effectiveItemHeight = itemHeight ?? kMinInteractiveDimension;
-    // 与 AppDropdownButton 共用同一套圆角悬停与面板样式。
-    return Theme(
-      data: theme.copyWith(hoverColor: Colors.transparent),
-      child: DropdownButtonFormField<T>(
-        items: _styledDropdownItems(items, effectiveItemHeight),
-        selectedItemBuilder: _selectedItemBuilderOrFallback(
-          items,
-          selectedItemBuilder,
-        ),
-        initialValue: initialValue,
-        hint: hint,
-        disabledHint: disabledHint,
-        onChanged: onChanged,
-        onTap: onTap,
-        elevation: elevation,
-        style: style,
-        icon: icon,
-        iconDisabledColor: iconDisabledColor,
-        iconEnabledColor: iconEnabledColor,
-        iconSize: iconSize,
-        isDense: isDense,
-        isExpanded: isExpanded,
-        itemHeight: itemHeight,
-        focusColor: focusColor,
-        focusNode: focusNode,
-        autofocus: autofocus,
-        dropdownColor: dropdownColor ?? AppMenuStyle.panelColor(s),
-        decoration: decoration,
-        onSaved: onSaved,
-        validator: validator,
-        errorBuilder: errorBuilder,
-        forceErrorText: forceErrorText,
-        enabled: enabled,
-        autovalidateMode: autovalidateMode,
-        menuMaxHeight: menuMaxHeight ?? _defaultMenuMaxHeight,
-        enableFeedback: enableFeedback,
-        alignment: alignment,
-        borderRadius: borderRadius ?? AppTheme.metrics.radiusOverlay,
-        padding: padding,
-        barrierDismissible: barrierDismissible,
-        mouseCursor: mouseCursor,
-        dropdownMenuItemMouseCursor: dropdownMenuItemMouseCursor,
-        isVerticallyExpanded: isVerticallyExpanded,
-      ),
+    // 与 AppDropdownButton 共用同一套圆角高亮与面板样式。
+    return _DropdownFormFieldHost<T>(
+      initialValue: initialValue,
+      onChanged: onChanged,
+      builder: (
+        BuildContext context,
+        T? currentValue,
+        ValueChanged<T?> handleChanged,
+      ) {
+        return Theme(
+          data: theme.copyWith(
+            hoverColor: Colors.transparent,
+            focusColor: Colors.transparent,
+          ),
+          child: DropdownButtonFormField<T>(
+            items: _styledDropdownItems(
+              items,
+              effectiveItemHeight,
+              selectedValue: currentValue,
+            ),
+            selectedItemBuilder: _selectedItemBuilderOrFallback(
+              items,
+              selectedItemBuilder,
+            ),
+            initialValue: initialValue,
+            hint: hint,
+            disabledHint: disabledHint,
+            onChanged: handleChanged,
+            onTap: onTap,
+            elevation: elevation,
+            style: style,
+            icon: icon,
+            iconDisabledColor: iconDisabledColor,
+            iconEnabledColor: iconEnabledColor,
+            iconSize: iconSize,
+            isDense: isDense,
+            isExpanded: isExpanded,
+            itemHeight: itemHeight,
+            focusColor: focusColor,
+            focusNode: focusNode,
+            autofocus: autofocus,
+            dropdownColor: dropdownColor ?? AppMenuStyle.panelColor(s),
+            decoration: decoration,
+            onSaved: onSaved,
+            validator: validator,
+            errorBuilder: errorBuilder,
+            forceErrorText: forceErrorText,
+            enabled: enabled,
+            autovalidateMode: autovalidateMode,
+            menuMaxHeight: menuMaxHeight ?? _defaultMenuMaxHeight,
+            enableFeedback: enableFeedback,
+            alignment: alignment,
+            borderRadius: borderRadius ?? AppTheme.metrics.radiusOverlay,
+            padding: padding,
+            barrierDismissible: barrierDismissible,
+            mouseCursor: mouseCursor,
+            dropdownMenuItemMouseCursor: dropdownMenuItemMouseCursor,
+            isVerticallyExpanded: isVerticallyExpanded,
+          ),
+        );
+      },
     );
+  }
+}
+
+/// 跟踪表单下拉当前值，让选中项高亮跟随表单内部状态变化。
+class _DropdownFormFieldHost<T> extends StatefulWidget {
+  const _DropdownFormFieldHost({
+    required this.initialValue,
+    required this.onChanged,
+    required this.builder,
+  });
+
+  final T? initialValue;
+  final ValueChanged<T?>? onChanged;
+  final Widget Function(BuildContext, T?, ValueChanged<T?>) builder;
+
+  @override
+  State<_DropdownFormFieldHost<T>> createState() => _DropdownFormFieldHostState<T>();
+}
+
+class _DropdownFormFieldHostState<T> extends State<_DropdownFormFieldHost<T>> {
+  late T? _value;
+
+  @override
+  void initState() {
+    super.initState();
+    _value = widget.initialValue;
+  }
+
+  @override
+  void didUpdateWidget(covariant _DropdownFormFieldHost<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialValue != oldWidget.initialValue) {
+      _value = widget.initialValue;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return widget.builder(context, _value, (T? value) {
+      setState(() => _value = value);
+      widget.onChanged?.call(value);
+    });
   }
 }

@@ -186,10 +186,11 @@ class _AppPillTabButtonState extends State<_AppPillTabButton> {
         ? EdgeInsets.symmetric(horizontal: m.kSpace10, vertical: m.kSpace6)
         : EdgeInsets.symmetric(horizontal: m.kSpace14, vertical: m.kSpace8);
 
+    // 字重不随选中态变化，保证选中与悬停的高亮层尺寸、位置完全一致。
     final TextStyle textStyle = AppTextStyles.role(
       context,
       fontSize: fontSize,
-      weight: selected ? FontWeight.w600 : FontWeight.w500,
+      weight: FontWeight.w500,
       color: foreground,
       height: lineHeight,
     ).copyWith(decoration: TextDecoration.none);

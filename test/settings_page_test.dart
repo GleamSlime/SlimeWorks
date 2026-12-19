@@ -168,9 +168,46 @@ void main() {
     final TestGesture mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: Offset.zero);
     addTearDown(mouse.removePointer);
-    await mouse.moveTo(tester.getCenter(find.byKey(const ValueKey('app-pill-tab-节点设置'))));
+    final Finder nodeTab = find.byKey(const ValueKey('app-pill-tab-节点设置'));
+    await mouse.moveTo(tester.getCenter(nodeTab));
     await tester.pumpAndSettle();
     expect(decorationOf('节点设置').color, s.surfaceHover);
+    Rect highlightRectOf(String label) => tester.getRect(
+      find.descendant(
+        of: find.byKey(ValueKey('app-pill-tab-$label')),
+        matching: find.byType(AnimatedContainer),
+      ),
+    );
+    AnimatedContainer highlightBoxOf(String label) =>
+        tester.widget<AnimatedContainer>(
+          find.descendant(
+            of: find.byKey(ValueKey('app-pill-tab-$label')),
+            matching: find.byType(AnimatedContainer),
+          ),
+        );
+    final Rect nodeHoverRect = highlightRectOf('节点设置');
+    final AnimatedContainer nodeHoverBox = highlightBoxOf('节点设置');
+    final FontWeight? nodeHoverWeight =
+        tester.widget<Text>(find.text('节点设置')).style?.fontWeight;
+
+    // 点击「节点设置」后选中高亮矩形必须与悬停时一致。
+    await tester.tap(nodeTab);
+    await tester.pump();
+    // 节点页含加载指示器，用有限时长推进页签切换动画，避免 pumpAndSettle 卡住。
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.takeException(), isNull);
+    expect(decorationOf('节点设置').color, s.accentContainer);
+    expect(highlightRectOf('节点设置'), nodeHoverRect);
+    final AnimatedContainer nodeSelectedBox = highlightBoxOf('节点设置');
+    expect(nodeSelectedBox.padding, nodeHoverBox.padding);
+    expect(
+      (nodeSelectedBox.decoration! as BoxDecoration).borderRadius,
+      (nodeHoverBox.decoration! as BoxDecoration).borderRadius,
+    );
+    expect(
+      tester.widget<Text>(find.text('节点设置')).style?.fontWeight,
+      nodeHoverWeight,
+    );
 
     final Finder otherTab = find.text('其他设置');
     await Scrollable.ensureVisible(otherTab.evaluate().first, duration: Duration.zero);
