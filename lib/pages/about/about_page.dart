@@ -10,12 +10,13 @@ import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/app_info_service.dart';
+import 'package:slime_works/core/services/app_update_notes.dart';
 import 'package:slime_works/core/services/app_update_service.dart';
 import 'package:slime_works/core/services/ota_update_service.dart';
 import 'package:slime_works/core/services/update_check_coordinator.dart';
 import 'package:slime_works/core/widgets/ota_update_dialog.dart';
 import 'package:slime_works/core/widgets/app_switch.dart';
-import 'package:slime_works/core/widgets/app_update_markdown.dart';
+import 'package:slime_works/core/widgets/app_update_notes.dart';
 import 'package:slime_works/pages/about/widgets/ota_patch_section.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
 import 'package:slime_works/gen/assets.gen.dart';
@@ -194,6 +195,7 @@ class AboutPage extends StatelessWidget {
           padding: EdgeInsets.only(bottom: m.kSpace12),
           child: Text('应用更新', style: AppTextStyles.sectionTitle(context)),
         ),
+        _buildAvailableUpdateNotes(context),
         if (!_supportsAutoUpdate)
           // 极少数未覆盖平台（如 Linux）：没有检查通道，给一个直达 GitHub 的说明
           AppCard(
@@ -297,49 +299,62 @@ class AboutPage extends StatelessWidget {
     });
   }
 
+  /// 发现新版本时的更新内容：复用弹窗公共组件，缺失聚合结果时退回单版本。
+  Widget _buildAvailableUpdateNotes(BuildContext context) {
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    return Obx(() {
+      final info = _service.updateInfo.value;
+      if (info == null) return const SizedBox.shrink();
+      final cached = _service.updateVersionNotes.value;
+      final versions = (cached != null && cached.isNotEmpty)
+          ? cached
+          : <AppUpdateVersionNotes>[AppUpdateVersionNotes.fromRelease(info)];
+      return Padding(
+        padding: EdgeInsets.only(bottom: m.kSpace12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                DrawIcon(
+                  StrokeIcons.newReleases,
+                  size: m.iconSize16,
+                  color: s.accent,
+                ),
+                SizedBox(width: m.kSpace6),
+                Expanded(
+                  child: Text(
+                    '发现新版本: v${info.version} (Build ${info.buildNumber})',
+                    style: AppTextStyles.role(
+                      context,
+                      fontSize: m.fontSize13,
+                      weight: FontWeight.w600,
+                      color: s.accentText,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            SizedBox(height: m.kSpace8),
+            AppUpdateNotes(versions: versions),
+          ],
+        ),
+      );
+    });
+  }
+
   /// 检查更新：展示上次检查结果并提供手动触发入口
   Widget _buildCheckUpdateButton(BuildContext context) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
     return Obx(() {
       final checking = _service.isChecking.value;
-      final info = _service.updateInfo.value;
       return Padding(
         padding: EdgeInsets.symmetric(vertical: m.kSpace10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (info != null) ...[
-              Row(
-                children: [
-                  DrawIcon(
-                    StrokeIcons.newReleases,
-                    size: m.iconSize16,
-                    color: s.accent,
-                  ),
-                  SizedBox(width: m.kSpace6),
-                  Expanded(
-                    child: Text(
-                      '发现新版本: v${info.version} (Build ${info.buildNumber})',
-                      style: AppTextStyles.role(
-                        context,
-                        fontSize: m.fontSize13,
-                        weight: FontWeight.w600,
-                        color: s.accentText,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              if (info.description.isNotEmpty) ...[
-                SizedBox(height: m.kSpace6),
-                AppUpdateMarkdown(
-                  data: info.description,
-                  fontSize: m.fontSize11,
-                ),
-              ],
-              SizedBox(height: m.kSpace12),
-            ],
             Row(
               children: [
                 DrawIcon(StrokeIcons.systemUpdateAlt, size: m.iconSize20, color: s.accent),
