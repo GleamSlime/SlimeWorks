@@ -596,7 +596,7 @@ Native 的层次靠 1px 实心描边 + 半透明底拉开，投影只负责"离�
 
 - `s.iconWashAccent` / `s.bubbleSelf` + `s.bubbleSelfOn`（`AppBrandWash`）：品牌紫的图标底水洗与
   我方聊天气泡。这两族**必须按主题分档**——同一条 12% 紫洗压白卡刚好、压暗面几乎看不见。
-- `s.terminal`（`AppTerminalPalette`，11 对亮暗 + 3 颗恒亮窗饰灯）：日志控制台是一整套代码编辑器
+- `s.terminal`（`AppTerminalPalette`，11 对亮暗）：日志控制台是一整套代码编辑器
   配色。不走 `surface/textSecondary`：界面语义色一改，日志正文跟着失层次，那格也不再像终端。
 - `AppReaderPaper`（5 档纸张）：阅读页正文底色是**用户选的**内容主题，选了羊皮纸就一直是羊皮纸，
   不跟明暗翻。两处阅读器共用这一份清单，预设与默认值只有一处出处。
@@ -1308,8 +1308,11 @@ toast 壳（已经是 v2 的 overlay 口径）、`popupMenuTheme`、theme 设置
 
 ### 7.3 取色禁忌
 
-- `GlassMenuItem` **不再自建悬停药丸**：外层 `InkWell` 用的就是 `ThemeData.hoverColor`
-  （= `surfaceHover`），自己再叠一颗会变成"方块灰 + 药丸灰"两层。
+- 菜单项统一走 `AppMenuItem` / `GlassMenuItem` 自带的圆角 `InkWell` 水洗层（`AppMenuStyle`），
+  弹层统一 `Clip.antiAlias` 裁剪，禁止再靠默认方形 hover 叠出越界方块灰；所有弹出菜单按钮 /
+  下拉项 / `showAppMenu` 共用同一份样式来源（`app_menu_style.dart` + `app_menu.dart`）。
+- 全局背景图生效时，侧栏、appbar 与正文共用 `WindowGlass.globalBackgroundAlpha` 透出同一张图，
+  页面不得再自绘局部背景或覆盖实心底色。
 - 菜单/浮层底色一律 `surfaceRaised.withAlpha(WindowGlass.overlayAlpha)`，
   不要写死 `Colors.black45` 之类。
 - 玻璃上的描边只用 `a.glassBorder`，不要另配 `Colors.white.withAlpha(180)`——

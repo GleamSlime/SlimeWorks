@@ -13,7 +13,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
-
+import 'package:slime_works/core/widgets/app_menu.dart';
 /// 局域网互传页面
 class LanTransferScreen extends BasePage<LanTransferViewModel> {
   const LanTransferScreen({super.key});
@@ -415,7 +415,7 @@ class _LanTransferScreenState extends BasePageState<LanTransferViewModel, LanTra
           tapPosition.dy + 1,
         ),
         items: [
-          PopupMenuItem(
+          AppMenuItem(
             value: 'pin',
             child: Row(
               children: [
@@ -429,7 +429,7 @@ class _LanTransferScreenState extends BasePageState<LanTransferViewModel, LanTra
               ],
             ),
           ),
-          PopupMenuItem(
+          AppMenuItem(
             value: 'delete_history',
             child: Row(
               children: [
@@ -439,7 +439,7 @@ class _LanTransferScreenState extends BasePageState<LanTransferViewModel, LanTra
               ],
             ),
           ),
-          PopupMenuItem(
+          AppMenuItem(
             value: 'delete_all',
             child: Row(
               children: [

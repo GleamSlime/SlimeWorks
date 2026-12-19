@@ -23,6 +23,7 @@ import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/pages/game_library/components/game_page_skeletons.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 const Loggers _logger = Loggers(name: '游戏详情');
 
@@ -392,7 +393,7 @@ class _GameDetailScreenState
                 height: scaleW(36),
                 color: s.accentOn.withAlpha(60),
               ),
-              PopupMenuButton<String>(
+              AppPopupMenuButton<String>(
                 tooltip: '选择其他可执行文件启动',
                 offset: Offset(0, AppTheme.metrics.kSpace44),
                 onSelected: (String p) => _launchWithExe(game, p),
@@ -400,7 +401,7 @@ class _GameDetailScreenState
                 itemBuilder: (_) => exePaths.map((String p) {
                   final bool isDefault =
                       p.trim() == (viewModel.game.value?.path.trim() ?? '');
-                  return PopupMenuItem<String>(
+                  return AppMenuItem<String>(
                     value: p,
                     child: Row(
                       children: <Widget>[
@@ -1676,7 +1677,7 @@ class _GameDetailScreenState
             .map(
               (
                 MapEntry<int, Map<String, String>> entry,
-              ) => PopupMenuItem<Map<String, String>>(
+              ) => AppMenuItem<Map<String, String>>(
                 value: entry.value,
                 child: Text(
                   '${entry.key + 1}. ${entry.value['title'] ?? entry.value['path'] ?? ''}',

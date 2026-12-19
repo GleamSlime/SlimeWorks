@@ -20,6 +20,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 /// 播放列表侧边栏（桌面端左侧）
 class PlaylistSidebar extends StatelessWidget {
@@ -295,7 +296,7 @@ class _FolderTile extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      trailing: PopupMenuButton<String>(
+      trailing: AppPopupMenuButton<String>(
         icon: DrawIcon(StrokeIcons.moreVert, size: m.iconSize16),
         onSelected: (action) {
           switch (action) {
@@ -420,7 +421,7 @@ class _PlaylistTile extends StatelessWidget {
         '${playlist.itemCount} 首',
         style: AppTextStyles.caption(context),
       ),
-      trailing: PopupMenuButton<String>(
+      trailing: AppPopupMenuButton<String>(
         icon: DrawIcon(StrokeIcons.moreVert, size: m.iconSize16),
         onSelected: (action) {
           switch (action) {
@@ -553,7 +554,7 @@ class _PathMappingTileState extends State<_PathMappingTile> {
                     ),
                   ),
                 SizedBox(width: AppTheme.metrics.kSpace4),
-                PopupMenuButton<String>(
+                AppPopupMenuButton<String>(
                   icon: DrawIcon(StrokeIcons.moreVert, size: m.iconSize14, color: s.textTertiary),
                   padding: EdgeInsets.zero,
                   constraints: BoxConstraints(

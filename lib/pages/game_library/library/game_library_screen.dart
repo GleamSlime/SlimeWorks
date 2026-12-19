@@ -22,6 +22,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 class GameLibraryScreen extends BasePage<GameLibraryViewModel> {
   const GameLibraryScreen({super.key});
@@ -846,7 +847,7 @@ class _GameCardState extends State<_GameCard> {
                         Positioned(
                           top: AppTheme.metrics.kSpace4,
                           right: AppTheme.metrics.kSpace4,
-                          child: PopupMenuButton<String>(
+                          child: AppPopupMenuButton<String>(
                             icon: Container(
                               decoration: BoxDecoration(
                                 // 浮在封面上的角标底：压暗层不吃主题，沿用原 black38 浓度

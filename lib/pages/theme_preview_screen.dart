@@ -24,7 +24,7 @@ import 'package:slime_works/core/widgets/section_header.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
-
+import 'package:slime_works/core/widgets/app_menu.dart';
 /// 设计系统总览（原"主题预览"）
 ///
 /// 这是本次 UI 统一的验收工具：所有 token、组件、明暗差异、磨砂与投影
@@ -852,7 +852,7 @@ class _GlassTabState extends State<_GlassTab> {
               '下面这个用的是 position: under（贴着按钮下方展开，不盖住按钮本身）。',
           child: Row(
             children: [
-              PopupMenuButton<String>(
+              AppPopupMenuButton<String>(
                 position: PopupMenuPosition.under,
                 itemBuilder: (_) => [
                   GlassMenuItem<String>(
