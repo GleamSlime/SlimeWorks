@@ -1,0 +1,237 @@
+name: Release Windows desktop build
+description: 构建 Flutter 客户端版或内嵌无头版 Windows 安装包，公共步骤收敛于此，variant 区分差异。
+
+inputs:
+  variant:
+    description: client（Flutter 客户端版）或 embedded（Flutter 内嵌无头版）
+    required: true
+  version:
+    description: 营销版本号
+    required: true
+  build_number:
+    description: 展示构建号（YYYYMMDD.commit）
+    required: true
+
+outputs:
+  manifest-digest:
+    description: 本类产物 SHA-256 清单摘要
+    value: ${{ steps.manifest.outputs.digest }}
+
+runs:
+  using: composite
+  steps:
+    - name: 配置 Git 支持 Unicode
+      shell: pwsh
+      run: |
+        git config --global core.quotepath false
+        git config --global core.longpaths true
+        git config --global core.autocrlf input
+
+
+    - name: 安装 Rust
+      uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable commit-pinned
+      with:
+        toolchain: ${{ env.RUST_VERSION }}
+        targets: x86_64-pc-windows-msvc
+
+    - name: 缓存 Cargo
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0 commit-pinned
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          rust/target/cargokit
+        key: ${{ runner.os }}-cargo-app-${{ env.RUST_VERSION }}-${{ hashFiles('rust/Cargo.lock') }}
+        restore-keys: ${{ runner.os }}-cargo-app-${{ env.RUST_VERSION }}-
+
+    - name: 构建内嵌节点二进制
+      if: inputs.variant == 'embedded'
+      env:
+        SLIME_BUILD_VERSION: ${{ inputs.version }}+${{ inputs.build_number }}
+      shell: pwsh
+      run: |
+        if (-not $env:MANGA_API_KEY -or -not $env:MANGA_SIGN_KEY) {
+          throw "缺少 PICACG_API_KEY / PICACG_SIGN_KEY secrets：manga_module 已无硬编码兜底，Rust 编译会直接失败"
+        }
+        cargo build --release --locked --bin slime_node
+      working-directory: rust
+
+    - name: 安装 unzip
+      # runner 镜像未预置 unzip，Flutter 缓存未命中时 subosito action 解压会以 127 失败
+      shell: pwsh
+      run: choco install unzip --no-progress -y
+
+    - name: 安装 Flutter
+      uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0 commit-pinned
+      with:
+        flutter-version: ${{ env.FLUTTER_VERSION }}
+        channel: stable
+
+    - name: Flutter 依赖 + 代码生成
+      shell: bash
+      run: |
+        # enforce-lockfile：严格按 lock 的版本与 hash 取包，不符直接失败
+        flutter pub get --enforce-lockfile
+        # 描边图标是构建期产物，*.g.dart 不入库，缺了它编译直接断
+        # build_runner 在构建脚本刚生成/变化时会以 75 要求重跑：仅 75 重试一次
+        for attempt in 1 2; do
+          if flutter pub run build_runner build --delete-conflicting-outputs; then
+            break
+          else
+            status=$?
+            if [ "$status" -ne 75 ] || [ "$attempt" -eq 2 ]; then
+              exit "$status"
+            fi
+          fi
+        done
+        dart run tool/stroke_icons/generate.dart
+
+    - name: 写入 CI 构建信息
+      shell: bash
+      run: |
+        # 构建号直接取 detect-version 的输出：各 job 自己算日期/哈希会在跨零点时
+        # 与 Release tag 对不上；buildCode 是更新比较用的纯数字（GitHub run_number）。
+        # 直接整份重写 build_info.dart（BSD/GNU sed 的 -i 语法不通用）。
+        BUILD_NUMBER="${{ inputs.build_number }}"
+        BUILD_CODE="${{ github.run_number }}"
+        BUILD_TIME=$(TZ=Asia/Shanghai date +"%Y-%m-%d %H:%M UTC+8")
+        cat > lib/core/build_info.dart <<EOF
+        /// CI 打包信息：由 release.yml"写入 CI 构建信息"步骤在打包前生成。
+        /// 本地开发构建仓库里这份保持空串，关于页回退显示 pubspec 构建号。
+        class CiBuildInfo {
+        CiBuildInfo._();
+        /// CI 构建号，格式 YYYYMMDD.commit短hash（与 GitHub Release tag 一致）
+        static const String buildNumber = '${BUILD_NUMBER}';
+        /// CI 数字构建号（GitHub run_number），与 appcast 的 sparkle:version 一致
+        static const String buildCode = '${BUILD_CODE}';
+        /// CI 打包时间（北京时间 UTC+8）
+        static const String buildTime = '${BUILD_TIME}';
+        }
+        EOF
+        grep "static const" lib/core/build_info.dart
+
+    - name: 覆盖 CI 构建号
+      shell: bash
+      run: |
+        # 构建号统一用 run_number：Windows 文件版本与 appcast 的
+        # sparkle:version 必须同源，否则装完最新版仍会被判定有新版本
+        VERSION="${{ inputs.version }}"
+        BUILD_CODE="${{ github.run_number }}"
+        sed -i -E "s/^version: .*/version: ${VERSION}+${BUILD_CODE}/" pubspec.yaml
+        grep '^version:' pubspec.yaml
+
+    - name: 创建 .env 文件（非凭据占位）
+      shell: bash
+      run: |
+        cat > .env << 'ENVEOF'
+        APP_NAME = 史莱姆工坊
+        ENVEOF
+
+    - name: 安装 Inno Setup
+      shell: pwsh
+      run: choco install innosetup -y
+
+    - name: 下载 Inno Setup 中文语言文件（非官方翻译，不随安装包分发）
+      shell: pwsh
+      run: |
+        $langDir = "C:\Program Files (x86)\Inno Setup 6\Languages"
+        Invoke-WebRequest -Uri "https://raw.githubusercontent.com/jrsoftware/issrc/refs/heads/main/Files/Languages/ChineseSimplified.isl" -OutFile "$langDir\ChineseSimplified.isl"
+        if (Test-Path "$langDir\ChineseSimplified.isl") {
+          echo "✅ 中文语言文件已就位"
+        } else {
+          echo "❌ 中文语言文件下载失败"
+          exit 1
+        }
+
+    - name: 安装 fastforge
+      shell: pwsh
+      run: dart pub global activate fastforge
+
+    - name: 打包 Windows EXE
+      # 高德 Web Key 由调用 job 注入；同 macOS：漫画签名密钥是 Rust 编译期必需项。
+      shell: pwsh
+      run: |
+        if (-not $env:MANGA_API_KEY -or -not $env:MANGA_SIGN_KEY) {
+          throw "缺少 PICACG_API_KEY / PICACG_SIGN_KEY secrets：manga_module 已无硬编码兜底，Rust 编译会直接失败"
+        }
+        $env:Path += ";$env:LOCALAPPDATA\Pub\Cache\bin"
+        fastforge package --platform windows --target exe --skip-clean
+
+    - name: 打包 Windows 内嵌版 EXE
+      if: inputs.variant == 'embedded'
+      shell: pwsh
+      run: |
+        $version = "${{ inputs.version }}"
+        $buildOut = "build\windows\x64\runner\Release"
+        if (-not (Test-Path "$buildOut\slime_works.exe")) {
+          throw "未找到 Windows 构建输出目录: $buildOut"
+        }
+        $nodeBin = "rust\target\release\slime_node.exe"
+        if (-not (Test-Path $nodeBin)) {
+          throw "未找到内嵌节点二进制: $nodeBin"
+        }
+        $normalExe = Get-ChildItem dist -Filter *.exe | Where-Object { $_.Name -notlike "*embedded*" } | Select-Object -First 1
+        if (-not $normalExe) {
+          throw "未找到普通版 Windows 安装包，无法推导内嵌版文件名"
+        }
+        $base = [System.IO.Path]::GetFileNameWithoutExtension($normalExe.Name) + "_embedded"
+        $stage = "dist\embedded_stage"
+        if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+        New-Item -ItemType Directory -Force -Path $stage | Out-Null
+        # 复用 Flutter 构建输出，把 slime_node.exe 放到应用可执行文件同目录
+        Copy-Item -Path "$buildOut\*" -Destination $stage -Recurse -Force
+        Copy-Item $nodeBin "$stage\slime_node.exe" -Force
+        if (-not (Test-Path "$stage\slime_node.exe")) {
+          throw "复制 slime_node.exe 到安装包暂存目录失败"
+        }
+        $icon = (Resolve-Path "windows/runner/resources/app_icon.ico").Path
+        python scripts/ci/render_inno_setup.py `
+          --template windows/packaging/exe/inno_setup.iss `
+          --output dist/embedded_stage.iss `
+          --source-dir embedded_stage `
+          --app-id com.gleamslime.works `
+          --app-version "$version" `
+          --icon "$icon" `
+          --output-base-name "$base"
+        if ($LASTEXITCODE -ne 0) { throw "渲染内嵌版 Inno Setup 脚本失败" }
+        $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+        & $iscc "dist\embedded_stage.iss"
+        if ($LASTEXITCODE -ne 0) { throw "内嵌版 Inno Setup 编译失败" }
+        Remove-Item -Recurse -Force $stage, "dist\embedded_stage.iss"
+        $embeddedExe = "dist\$base.exe"
+        if (-not (Test-Path $embeddedExe)) {
+          throw "未生成内嵌版安装包: $embeddedExe"
+        }
+        # 独立内嵌版 job 只上传内嵌安装包，移除临时普通版 EXE。
+        Remove-Item $normalExe.FullName -Force
+        Write-Host "✅ 内嵌版 EXE: $embeddedExe"
+
+    - name: 生成产物 SHA-256 清单
+      id: manifest
+      shell: bash
+      run: |
+        if [ "${{ inputs.variant }}" = "client" ]; then
+          python scripts/ci/artifact_manifest.py create --root dist --name client-windows-exe --include '*.exe' --exclude '*embedded*' --output dist/client-windows-exe.sha256.json --github-output "$GITHUB_OUTPUT"
+        else
+          python scripts/ci/artifact_manifest.py create --root dist --name embedded-windows-exe --include '*embedded*.exe' --output dist/embedded-windows-exe.sha256.json --github-output "$GITHUB_OUTPUT"
+        fi
+
+    - name: 上传客户端版 Windows 产物
+      if: inputs.variant == 'client'
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2 commit-pinned
+      with:
+        name: client-windows-exe
+        path: |
+          dist/**/*.exe
+          dist/client-windows-exe.sha256.json
+        retention-days: 7
+
+    - name: 上传内嵌版 Windows 产物
+      if: inputs.variant == 'embedded'
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2 commit-pinned
+      with:
+        name: embedded-windows-exe
+        path: |
+          dist/**/*embedded*.exe
+          dist/embedded-windows-exe.sha256.json
+        retention-days: 7

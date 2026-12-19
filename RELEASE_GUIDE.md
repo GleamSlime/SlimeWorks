@@ -115,7 +115,7 @@ SUPublicEDKey: yAXFDhgJ/LYFRcYsW/UT/gLJ4hm4IE2wT6aiJW71kNg=
 
 > 当前仓库**已启用** EdDSA 校验：`SUPublicEDKey` 固定为本机钥匙串中那把私钥
 > 对应的公钥，CI 用仓库 Secret `SPARKLE_PRIVATE_KEY` 为 DMG 生成
-> `sparkle:edSignature`。缺 Secret 时 `build-macos` 会直接失败，避免发出
+> `sparkle:edSignature`。缺 Secret 时 `build-client-macos` 会直接失败，避免发出
 > 客户端无法验证的更新包。
 
 在 `macos/Runner/Info.plist` 的 `</dict>` 前添加：
@@ -234,21 +234,36 @@ xcrun stapler staple "dist/史莱姆工坊-1.0.1-macos.dmg"
 提交到 `main` 分支时，GitHub Actions 自动执行以下流程：
 
 ```
-push main → detect-version → build-macos (DMG) + build-windows (EXE) → release (GitHub Release + appcast.xml 部署)
+push main → detect-version
+  ├─ build-client-macos   (客户端版 DMG)     ─┐
+  ├─ build-client-windows (客户端版 EXE)     ─┴→ verify-release  ─┐
+  ├─ build-headless-macos/linux/windows      ───→ verify-headless ─┼→ release (GitHub Release + appcast.xml 部署)
+  └─ build-embedded-macos (内嵌版 DMG)       ─┐                    │
+     build-embedded-windows (内嵌版 EXE)     ─┴→ verify-embedded ─┘
 ```
 
-| Job | 运行环境 | 产物 |
-|-----|----------|------|
-| `detect-version` | ubuntu-latest | 从 pubspec.yaml 提取版本号和构建号 |
-| `build-macos` | macos-latest | 普通客户端版 `.dmg`（含 Sparkle 签名）+ 内嵌版 `...-macos-embedded.dmg` |
-| `build-windows` | windows-latest | 普通客户端版 `.exe`（Inno Setup）+ 内嵌版 `..._windows_x64_embedded.exe` |
-| `build-headless-*` | macos/windows/ubuntu | 三平台无头 `slime_node` 包 |
-| `verify-release` | ubuntu-latest | 校验普通版/内嵌版安装包与无头包清单（含 SHA-256） |
-| `release` | ubuntu-latest | 创建 GitHub Release + 部署 appcast.xml 到 GitHub Pages（appcast 只取普通版安装包） |
+三类构建在 Actions 任务列表中独立可见、可单独重跑；macOS / Windows 桌面构建的公共步骤收敛在
+`.github/actions/release-macos-desktop/action.yml` 与 `.github/actions/release-windows-desktop/action.yml`，
+通过 `variant: client | embedded` 区分是否构建并打包 `slime_node`。
+
+| Job | 运行环境 | 产物 / Artifact | 说明 |
+|-----|----------|-----------------|------|
+| `detect-version` | ubuntu-latest | — | 从 pubspec.yaml 提取版本号和构建号 |
+| `build-client-macos` | macos-26 | 客户端版 `.dmg`（含 Sparkle 签名） / `client-macos-dmg`、`client-macos-sparkle-signature` | 不含内嵌节点 |
+| `build-client-windows` | windows-2022 | 客户端版 `.exe`（Inno Setup） / `client-windows-exe` | 不含内嵌节点 |
+| `build-headless-macos` / `build-headless-linux` / `build-headless-windows` | macos/ubuntu/windows | 三平台无头 `slime_node` 压缩包 / `headless-*` | 纯 Rust，无 Flutter |
+| `build-embedded-macos` | macos-26 | 内嵌版 `...-macos-embedded.dmg` / `embedded-macos-dmg` | 内嵌 universal `slime_node` 并嵌套签名 |
+| `build-embedded-windows` | windows-2022 | 内嵌版 `..._windows_x64_embedded.exe` / `embedded-windows-exe` | 内嵌 `slime_node.exe` |
+| `verify-release` | ubuntu-latest | — | 只校验客户端版清单（含 SHA-256、Sparkle 签名与资产结构） |
+| `verify-headless` | ubuntu-latest | — | 单独校验三平台无头版压缩包与清单 |
+| `verify-embedded` | ubuntu-latest | — | 单独校验 Win/mac 内嵌版安装包与清单 |
+| `release` | ubuntu-latest | — | 汇总三类资产创建 GitHub Release；appcast 只取客户端版 DMG/EXE |
 
 ### 8.2 工作流文件
 
-`.github/workflows/release.yml`
+- `.github/workflows/release.yml`
+- `.github/actions/release-macos-desktop/action.yml`
+- `.github/actions/release-windows-desktop/action.yml`
 
 ### 8.3 GitHub Pages 配置
 
@@ -281,7 +296,7 @@ https://gleamslime.github.io/slime_works/appcast.xml
 
 - **新版客户端**（≥ 2026-11）：完整性靠 GitHub API 的 `digest`（sha256），
   不依赖 Sparkle 签名链；EdDSA 签名与 appcast 仅服务旧版升级链路
-- macOS：`Info.plist` 配置了 `SUPublicEDKey`，`build-macos` 用 `sign_update`
+- macOS：`Info.plist` 配置了 `SUPublicEDKey`，`build-client-macos` 用 `sign_update`
   + Secret `SPARKLE_PRIVATE_KEY` 生成 `sparkle:edSignature`，再写入 appcast
 - macOS 应用本体：CI 用**固定自签证书**签名（Secret `MAC_SIGN_IDENTITY_*`，
   生成方式见 `scripts/make_mac_signing_cert.sh`）。这是"TCC 权限每次更新后
@@ -292,21 +307,33 @@ https://gleamslime.github.io/slime_works/appcast.xml
 - Windows：`Runner.rc` 未嵌入 DSAPub，WinSparkle 验签恒失败（旧版"更新失败"
   的根因）；新版 Windows 客户端已不走 WinSparkle，此问题不再影响用户
 
-### 8.7 内嵌版（Win / macOS）发布说明
+### 8.7 三类产物（客户端版 / 无头版 / 内嵌版）发布说明
 
-- **产物**：普通客户端版与无头版保持不变；额外产出带 `embedded` 后缀的内嵌版安装包，二者共用同一份 Flutter 构建产物，运行时按可执行目录内是否存在 `slime_node` 判定内嵌版。
-- **macOS**：
-  - `build-macos` 先构建 arm64 + x86_64 的 `slime_node` 并用 `lipo` 合成 universal 二进制（`rust/target/embedded/slime_node`）。
-  - 复制普通版已签名 App 到暂存目录，把 `slime_node` 放入 `Contents/MacOS/slime_node` 并 `chmod +x`；先对二进制单独 `codesign`，再用同一身份与 `Release.entitlements` 重签主 App，保证嵌套签名链完整。
+三类产物分别对应独立 job、独立 artifact 与独立 SHA-256 清单，互不串用：
+
+| 大类 | 构建入口（Actions job） | 产物文件 | Artifact / 清单名 |
+|------|--------------------------|----------|-------------------|
+| Flutter 客户端版 | `build-client-macos` / `build-client-windows` | `...-macos.dmg`、`..._windows_x64.exe`（不含 `embedded`） | `client-macos-dmg`、`client-windows-exe`、`client-macos-sparkle-signature` |
+| 无头版 | `build-headless-macos` / `build-headless-linux` / `build-headless-windows` | `slime_node-<版本>-macos-arm64.tar.gz`、`...-linux-x86_64.tar.gz`、`...-windows-x86_64.zip` | `headless-macos`、`headless-linux`、`headless-windows` |
+| Flutter 内嵌无头版 | `build-embedded-macos` / `build-embedded-windows` | `...-macos-embedded.dmg`、`..._windows_x64_embedded.exe` | `embedded-macos-dmg`、`embedded-windows-exe` |
+
+- **公共步骤**：macOS / Windows 桌面构建抽到 `.github/actions/release-macos-desktop/action.yml` 与 `.github/actions/release-windows-desktop/action.yml`，用 `variant: client | embedded` 控制内嵌节点构建、内嵌打包、Sparkle 签名与上传分支。
+- **macOS 内嵌版**：
+  - `build-embedded-macos` 构建 arm64 + x86_64 的 `slime_node` 并用 `lipo` 合成 universal 二进制（`rust/target/embedded/slime_node`）。
+  - 复制已签名 App 到暂存目录，把 `slime_node` 放入 `Contents/MacOS/slime_node` 并 `chmod +x`；先对二进制单独 `codesign`，再用同一身份与 `Release.entitlements` 重签主 App，保证嵌套签名链完整。
   - 使用同一自签身份链路，未接入 Apple Developer ID 公证；如后续启用公证，需对含嵌套二进制的 App 重新提交公证并 staple。
-  - 内嵌版 DMG 文件名由普通版 DMG 推导为 `...-embedded.dmg`，不写入 Sparkle appcast；普通版 DMG 与 appcast 行为不变。
-- **Windows**：
-  - `build-windows` 构建 `rust/target/release/slime_node.exe`，复制 Flutter 构建输出到 `dist/embedded_stage` 并放入 `slime_node.exe`（与主程序同目录），用 `scripts/ci/render_inno_setup.py` 复用 `windows/packaging/exe/inno_setup.iss` 渲染内嵌版脚本并调用 Inno Setup 生成 `..._windows_x64_embedded.exe`。
+  - 内嵌版 DMG 文件名由构建产物推导为 `...-embedded.dmg`，移除临时普通版 DMG，只上传 `embedded-macos-dmg`，不写入 Sparkle appcast。
+- **Windows 内嵌版**：
+  - `build-embedded-windows` 构建 `rust/target/release/slime_node.exe`，复制 Flutter 构建输出到 `dist\embedded_stage` 并放入 `slime_node.exe`（与主程序同目录），用 `scripts/ci/render_inno_setup.py` 复用 `windows/packaging/exe/inno_setup.iss` 渲染内嵌版脚本并调用 Inno Setup 生成 `..._windows_x64_embedded.exe`；随后移除临时普通版 EXE，只上传 `embedded-windows-exe`。
   - 安装路径默认无空格；内嵌节点首次监听时 Windows 可能弹出防火墙提示：仅本机使用可拒绝，允许后局域网设备可访问内置节点。
   - Inno `StopRunningApp` 按进程树结束 `slime_works.exe`，应用退出/更新前也会先优雅停止 `slime_node`。
 - **数据目录**：内嵌节点默认使用应用支持目录 `embedded_node/data` 与 `embedded_node/logs`（通过 `--data-dir` / `--log-dir` 隔离），不写入用户生产目录。
-- **校验**：`scripts/ci/verify_release_assets.py` 同时要求普通版与内嵌版 DMG/EXE 各一份；`artifact_manifest.py` 用 `--exclude '*embedded*'` 将两类清单分开；release job 的 DMG/EXE 选择器排除 `embedded`，避免 appcast 指向内嵌包。
-- **本地检查**：`python3 scripts/ci/test_release_embedded.py`、`test_render_inno_setup.py`、`test_verify_release_assets.py`、`test_artifact_manifest.py`（已纳入 `scripts/guardrails.sh static`）。
+- **校验与发布**：
+  - `verify-release` 只下载 `client-*` 产物并执行 `verify_release_assets.py --scope client --require-sparkle-signature`，清单仅 `client-macos-dmg` / `client-windows-exe`。
+  - `verify-headless`、`verify-embedded` 分别下载 `headless-*`、`embedded-*` 并执行对应 `--scope` 校验。
+  - `release` 汇总三类资产到 GitHub Release；`更新 appcast.xml` 与 `获取 DMG 文件信息` 显式排除 `*embedded*` 与 `*headless*`，appcast 只取客户端版。
+- **成本说明**：拆分后桌面端 Flutter 构建由 2 个重型 runner 增至 4 个（macOS / Windows 各多一份内嵌版构建），以换取三类独立可见、可单独重跑；如后续需要压缩成本，可改为 embedded job 复用 client 产物，但会失去单独重跑能力，不直接砍掉任一类。
+- **本地检查**：`python3 scripts/ci/test_release_embedded.py`、`test_release_workflow_variants.py`、`test_render_inno_setup.py`、`test_verify_release_assets.py`、`test_artifact_manifest.py`（已纳入 `scripts/guardrails.sh static`）。
 
 ### 8.8 本地发版（备选）
 
