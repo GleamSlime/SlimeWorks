@@ -242,7 +242,10 @@ pub fn get_cached_novel_details(
         custom_order: None,
         notes: None,
     };
-    let reading_seconds = read_reading_seconds(&novel_id)?;
+    // 远程模式/冷启动可能从未读取本机书库，先绑定小说相关表以读写详情缓存与阅读时长。
+    let _ = super::bind_novel_tables();
+    // 阅读时长属于附属信息，读取失败时降级为 0，不阻断离线缓存详情解析。
+    let reading_seconds = read_reading_seconds(&novel_id).unwrap_or(0);
     let details = match load_cached_details(&novel) {
         Some(cached) => cached,
         None => build_details(&novel)?,
