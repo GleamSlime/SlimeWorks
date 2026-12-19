@@ -1,11 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/app_chips.dart';
-import 'package:slime_works/components/window/window_backdrop.dart';
 import 'package:slime_works/view_models/music_player_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -17,28 +18,71 @@ import 'package:slime_works/pages/music_player/components/music_cover_art.dart';
 class BottomPlayerBar extends StatelessWidget {
   final MusicPlayerViewModel viewModel;
   final VoidCallback? onTapExpand;
+  final VoidCallback? onShowPlaylists;
 
-  const BottomPlayerBar({super.key, required this.viewModel, this.onTapExpand});
+  const BottomPlayerBar({
+    super.key,
+    required this.viewModel,
+    this.onTapExpand,
+    this.onShowPlaylists,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
     return Obx(() {
       final hasItem = viewModel.currentIndex.value >= 0;
-      if (!hasItem) return const SizedBox.shrink();
-
-      return GestureDetector(
-        onTap: onTapExpand,
-        child: Container(
-          height: scaleW(72),
-          decoration: _buildBarDecoration(context),
-          child: Column(
-            children: [
-              // 顶部进度条
-              _buildProgressBar(context),
-              // 下方内容区
-              Expanded(child: _buildContentRow(context)),
-            ],
+      // 有歌时显示悬浮玻璃播放条，无歌时收起占位，显隐都走尺寸+淡入位移动画。
+      return AnimatedSize(
+        duration: AppMotion.slow,
+        curve: AppMotion.decelerate,
+        alignment: Alignment.bottomCenter,
+        child: AnimatedSwitcher(
+          duration: AppMotion.slow,
+          reverseDuration: AppMotion.base,
+          switchInCurve: AppMotion.decelerate,
+          switchOutCurve: AppMotion.accelerate,
+          transitionBuilder: (child, animation) => FadeTransition(
+            opacity: animation,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.12),
+                end: Offset.zero,
+              ).animate(animation),
+              child: child,
+            ),
           ),
+          child: !hasItem
+              ? const SizedBox(key: ValueKey('bottom-player-bar-empty'))
+              : Padding(
+                  key: const ValueKey('bottom-player-bar'),
+                  padding: EdgeInsets.fromLTRB(
+                    m.kSpace16,
+                    0,
+                    m.kSpace16,
+                    m.kSpace12,
+                  ),
+                  child: GestureDetector(
+                    onTap: onTapExpand,
+                    child: Container(
+                      height: scaleW(72),
+                      decoration: AppCard.glassDecoration(
+                        context,
+                        borderRadius: m.radiusPanel,
+                        lifted: true,
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(
+                        children: [
+                          // 顶部进度条
+                          _buildProgressBar(context),
+                          // 下方内容区
+                          Expanded(child: _buildContentRow(context)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
         ),
       );
     });
@@ -46,6 +90,7 @@ class BottomPlayerBar extends StatelessWidget {
 
   /// 进度条（细条，可拖动）
   Widget _buildProgressBar(BuildContext context) {
+    final s = AppSemantic.of(context);
     final position = viewModel.currentPositionMs.value;
     final duration = viewModel.durationMs.value;
     final progress = duration > 0 ? position / duration : 0.0;
@@ -62,15 +107,11 @@ class BottomPlayerBar extends StatelessWidget {
             child: Stack(
               children: [
                 // 背景轨道
-                Positioned.fill(
-                  child: ColoredBox(color: AppSemantic.of(context).border),
-                ),
+                Positioned.fill(child: ColoredBox(color: s.border)),
                 // 已播放进度
                 FractionallySizedBox(
                   widthFactor: progress.clamp(0.0, 1.0),
-                  child: ColoredBox(
-                    color: AppSemantic.of(context).accent,
-                  ),
+                  child: ColoredBox(color: s.accent),
                 ),
               ],
             ),
@@ -80,25 +121,10 @@ class BottomPlayerBar extends StatelessWidget {
     );
   }
 
-  BoxDecoration _buildBarDecoration(BuildContext context) {
-    final s = AppSemantic.of(context);
-    return BoxDecoration(
-      // 播放条压在列表之上，整块实心就把整窗的磨砂截断了；浮层档透明度，
-      // 上面还有内容区的底色兜着，文字对比度不受影响。
-      color: s.surfaceRaised.withAlpha(WindowGlass.overlayAlpha),
-      border: Border(top: BorderSide(color: s.hairline, width: AppTheme.metrics.strokeHairline)),
-      // 投影朝上：这条是贴在窗口底边的停靠栏，向下的影子落在窗口外等于没有。
-      boxShadow: [
-        for (final shadow in s.elevation(Elevation.floating))
-          shadow.copyWith(offset: Offset(shadow.offset.dx, -shadow.offset.dy.abs())),
-      ],
-    );
-  }
-
   /// 内容行：左信息 | 中控件 | 右功能
   Widget _buildContentRow(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace12),
+      padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace16),
       child: Row(
         children: [
           // 左侧：封面 + 歌曲信息
@@ -114,6 +140,7 @@ class BottomPlayerBar extends StatelessWidget {
 
   /// 左侧歌曲信息
   Widget _buildSongInfo(BuildContext context) {
+    final m = AppTheme.metrics;
     final coverPath = viewModel.currentCoverPath.value;
     final title = viewModel.currentTitle.value;
     final artist = viewModel.currentArtist.value;
@@ -121,8 +148,8 @@ class BottomPlayerBar extends StatelessWidget {
     return Row(
       children: [
         // 封面
-        MusicCoverArt(coverPath: coverPath, size: scaleW(44)),
-        SizedBox(width: AppTheme.metrics.kSpace10),
+        MusicCoverArt(coverPath: coverPath, size: m.kSpace44),
+        SizedBox(width: m.kSpace10),
         // 歌名 + 艺术家
         Expanded(
           child: Column(
@@ -266,13 +293,12 @@ class BottomPlayerBar extends StatelessWidget {
         // 音量
         _VolumePopup(viewModel: viewModel),
         SizedBox(width: m.kSpace4),
-        // 播放列表
+        // 播放列表：桌面端切到左侧业务菜单，移动端打开列表面板
         ToolIconButton(
+          key: const ValueKey('bottom-player-playlists'),
           icon: StrokeIcons.queueMusic,
           tooltip: '播放列表',
-          onPressed: () {
-            // 切换侧边栏可见性（由主页面处理）
-          },
+          onPressed: onShowPlaylists,
         ),
       ],
     );

@@ -10,10 +10,13 @@
 
 | 文件 | 说明 |
 |------|------|
-| `lib/pages/music_player/music_player_screen.dart` | 主页面（桌面端左右分栏，移动端全屏+底部控制栏） |
+| `lib/pages/music_player/music_player_screen.dart` | 主页面（桌面端主区圆角面板，业务菜单注入左侧外壳；移动端单栏+底部控制栏） |
 | `lib/pages/music_player/components/vinyl_disc_animation.dart` | 黑胶唱片动效组件（旋转唱片+唱臂动画） |
 | `lib/pages/music_player/components/music_list_item.dart` | 音乐列表条目（封面、标题、播放指示器动效） |
-| `lib/pages/music_player/components/playlist_sidebar.dart` | 播放列表侧边栏（桌面端左侧） |
+| `lib/pages/music_player/components/playlist_sidebar.dart` | 播放列表业务内菜单（桌面挂载到左侧导航，移动端底部面板） |
+| `lib/pages/music_player/components/playlist_sidebar_widgets.dart` | 播放列表菜单行、面包屑与通用命名弹窗组件 |
+| `lib/pages/music_player/components/music_folder_header.dart` | 播放列表/文件夹头部卡片 |
+| `lib/pages/music_player/components/music_player_dialogs.dart` | 播放器弹窗与收藏/最近播放抽屉 |
 | `lib/pages/music_player/components/player_controls.dart` | 播放控制按钮组（播放模式、上下曲、进度条） |
 | `lib/pages/music_player/components/eq_panel.dart` | 均衡器面板（10 段均衡器+预设管理） |
 | `lib/view_models/music_player_viewmodel.dart` | ViewModel（播放列表、播放状态、导入、搜索） |
@@ -96,7 +99,7 @@
 
 - 创建/重命名/删除播放列表
 - 首次启动自动创建"默认列表"（`is_default = true`，不可删除）
-- 桌面端左侧侧边栏展示，移动端通过底部导航访问
+- 桌面端通过 `ScreenChromeData.businessSidebar` 自动切换左侧导航为播放列表业务菜单，并支持在主导航/业务菜单间切换；移动端通过底部面板访问
 
 ### 2. 音乐导入
 
