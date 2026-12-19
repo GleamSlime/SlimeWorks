@@ -19,6 +19,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/pages/music_player/components/playlist_sidebar_widgets.dart';
+import 'package:slime_works/components/window/sidebar_business_row.dart';
 
 /// 播放列表业务内菜单：桌面端挂载到左侧导航，移动端在底部面板复用。
 class PlaylistSidebar extends StatelessWidget {
@@ -220,7 +221,7 @@ class _FolderTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    return PlaylistMenuRow(
+    return SidebarBusinessMenuRow(
       leading: DrawIcon(
         StrokeIcons.folder,
         size: m.iconSize18,
@@ -317,7 +318,7 @@ class _PlaylistTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    return PlaylistMenuRow(
+    return SidebarBusinessMenuRow(
       selected: isSelected,
       leading: DrawIcon(
         playlist.isDefault ? StrokeIcons.queueMusic : StrokeIcons.playlistPlay,
@@ -395,7 +396,7 @@ class _PathMappingTileState extends State<_PathMappingTile> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        PlaylistMenuRow(
+        SidebarBusinessMenuRow(
           dense: true,
           onTap: () => setState(() => _isExpanded = !_isExpanded),
           leading: Row(
@@ -515,7 +516,7 @@ class _PathMappingChildTileState extends State<_PathMappingChildTile> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        PlaylistMenuRow(
+        SidebarBusinessMenuRow(
           dense: true,
           onTap: isDir
               ? () => setState(() => _isExpanded = !_isExpanded)

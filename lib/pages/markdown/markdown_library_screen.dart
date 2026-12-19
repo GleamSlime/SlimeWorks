@@ -7,9 +7,11 @@ import '../../components/icons/draw_icon.dart';
 import '../../components/icons/stroke_icons.g.dart';
 import '../../core/theme/app_semantics.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/breakpoints.dart';
 import '../../core/utils/size_utils.dart';
 import '../../core/viewmodels/base_page.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_pill_tab_bar.dart';
 import '../../core/widgets/page_container.dart';
 import '../../core/provider/screen_chrome.dart';
 import '../../components/window/screen_chrome.dart';
@@ -20,6 +22,7 @@ import 'models/markdown_models.dart';
 import 'widgets/markdown_backup_dialog.dart';
 import 'widgets/markdown_library_actions.dart';
 import 'widgets/markdown_dialogs.dart';
+import 'widgets/markdown_library_sidebar.dart';
 import 'widgets/markdown_library_tile.dart';
 import 'widgets/markdown_load_states.dart';
 import 'package:slime_works/core/widgets/app_menu.dart';
@@ -33,6 +36,9 @@ class MarkdownLibraryScreen extends BasePage<MarkdownLibraryViewModel> {
 
 class _MarkdownLibraryScreenState
     extends BasePageState<MarkdownLibraryViewModel, MarkdownLibraryScreen> {
+  /// 窄屏/移动端页内页签：0 文档列表，1 目录。
+  int _mobileTab = 0;
+
   @override
   MarkdownLibraryViewModel createViewModel() => MarkdownLibraryViewModel();
 
@@ -54,10 +60,15 @@ class _MarkdownLibraryScreenState
   Widget _buildPage(BuildContext context, {bool initialLoading = false}) {
     final width = MediaQuery.sizeOf(context).width;
     final compact = width < 600;
-    final wide = width >= 900;
+    // 手机档/移动端没有常驻左栏，退化为页内「文档 / 目录」页签。
+    final inlineTabs = isPhoneWidth(width) || useLocalScreenChrome();
 
     return ScreenChrome(
-      data: _buildChromeData(context, compact),
+      data: _buildChromeData(
+        context,
+        compact: compact,
+        showBusinessSidebar: !inlineTabs,
+      ),
       child: Obx(() {
         final vm = viewModel;
         final folders = vm.childFolders;
@@ -78,6 +89,7 @@ class _MarkdownLibraryScreenState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (inlineTabs) _buildInlineTabs(context),
                 if (vm.inlineError.value.isNotEmpty &&
                     (vm.hasTreeData || vm.loadError.value == null))
                   MarkdownInlineError(
@@ -86,97 +98,21 @@ class _MarkdownLibraryScreenState
                   ),
                 Expanded(
                   child: AppCard(
+                    key: const ValueKey('markdown-main-panel'),
                     hoverable: false,
                     padding: EdgeInsets.zero,
-                    child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (wide)
-                      initialLoading
-                          ? const MarkdownFolderTreeSkeleton()
-                          : _buildFolderTree(context),
-                    if (wide) VerticalDivider(width: scaleW(1)),
-                    Expanded(
-                      child: Column(
-                        children: [
-                          initialLoading
-                              ? const MarkdownListToolbarSkeleton()
-                              : _buildListToolbar(context, breadcrumbs),
-                          Divider(height: scaleW(1)),
-                          Expanded(
-                            child: initialLoading
-                                ? const MarkdownLibrarySkeleton()
-                                : AppPullRefresh(
-                                    onRefresh: () => vm.reload(),
-                                    child:
-                                        !vm.hasTreeData &&
-                                            vm.loadError.value != null
-                                        ? MarkdownInitialErrorView(
-                                            error: vm.loadError.value!,
-                                            onRefresh: () => vm.reload(),
-                                          )
-                                        : folders.isEmpty && documents.isEmpty
-                                        ? _buildEmpty(context)
-                                        : ListView(
-                                            physics:
-                                                const AlwaysScrollableScrollPhysics(),
-                                            padding: EdgeInsets.symmetric(
-                                              vertical: m.kSpace8,
-                                            ),
-                                            children: [
-                                              for (final folder in folders)
-                                                MarkdownFolderTile(
-                                                  folder: folder.copyWith(
-                                                    locked: !viewModel
-                                                        .isVaultUnlocked(
-                                                          viewModel
-                                                              .vaultIdForFolder(
-                                                                folder,
-                                                              ),
-                                                        ),
-                                                  ),
-                                                  onOpen: () =>
-                                                      _requestOpenFolder(
-                                                        folder,
-                                                      ),
-                                                  onRename: () =>
-                                                      _renameFolder(folder),
-                                                  onMove: () =>
-                                                      _moveFolder(folder),
-                                                  onDelete: () =>
-                                                      _deleteFolder(folder),
-                                                  onEncrypt: () =>
-                                                      _encryptFolder(folder),
-                                                  onDecrypt: () =>
-                                                      _decryptFolder(folder),
-                                                  onUnlock: () =>
-                                                      _unlockFolder(folder),
-                                                  onLock: () =>
-                                                      vm.lockFolder(folder),
-                                                ),
-                                              for (final document in documents)
-                                                MarkdownDocumentTile(
-                                                  document: document,
-                                                  onOpen: () =>
-                                                      _openDocument(document),
-                                                  onRename: () =>
-                                                      _renameDocument(document),
-                                                  onMove: () =>
-                                                      _moveDocument(document),
-                                                  onDelete: () =>
-                                                      _deleteDocument(document),
-                                                ),
-                                            ],
-                                          ),
-                                  ),
+                    child: inlineTabs && _mobileTab == 1
+                        ? _buildSidebar()
+                        : _buildDocumentPanel(
+                            context,
+                            initialLoading: initialLoading,
+                            vm: vm,
+                            folders: folders,
+                            documents: documents,
+                            breadcrumbs: breadcrumbs,
                           ),
-                        ],
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
               ],
             ),
           ),
@@ -185,9 +121,114 @@ class _MarkdownLibraryScreenState
     );
   }
 
-  ScreenChromeData _buildChromeData(BuildContext context, bool compact) {
+  /// 业务侧栏组件：桌面端挂到全局左侧导航，窄屏/移动端在目录页签内复用。
+  Widget _buildSidebar() {
+    return MarkdownLibrarySidebar(
+      viewModel: viewModel,
+      onOpenRoot: _openRootFromMenu,
+      onOpenFolder: _openFolderFromMenu,
+    );
+  }
+
+  /// 窄屏/移动端页内页签，避免双栏挤压。
+  Widget _buildInlineTabs(BuildContext context) {
+    final m = AppTheme.metrics;
+    return Padding(
+      padding: EdgeInsets.only(bottom: m.kSpace8),
+      child: AppPillTabBar(
+        key: const ValueKey('markdown-mobile-tabs'),
+        items: const [
+          AppTabItem(
+            label: '文档',
+            icon: StrokeIcons.description,
+            key: ValueKey('markdown-tab-documents'),
+          ),
+          AppTabItem(
+            label: '目录',
+            icon: StrokeIcons.folder,
+            key: ValueKey('markdown-tab-directory'),
+          ),
+        ],
+        selectedIndex: _mobileTab,
+        onSelected: (index) => setState(() => _mobileTab = index),
+      ),
+    );
+  }
+
+  /// 单一内容面板：面包屑工具栏 + 文档/文件夹列表。
+  Widget _buildDocumentPanel(
+    BuildContext context, {
+    required bool initialLoading,
+    required MarkdownLibraryViewModel vm,
+    required List<MarkdownFolder> folders,
+    required List<MarkdownDocument> documents,
+    required List<MarkdownFolder> breadcrumbs,
+  }) {
+    final m = AppTheme.metrics;
+    return Column(
+      children: [
+        initialLoading
+            ? const MarkdownListToolbarSkeleton()
+            : _buildListToolbar(context, breadcrumbs),
+        Divider(height: scaleW(1)),
+        Expanded(
+          child: initialLoading
+              ? const MarkdownLibrarySkeleton()
+              : AppPullRefresh(
+                  onRefresh: () => vm.reload(),
+                  child: !vm.hasTreeData && vm.loadError.value != null
+                      ? MarkdownInitialErrorView(
+                          error: vm.loadError.value!,
+                          onRefresh: () => vm.reload(),
+                        )
+                      : folders.isEmpty && documents.isEmpty
+                      ? _buildEmpty(context)
+                      : ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: EdgeInsets.symmetric(vertical: m.kSpace8),
+                          children: [
+                            for (final folder in folders)
+                              MarkdownFolderTile(
+                                folder: folder.copyWith(
+                                  locked: !viewModel.isVaultUnlocked(
+                                    viewModel.vaultIdForFolder(folder),
+                                  ),
+                                ),
+                                onOpen: () => _requestOpenFolder(folder),
+                                onRename: () => _renameFolder(folder),
+                                onMove: () => _moveFolder(folder),
+                                onDelete: () => _deleteFolder(folder),
+                                onEncrypt: () => _encryptFolder(folder),
+                                onDecrypt: () => _decryptFolder(folder),
+                                onUnlock: () => _unlockFolder(folder),
+                                onLock: () => vm.lockFolder(folder),
+                              ),
+                            for (final document in documents)
+                              MarkdownDocumentTile(
+                                document: document,
+                                onOpen: () => _openDocument(document),
+                                onRename: () => _renameDocument(document),
+                                onMove: () => _moveDocument(document),
+                                onDelete: () => _deleteDocument(document),
+                              ),
+                          ],
+                        ),
+                ),
+        ),
+      ],
+    );
+  }
+
+  ScreenChromeData _buildChromeData(
+    BuildContext context, {
+    required bool compact,
+    required bool showBusinessSidebar,
+  }) {
     return ScreenChromeData(
       title: '备忘录',
+      businessSidebar: showBusinessSidebar ? _buildSidebar() : null,
+      businessSidebarTitle: '备忘录',
+      businessSidebarIcon: StrokeIcons.description,
       actions: [
         Obx(
           () => MarkdownLibrarySearchButton(
@@ -245,57 +286,20 @@ class _MarkdownLibraryScreenState
     );
   }
 
-  Widget _buildFolderTree(BuildContext context) {
-    final vm = viewModel;
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    final roots =
-        vm.tree.value.folders
-            .where((folder) => folder.parentId.isEmpty)
-            .toList()
-          ..sort((a, b) => a.name.compareTo(b.name));
-    return SizedBox(
-      width: scaleW(238),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              m.kSpace16,
-              m.kSpace14,
-              m.kSpace16,
-              m.kSpace8,
-            ),
-            child: Text(
-              '文件夹',
-              style: Theme.of(
-                context,
-              ).textTheme.labelMedium?.copyWith(color: s.textTertiary),
-            ),
-          ),
-          Expanded(
-            child: ListView(
-              padding: EdgeInsets.symmetric(horizontal: m.kSpace8),
-              children: [
-                MarkdownTreeTile(
-                  label: '全部文档',
-                  icon: StrokeIcons.folder,
-                  selected: vm.currentFolderId.value.isEmpty,
-                  onTap: vm.goRoot,
-                ),
-                for (final folder in roots)
-                  MarkdownFolderBranch(
-                    folder: folder,
-                    depth: 0,
-                    vm: vm,
-                    selectedId: vm.currentFolderId.value,
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
+  /// 业务菜单选择根目录：窄屏页签切回文档列表。
+  void _openRootFromMenu() {
+    if (_mobileTab != 0 && mounted) {
+      setState(() => _mobileTab = 0);
+    }
+    viewModel.goRoot();
+  }
+
+  /// 业务菜单选择目录：复用既有的加密解锁流程。
+  void _openFolderFromMenu(MarkdownFolder folder) {
+    if (_mobileTab != 0 && mounted) {
+      setState(() => _mobileTab = 0);
+    }
+    _requestOpenFolder(folder);
   }
 
   Widget _buildListToolbar(
