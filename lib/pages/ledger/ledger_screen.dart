@@ -186,7 +186,7 @@ class _LedgerScreenState extends BasePageState<LedgerViewModel, LedgerScreen>
                 AnimatedPillTabItem(label: tab.label, icon: tab.icon),
             ],
           ),
-          toolbarHeight: m.kSpace44,
+          toolbarHeight: AnimatedPillTabBar.preferredHeight(context),
           actions: <Widget>[
             ToolIconButton(
               icon: StrokeIcons.refresh,

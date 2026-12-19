@@ -20,116 +20,36 @@ class _SidebarBusinessSwitch extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
+    final double switchHeight = math.max(
+      m.kSpace32,
+      AppPillTabBar.preferredHeight(context, dense: true),
+    );
     return Padding(
       padding: EdgeInsets.fromLTRB(m.kSpace12, 0, m.kSpace12, m.kSpace8),
-      child: Container(
-        height: m.kSpace32,
-        padding: EdgeInsets.all(m.kSpace2),
-        decoration: BoxDecoration(
-          color: s.surfaceSunken,
-          borderRadius: m.radiusControl,
-          border: Border.all(color: s.hairline, width: m.strokeHairline),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: _SidebarBusinessSwitchTab(
-                key: const ValueKey('sidebar-mode-main'),
-                icon: StrokeIcons.dashboard,
-                label: '导航',
-                selected: !active,
-                onTap: onMain,
-              ),
+      child: SizedBox(
+        height: switchHeight,
+        child: AppPillTabBar(
+          expand: true,
+          dense: true,
+          decoration: BoxDecoration(
+            color: s.surfaceSunken,
+            borderRadius: m.radiusPill,
+            border: Border.all(color: s.hairline, width: m.strokeHairline),
+          ),
+          selectedIndex: active ? 1 : 0,
+          onSelected: (int index) => index == 0 ? onMain() : onBusiness(),
+          items: <AppTabItem>[
+            const AppTabItem(
+              label: '导航',
+              icon: StrokeIcons.dashboard,
+              key: ValueKey('sidebar-mode-main'),
             ),
-            SizedBox(width: m.kSpace2),
-            Expanded(
-              child: _SidebarBusinessSwitchTab(
-                key: const ValueKey('sidebar-mode-business'),
-                icon: businessIcon,
-                label: businessTitle,
-                selected: active,
-                onTap: onBusiness,
-              ),
+            AppTabItem(
+              label: businessTitle,
+              icon: businessIcon,
+              key: const ValueKey('sidebar-mode-business'),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 切换条中的单个胶囊标签。
-class _SidebarBusinessSwitchTab extends StatelessWidget {
-  const _SidebarBusinessSwitchTab({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final StrokeIcon icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: AppMotion.base,
-          curve: AppMotion.standard,
-          decoration: BoxDecoration(
-            color: selected ? s.surface : Colors.transparent,
-            borderRadius: m.radiusControl,
-            border: selected
-                ? Border.all(
-                    color: s.border.withValues(alpha: s.isDark ? 0.35 : 0.85),
-                    width: scaleW(1),
-                  )
-                : null,
-            boxShadow: selected
-                ? [
-                    BoxShadow(
-                      color: s.shadowKey,
-                      blurRadius: scaleW(6),
-                      offset: Offset(0, scaleW(1)),
-                    ),
-                  ]
-                : null,
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              DrawIcon(
-                icon,
-                size: m.iconSize14,
-                color: selected ? s.accent : s.textTertiary,
-                duration: AppMotion.emphasis,
-              ),
-              SizedBox(width: m.kSpace4),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.role(
-                    context,
-                    fontSize: m.fontSize11,
-                    weight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: selected ? s.accentText : s.textSecondary,
-                    height: 1.2,
-                  ),
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );
