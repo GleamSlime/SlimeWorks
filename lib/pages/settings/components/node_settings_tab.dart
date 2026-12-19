@@ -9,9 +9,11 @@ import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/services/node/embedded_node_edition.dart';
 import 'package:slime_works/core/services/node/headless_node_launcher.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/pages/settings/components/embedded_node_section.dart';
 import 'package:slime_works/core/services/system_tray_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -87,6 +89,7 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
       });
       return;
     }
+    if (EmbeddedNodeEdition.enabled) return;
     try {
       await _initHeadless(service);
     } catch (_) {
@@ -489,8 +492,11 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
                         ),
                       ),
                     ),
-                  // 无头模式：NAS / 常驻机器上省掉 Flutter 运行时的内存占用
-                  if (!Platform.isAndroid && !Platform.isIOS) ...[
+                  // 内嵌版：包内节点与外部无头节点的运行模式/状态切换
+                  if (EmbeddedNodeEdition.enabled)
+                    EmbeddedNodeSection(service: service),
+                  // 无头模式：NAS / 常驻机器上省掉 Flutter 运行时的内存占用（普通客户端版）
+                  if (!EmbeddedNodeEdition.enabled && !Platform.isAndroid && !Platform.isIOS) ...[
                     SizedBox(height: m.kSpace16),
                     Divider(height: m.kSpace8),
                     SizedBox(height: m.kSpace8),
