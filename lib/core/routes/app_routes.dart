@@ -59,6 +59,7 @@ import 'package:slime_works/pages/manga/search/manga_search_screen.dart';
 import 'package:slime_works/pages/manga/reader/manga_reader_screen.dart';
 import 'package:slime_works/pages/manga/manga_downloads_screen.dart';
 import 'package:slime_works/pages/about/about_page.dart';
+import 'package:slime_works/pages/debug_lab/debug_lab_screen.dart';
 import 'package:slime_works/pages/tools/tools_screen.dart';
 import 'package:slime_works/pages/tools/components/adaptive_compression_task_screen.dart';
 import 'package:slime_works/pages/sentry_log/sentry_log_screen.dart';
@@ -201,6 +202,7 @@ final GlobalKey<NavigatorState> shellNavigatorKey = GlobalKey<NavigatorState>();
     TypedGoRoute<LanTransferRoute>(path: '/lan-transfer'),
     TypedGoRoute<SettingsRoute>(path: '/settings'),
     TypedGoRoute<AboutRoute>(path: '/about'),
+    TypedGoRoute<AboutLabRoute>(path: '/settings/about/lab'),
     TypedGoRoute<ToolsRoute>(path: '/tools'),
     TypedGoRoute<AdaptiveCompressionRoute>(path: '/adaptive-compression'),
     TypedGoRoute<SentryLogRoute>(path: '/sentry-log'),
@@ -295,6 +297,7 @@ class AppRoutes {
     const LanTransferRoute(),
     const SettingsRoute(),
     const AboutRoute(),
+    const AboutLabRoute(),
     const ToolsRoute(),
     const AdaptiveCompressionRoute(),
     const SentryLogRoute(),

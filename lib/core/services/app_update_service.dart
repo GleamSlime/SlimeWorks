@@ -57,6 +57,9 @@ class AppUpdateService {
 
   final RxBool isChecking = false.obs;
   final Rx<AppUpdateInfo?> updateInfo = Rx<AppUpdateInfo?>(null);
+  /// 最近一次聚合出的多版本更新内容（关于页与弹窗共用）。
+  final Rxn<List<AppUpdateVersionNotes>> updateVersionNotes =
+      Rxn<List<AppUpdateVersionNotes>>();
   // 自动更新开关（持久化到 SharedPreferences）
   final RxBool autoUpdateEnabled = false.obs;
   // 最近一次检查是否发现新版本（供 UI 判断提示语）
@@ -312,6 +315,8 @@ class AppUpdateService {
       }
 
       updateInfo.value = info;
+      // 新版本刚发现时清空旧聚合结果，避免关于页短暂展示上一版本的更新内容。
+      updateVersionNotes.value = null;
       lastCheckHadUpdate = true;
 
       // 自动模式（macOS/Windows）：不打扰用户，下载校验后自动安装并重启
@@ -322,10 +327,10 @@ class AppUpdateService {
       }
 
       if (!showDialog) return;
-      final releases = await _loadReleaseHistory(info);
+      final versions = await _loadVersionNotes(info);
       final context = navigatorKey.currentContext;
       if (context != null && context.mounted) {
-        _showUpdateDialog(context, info, releases: releases);
+        _showUpdateDialog(context, info, versions: versions);
       }
     } catch (e) {
       _logger.error('[应用更新] 检查更新失败: $e');
@@ -588,10 +593,10 @@ class AppUpdateService {
         installPhase.value = '更新已就绪，等待确认…';
         downloadProgress.value = null;
         autoInstallBusy.value = false;
-        final releases = await _loadReleaseHistory(info);
+        final versions = await _loadVersionNotes(info);
         final ctx = navigatorKey.currentContext;
         if (ctx != null && ctx.mounted) {
-          _showUpdateDialog(ctx, info, releases: releases);
+          _showUpdateDialog(ctx, info, versions: versions);
         }
         return;
       }
@@ -648,31 +653,42 @@ class AppUpdateService {
 
   // ───────────────────────── 更新弹窗 ─────────────────────────
 
-  /// 拉取并聚合「当前版本 → 最新版本」之间的所有 Release；失败时退回最新版本。
-  Future<List<AppUpdateInfo>> _loadReleaseHistory(AppUpdateInfo latest) async {
+  /// 拉取并聚合「当前版本 → 最新版本」之间的所有 Release 并解析成展示数据；
+  /// 失败时退回最新单版本，同时缓存结果供关于页复用。
+  Future<List<AppUpdateVersionNotes>> _loadVersionNotes(
+    AppUpdateInfo latest,
+  ) async {
     try {
       final releases = await _releaseClient.fetchReleases();
-      return aggregateUpdateReleases(
+      final aggregated = aggregateUpdateReleases(
         latest: latest,
         releases: releases,
         currentVersion: AppInfoService.version,
         currentBuildCode: AppInfoService.buildCode,
         currentBuildNumber: AppInfoService.buildNumber,
       );
+      return _cacheVersionNotes(aggregated);
     } catch (e) {
       _logger.error('[应用更新] 加载历史版本失败: $e');
-      return <AppUpdateInfo>[latest];
+      return _cacheVersionNotes(<AppUpdateInfo>[latest]);
     }
+  }
+
+  /// 解析并缓存版本更新内容，保证弹窗与关于页读取同一份分组结果。
+  List<AppUpdateVersionNotes> _cacheVersionNotes(
+    List<AppUpdateInfo> releases,
+  ) {
+    final versions = releases.map(AppUpdateVersionNotes.fromRelease).toList();
+    updateVersionNotes.value = versions;
+    return versions;
   }
 
   /// 使用 showDialog 弹出更新说明（内容按大类分组展示多个版本调整）。
   void _showUpdateDialog(
     BuildContext context,
     AppUpdateInfo info, {
-    List<AppUpdateInfo>? releases,
+    required List<AppUpdateVersionNotes> versions,
   }) {
-    final history = releases ?? <AppUpdateInfo>[info];
-    final versions = history.map(AppUpdateVersionNotes.fromRelease).toList();
     // 主按钮文案按平台区分：macOS 是"自动下载安装并重启"
     final actionLabel = supportsAutoInstall
         ? '立即更新（自动安装）'

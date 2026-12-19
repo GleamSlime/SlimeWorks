@@ -74,15 +74,44 @@ const List<AppUpdateChangeCategory> kAppUpdateCategoryOrder = [
 final RegExp _headingPattern = RegExp(
   r'^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$',
 );
-final RegExp _bulletPattern = RegExp(r'^\s*(?:[-*+]|\d+[.)])\s+(.*)$');
-final RegExp _hashPattern = RegExp(
-  r'^\s*(?:`([0-9a-fA-F]{7,40})`|\[([0-9a-fA-F]{7,40})\]|([0-9a-fA-F]{7,40}))\s*[-–—:]?\s*',
+final RegExp _bulletPattern = RegExp(r'^\s*(?:[-*+•·]|\d+[.)])\s+(.*)$');
+// 行首的完整/短提交 hash：兼容裸 hash、方括号与圆括号包裹。
+final RegExp _leadingHashPattern = RegExp(
+  r'^(?:'
+  r'\[([0-9a-fA-F]{4,40})\]'
+  r'|\(([0-9a-fA-F]{4,40})\)'
+  r'|([0-9a-fA-F]{7,40})(?![0-9a-fA-F])'
+  r'|(?=[0-9a-fA-F]*[0-9])[0-9a-fA-F]{4,6}(?![0-9a-fA-F])'
+  r')\s*(?:[-–—:|]\s*)?',
 );
+// 正文中间被括号包裹的 hash，例如 “修复问题 (1f3a745a)”。
+final RegExp _inlineHashPattern = RegExp(
+  r'\s*[\(\[（]\s*[0-9a-fA-F]{7,40}\s*[\)\]）]',
+);
+// 任意 conventional commit 前缀：type(scope)!: / type: / type：。
 final RegExp _conventionalPattern = RegExp(
-  r'^([a-zA-Z]+)(?:\(([^)]*)\))?(!)?\s*[:：]\s*(.+)$',
+  r'^([a-zA-Z][a-zA-Z0-9_-]*)(?:\(([^)]*)\))?\s*(!)?\s*[:：]\s*(.+)$',
+);
+// PR 引用与作者元信息。
+final RegExp _prReferencePattern = RegExp(
+  r'\s*[\(\[（]\s*#\d+(?:\s*[,，]\s*#\d+)*\s*[\)\]）]',
+);
+final RegExp _trailingPrPattern = RegExp(r'\s*#\d+\s*$');
+final RegExp _authorMetadataPattern = RegExp(
+  r'\s*(?:[\(\[（]\s*@[\w.-]+\s*[\)\]）]|\b(?:by|from)\s+@[\w.-]+)\s*',
+  caseSensitive: false,
+);
+final RegExp _leadingAuthorPattern = RegExp(
+  r'^\s*@[\w.-]+\s*[:：|]\s*',
+);
+final RegExp _trailingAuthorPattern = RegExp(
+  r'\s*(?:[-–—|]\s*@[\w.-]+|\s+@[\w.-]+)\s*$',
 );
 
-/// 解析 Release 正文中的变更条目，去掉提交 hash、元信息和下载说明。
+/// 解析 Release 正文中的变更条目，去掉提交 hash、前缀、元信息和下载说明。
+///
+/// 同时兼容 GitHub Releases API 返回的 Markdown 正文，以及限流时网页通道
+/// 提取出的纯文本（已丢失 `#` 与 `-` 标记，靠独立成行的标题识别段落）。
 List<AppUpdateChangeItem> parseUpdateChangeItems(String body) {
   final lines = body.replaceAll('\r\n', '\n').split('\n');
   final items = <AppUpdateChangeItem>[];
@@ -91,11 +120,13 @@ List<AppUpdateChangeItem> parseUpdateChangeItems(String body) {
 
   for (final raw in lines) {
     final trimmed = raw.trim();
+    if (trimmed.isEmpty) continue;
+
     final heading = _headingPattern.firstMatch(raw);
     if (heading != null) {
       final level = heading.group(1)!.length;
       final text = _stripInlineMarkdown(heading.group(2)!);
-      if (level <= 3 && text.startsWith('下载')) {
+      if (level <= 3 && _isDownloadsHeading(text, fromHeading: true)) {
         inDownloads = true;
         headingCategory = null;
         continue;
@@ -106,10 +137,24 @@ List<AppUpdateChangeItem> parseUpdateChangeItems(String body) {
       }
       continue;
     }
-    if (inDownloads || trimmed.isEmpty) continue;
-    if (_isMetadataLine(trimmed)) continue;
 
     final bullet = _bulletPattern.firstMatch(raw);
+    if (bullet == null) {
+      final plain = _stripInlineMarkdown(trimmed);
+      if (_isDownloadsHeading(plain)) {
+        inDownloads = true;
+        headingCategory = null;
+        continue;
+      }
+      if (_isPlainCategoryHeading(plain)) {
+        inDownloads = false;
+        headingCategory = _categoryFromHeading(plain);
+        continue;
+      }
+    }
+    if (inDownloads) continue;
+    if (_isMetadataLine(trimmed)) continue;
+
     final content = (bullet?.group(1) ?? trimmed).trim();
     if (_isMetadataLine(content)) continue;
     final parsed = _parseChangeItem(content, headingCategory: headingCategory);
@@ -254,17 +299,48 @@ int? _buildDatePrefix(String buildNumber) {
   return match == null ? null : int.tryParse(match.group(1)!);
 }
 
+bool _isDownloadsHeading(String text, {bool fromHeading = false}) {
+  final normalized = text.trim().replaceAll(RegExp(r'[\s:：]'), '');
+  if (fromHeading && normalized.startsWith('下载')) return true;
+  return normalized == '下载' ||
+      normalized == '下载方式' ||
+      normalized == '下载说明' ||
+      normalized == '下载链接';
+}
+
+bool _isPlainCategoryHeading(String text) {
+  final normalized = text.replaceAll(RegExp(r'[\s:：（）()#*_`~]'), '');
+  if (normalized.isEmpty) return false;
+  for (final category in kAppUpdateCategoryOrder) {
+    if (normalized == category.label) return true;
+  }
+  return normalized == '其他改动' ||
+      normalized == '其他变更' ||
+      normalized == '其他更新';
+}
+
 bool _isMetadataLine(String line) {
-  final text = line
-      .trim()
-      .replaceAll(RegExp(r'^[_*]+'), '')
-      .replaceAll(RegExp(r'[_*]+$'), '')
+  final text = _stripInlineMarkdown(line)
+      .replaceAll(RegExp(r'^[-–—|•·\s]+|[-–—|•·\s]+$'), '')
       .trim();
+  if (text.isEmpty) return true;
   if (RegExp(r'^构建(?:号|时间)\s*[:：]').hasMatch(text)) return true;
   if (text.startsWith('SlimeWorks v')) return true;
   if (text.startsWith('提交记录')) return true;
   if (text.startsWith('没有新提交') || text.startsWith('暂无更新')) return true;
   if (RegExp(r'^…?另有\s*\d+\s*个提交').hasMatch(text)) return true;
+  if (RegExp(
+    r'^(?:co-authored-by|signed-off-by|reviewed-by|authored-by)\s*[:：]',
+    caseSensitive: false,
+  ).hasMatch(text)) {
+    return true;
+  }
+  if (RegExp(
+    r'^(?:作者|提交者|贡献者|合并人|pull\s*request|pr)\s*[:：#]',
+    caseSensitive: false,
+  ).hasMatch(text)) {
+    return true;
+  }
   return text == '---';
 }
 
@@ -272,27 +348,47 @@ AppUpdateChangeItem? _parseChangeItem(
   String raw, {
   required AppUpdateChangeCategory? headingCategory,
 }) {
-  var text = raw.trim();
-  // 第一条规则：去掉开头的 7~40 位提交 hash（兼容反引号/方括号/裸 hash）。
-  text = text.replaceFirst(_hashPattern, '').trim();
+  // 先去 Markdown 记号，再做 hash / conventional 前缀 / 元信息剥离。
+  var text = _stripInlineMarkdown(raw);
+  text = text.replaceFirst(RegExp(r'^[•·\-*+]\s*'), '').trim();
   if (text.isEmpty) return null;
 
-  final conventional = _conventionalPattern.firstMatch(text);
-  if (conventional != null) {
-    final type = conventional.group(1)!.toLowerCase();
-    final mapped = _categoryFromConventional(type);
-    if (mapped != null) {
-      final body = _stripInlineMarkdown(conventional.group(4)!);
-      if (body.isEmpty) return null;
-      return AppUpdateChangeItem(category: mapped, text: body);
-    }
+  // 去掉行首 hash，兼容连续出现的 hash 原样残留。
+  for (var i = 0; i < 3; i++) {
+    final stripped = text.replaceFirst(_leadingHashPattern, '').trim();
+    if (stripped == text) break;
+    text = stripped;
+    if (text.isEmpty) return null;
   }
 
-  final cleaned = _stripInlineMarkdown(text);
-  if (cleaned.isEmpty) return null;
+  AppUpdateChangeCategory? conventionalCategory;
+  for (var i = 0; i < 3; i++) {
+    final conventional = _conventionalPattern.firstMatch(text);
+    if (conventional == null) break;
+    final type = conventional.group(1)!.toLowerCase();
+    conventionalCategory ??= _categoryFromConventional(type);
+    final body = conventional.group(4)!.trim();
+    if (body.isEmpty) return null;
+    text = body;
+  }
+
+  text = text
+      .replaceAll(_inlineHashPattern, '')
+      .replaceAll(_prReferencePattern, '')
+      .replaceAll(_authorMetadataPattern, '')
+      .replaceFirst(_leadingAuthorPattern, '')
+      .replaceFirst(_trailingPrPattern, '')
+      .replaceFirst(_trailingAuthorPattern, '')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  if (text.isEmpty) return null;
+
   final category =
-      headingCategory ?? _categoryFromKeywords(text) ?? AppUpdateChangeCategory.other;
-  return AppUpdateChangeItem(category: category, text: cleaned);
+      conventionalCategory ??
+      headingCategory ??
+      _categoryFromKeywords(text) ??
+      AppUpdateChangeCategory.other;
+  return AppUpdateChangeItem(category: category, text: text);
 }
 
 String _stripInlineMarkdown(String raw) {
@@ -300,14 +396,20 @@ String _stripInlineMarkdown(String raw) {
     RegExp(r'\[([^\]]+)\]\((?:https?:|mailto:)[^)]+\)'),
     (match) => match.group(1)!,
   );
-  text = text.replaceAll('`', '').replaceAll('**', '').replaceAll('__', '');
+  text = text
+      .replaceAll('`', '')
+      .replaceAll('**', '')
+      .replaceAll('__', '')
+      .replaceAll('~~', '');
   return text.replaceAll(RegExp(r'\s+'), ' ').trim();
 }
 
 AppUpdateChangeCategory? _categoryFromHeading(String text) {
-  final normalized = text.replaceAll(RegExp(r'[\s:：（）()]'), '');
+  final normalized = text.replaceAll(RegExp(r'[\s:：（）()#*_`~]'), '');
   for (final category in kAppUpdateCategoryOrder) {
-    if (normalized == category.label) return category;
+    if (normalized == category.label || normalized.contains(category.label)) {
+      return category;
+    }
   }
   return _categoryFromKeywords(text);
 }
