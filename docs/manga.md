@@ -160,6 +160,11 @@ lib/pages/manga/
 
 因为不走基类，toast 也得自己接：`_errorToastWorker = ever(viewModel.readerError, …)` 在 `onPageInit` **加载之前**就挂上监听，首话就失败也能有提示；`dispose` 里 `worker.dispose()`。
 
+### 响应分类与 iOS 分流根证书
+
+- `rust/manga_module/src/http_response.rs` 统一读取 HTTP 状态、`Content-Type` 和响应体后再解析 JSON：HTML 4xx/5xx 错误页归为 `Api(status, …)`（除 400/401 外可触发自动分流重试），200 却返回 HTML 的拦截/劫持页归为可重试的 `Network` 错误；只有真正的非法 JSON 才保留为不可重试的 `Parse`。日志只记录截断后的响应摘要。
+- 固定 IP 分流（分流2/3/CDN）通过 `rust/manga_module/src/tls.rs` 构建 HTTPS 连接器：iOS/Android 上 `rustls-native-certs` 没有系统根证书实现（会按 Linux OpenSSL 路径探测并得到 0 张证书），直接使用内置 webpki 根证书；其他平台优先系统根证书，加载失败时回落内置根证书并只告警一次。
+
 ### 报错文案：一律一句话（`MangaErrorText.describe`）
 Rust 侧的 `MangaError` 会带 `网络错误: … caused by: client error (Connect) caused by: tcp connect error` 这种链，FRB 到 Dart 又套一层 `Exception: ` 前缀。整段铺在界面上既读不下去，又会把正常内容盖掉，所以所有漫画报错都过 `MangaErrorText.describe()`：剥前缀、把换行/制表压成空格、命中关键字表翻成可行动的中文（401→"登录已过期，请重新登录"、超时→"请求超时，可切换分流节点后重试"），没命中也只截到一行。规则表按顺序匹配，超时排在连接类前面才不会把 timeout 报成"连不上服务器"。
 

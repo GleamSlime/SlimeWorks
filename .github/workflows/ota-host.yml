@@ -91,6 +91,8 @@ jobs:
         run: |
           # .env 只承载高德 Key 这类可公开的编译参数，供 --dart-define-from-file 读取；
           # Manga 密钥走 job env 交给 Rust 编译期注入，绝不落进 .env。
+          test -n "$MANGA_API_KEY"
+          test -n "$MANGA_SIGN_KEY"
           test -n "$AMAP_IOS_KEY"
           printf 'AMAP_IOS_KEY=%s\n' "$AMAP_IOS_KEY" > .env
           flutter pub get --enforce-lockfile

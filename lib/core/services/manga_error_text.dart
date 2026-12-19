@@ -17,13 +17,15 @@ class MangaErrorText {
   static const List<(List<String>, String)> _rules = [
     (['未登录', 'token', '401', 'unauthorized'], '登录已过期，请重新登录'),
     (['超时', 'timed out', 'timeout'], '请求超时，可切换分流节点后重试'),
+    // 域名解析失败必须排在通用“解析”之前，否则会被误翻成数据解析失败
+    (['resolve', 'dns', '域名'], '域名解析失败，请检查网络'),
+    (['html', '网页', '拦截页'], '站点返回异常页面，可切换分流后重试'),
     (['解析', 'parse', 'json'], '数据解析失败，请重试'),
     (['403', 'forbidden'], '没有访问权限，请重新登录'),
     (['404', 'not found'], '内容不存在或已下架'),
     (['429', 'too many'], '请求太频繁，稍后再试'),
     (['500', '502', '503', 'server'], '服务器繁忙，稍后再试'),
     (['certificate', 'tls', 'ssl'], '证书校验失败，可能被网络拦截'),
-    (['resolve', 'dns', '域名'], '域名解析失败，请检查网络'),
     (['connect', 'refused', 'unreachable', '不可达'], '连不上服务器，试试切换分流节点'),
   ];
 
