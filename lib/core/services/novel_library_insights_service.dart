@@ -2,9 +2,11 @@ import 'dart:convert';
 
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
+import 'package:slime_rust/rust/api/novel_cache.dart' as rust_cache;
 import 'package:slime_rust/rust/api/novel_reader.dart' as rust;
 import 'package:slime_works/core/models/novel_details.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/services/novel_book_cache_service.dart';
 import 'package:slime_works/mock/data/novel_mock_data.dart';
 import 'package:slime_works/mock/mock_mode.dart';
 
@@ -37,11 +39,26 @@ String readingStatusLabel(double progress) {
   return '在读';
 }
 
-/// 书籍详情数据加载（本机走 Rust FFI，远程走节点 action）。
+/// 书籍详情数据加载（已缓存书籍优先本地缓存文件，其余本机走 Rust FFI、远程走节点 action）。
 class NovelDetailsService {
+  NovelDetailsService({BookCacheService? cacheService})
+    : _cacheService = cacheService;
+
+  final BookCacheService? _cacheService;
+
+  BookCacheService get _cache => _cacheService ?? bookCacheService;
+
   Future<NovelDetailsData> fetch(rust.NovelMetadata novel) async {
     final remote = parseRemoteNovelId(novel.id);
     if (remote != null) {
+      // 已缓存远程书优先本地缓存文件与元数据，离线/节点熔断时不再请求节点。
+      final cache = _cache;
+      await cache.ensureLoaded();
+      final cached = cache.cachedBooks[novel.id];
+      if (cached != null) {
+        await cache.validateUsable(cached);
+        return _fetchLocalDetails(cache.localMetadataFor(cached));
+      }
       final service = GetIt.I.isRegistered<NodeSettingsService>()
           ? GetIt.I<NodeSettingsService>()
           : null;
@@ -65,8 +82,37 @@ class NovelDetailsService {
     return NovelDetailsData.fromJson(Map<String, dynamic>.from(decoded));
   }
 
+  /// 解析本地缓存文件详情；解析失败统一给出可理解的缓存损坏原因。
+  Future<NovelDetailsData> _fetchLocalDetails(
+    rust.NovelMetadata novel,
+  ) async {
+    if (MockMode.enabled) {
+      return _mockDetails(novel);
+    }
+    try {
+      final raw = await rust_cache.getCachedNovelDetails(
+        novelId: novel.id,
+        filePath: novel.filePath,
+        format: novel.format.name,
+      );
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) {
+        throw const FormatException('书籍详情响应格式错误');
+      }
+      return NovelDetailsData.fromJson(Map<String, dynamic>.from(decoded));
+    } on BookCacheException {
+      rethrow;
+    } catch (_) {
+      throw const BookCacheException('本地缓存文件损坏或无法解析，请重新下载');
+    }
+  }
+
   NovelDetailsData _mockDetails(rust.NovelMetadata novel) {
-    final content = MockNovelData.instance.contents[novel.filePath];
+    final data = MockNovelData.instance;
+    if (data.contents[novel.filePath] == null) {
+      data.addFromPath(novel.filePath);
+    }
+    final content = data.contents[novel.filePath];
     final chapters = <NovelChapterSummary>[];
     var wordCount = 0;
     if (content != null) {
@@ -190,13 +236,16 @@ class NovelReadingStatsService extends GetxService {
   }
 
   /// 记录一次阅读会话时长；先乐观更新本地缓存，再持久化到本机/节点。
+  /// [localOnly] 为 true 时只更新本地缓存（已缓存书籍离线阅读不请求节点）。
   Future<void> recordSession({
     required rust.NovelMetadata novel,
     required int seconds,
+    bool localOnly = false,
   }) async {
     if (seconds <= 0) return;
     final optimistic = (readingSeconds[novel.id] ?? 0) + seconds;
     readingSeconds[novel.id] = optimistic;
+    if (localOnly) return;
     final remote = parseRemoteNovelId(novel.id);
     if (MockMode.enabled) return;
     try {
