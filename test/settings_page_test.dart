@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,8 +10,10 @@ import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/screen_metrics.dart';
+import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
 import 'package:slime_works/pages/settings/settings_page.dart';
 
 import 'helpers/page_golden.dart';
@@ -111,6 +114,72 @@ void main() {
     // 滚到最右后，“其他设置”的文字右缘也必须给容器右内边距和标签内距
     // 留出空间；旧实现会停在约 355，新实现应不超过 349。
     expect(tester.getTopRight(find.text('其他设置')).dx, lessThan(350));
+  });
+
+  testWidgets('设置页顶部胶囊页签文字可见，选中与悬停态正确', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    registerPageServices();
+    // 切到「其他设置」会构建资源库页，需要媒体偏好服务
+    if (!GetIt.instance.isRegistered<MediaPrefsService>()) {
+      GetIt.instance.registerLazySingleton<MediaPrefsService>(
+        MediaPrefsService.new,
+      );
+    }
+    GetIt.instance<DesktopScreenProvider>().setWidth(375);
+    tester.view.physicalSize = const Size(375, 815);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(375, 815),
+        builder: (context, _) {
+          AppTheme.resetMetrics();
+          return MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const SettingsPage(),
+          );
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(AppPillTabBar), findsWidgets);
+    final Finder topBar = find.byType(AppPillTabBar).first;
+    final Rect barRect = tester.getRect(topBar);
+    final Rect textRect = tester.getRect(find.text('主体设置'));
+    expect(textRect.height, greaterThan(10));
+    expect(textRect.top, greaterThanOrEqualTo(barRect.top));
+    expect(textRect.bottom, lessThanOrEqualTo(barRect.bottom));
+
+    final AppSemantic s = AppSemantic.of(tester.element(topBar));
+    BoxDecoration decorationOf(String label) {
+      final AnimatedContainer container = tester.widget<AnimatedContainer>(
+        find.descendant(
+          of: find.byKey(ValueKey('app-pill-tab-$label')),
+          matching: find.byType(AnimatedContainer),
+        ),
+      );
+      return container.decoration! as BoxDecoration;
+    }
+
+    expect(decorationOf('主体设置').color, s.accentContainer);
+    final TestGesture mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.byKey(const ValueKey('app-pill-tab-节点设置'))));
+    await tester.pumpAndSettle();
+    expect(decorationOf('节点设置').color, s.surfaceHover);
+
+    final Finder otherTab = find.text('其他设置');
+    await Scrollable.ensureVisible(otherTab.evaluate().first, duration: Duration.zero);
+    await tester.pump();
+    await tester.tap(otherTab);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('资源库'), findsOneWidget);
+    expect(tester.getRect(find.text('资源库')).height, greaterThan(10));
   });
 
   testWidgets('移动端资源库隐私开关可点击并持久化，文件检测行不触发材质断言', (

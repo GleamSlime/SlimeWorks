@@ -222,6 +222,28 @@ void main() {
       expect(find.byType(AppPillTabBar), findsOneWidget);
       expect(find.text('今日游玩'), findsOneWidget);
     });
+
+    testWidgets('窄屏游戏库五页签文字可见且可横向滚动不换行', (tester) async {
+      await pumpAppPage(
+        tester,
+        const GameLibraryScreen(),
+        size: const Size(390, 844),
+        designSize: const Size(390, 844),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final Finder bar = find.byType(AppPillTabBar);
+      for (final String label in <String>['概览', '游戏库', '分类', '统计', '设置']) {
+        final Finder text = find.descendant(of: bar, matching: find.text(label));
+        expect(text, findsOneWidget, reason: label);
+        expect(tester.getRect(text).height, greaterThan(8), reason: label);
+      }
+      final ScrollableState scrollable = tester.state<ScrollableState>(
+        find.descendant(of: bar, matching: find.byType(Scrollable)),
+      );
+      expect(scrollable.position.maxScrollExtent, greaterThan(0));
+    });
   });
 
   group('AppPillTabBar 应用风格页签', () {
@@ -323,6 +345,25 @@ void main() {
       final double ratio = rightSize.width / (leftSize.width + rightSize.width);
       expect(ratio, closeTo(4 / 6, 0.02));
       expect(rightSize.width, greaterThan(leftSize.width * 1.9));
+
+      // 详情页签文字可见，hover 走公共组件水洗层。
+      for (final String label in <String>['统计', '编辑', '启动', '分类', '进度']) {
+        expect(tester.getRect(find.text(label)).height, greaterThan(8), reason: label);
+      }
+      final BuildContext barContext = tester.element(find.byType(AppPillTabBar));
+      final AppSemantic s = AppSemantic.of(barContext);
+      final TestGesture mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.byKey(const ValueKey('app-pill-tab-编辑'))));
+      await tester.pumpAndSettle();
+      final AnimatedContainer hovered = tester.widget<AnimatedContainer>(
+        find.descendant(
+          of: find.byKey(const ValueKey('app-pill-tab-编辑')),
+          matching: find.byType(AnimatedContainer),
+        ),
+      );
+      expect((hovered.decoration! as BoxDecoration).color, s.surfaceHover);
       await _flushDetailDisposeTimer(tester);
     });
 

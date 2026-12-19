@@ -11,6 +11,7 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
 
 import 'helpers/page_golden.dart';
 
@@ -50,8 +51,11 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text('播放列表业务菜单内容'), findsOneWidget);
+    expect(find.byType(AppPillTabBar), findsOneWidget);
     expect(find.byKey(const ValueKey('sidebar-mode-main')), findsOneWidget);
     expect(find.byKey(const ValueKey('sidebar-mode-business')), findsOneWidget);
+    expect(tester.getRect(find.text('导航')).height, greaterThan(8));
+    expect(tester.getRect(find.text('播放列表')).height, greaterThan(8));
 
     await tester.tap(find.byKey(const ValueKey('sidebar-mode-main')));
     await tester.pump();
