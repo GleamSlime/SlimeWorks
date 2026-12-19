@@ -42,6 +42,15 @@ class ReleaseEmbeddedWorkflowTest(unittest.TestCase):
         self.assertIn("--expected \"macos-embedded-dmg=$MACOS_EMBEDDED_DMG_DIGEST\"", WORKFLOW)
         self.assertIn("--expected \"windows-embedded-exe=$WINDOWS_EMBEDDED_EXE_DIGEST\"", WORKFLOW)
 
+    def test_embedded_packaging_finds_versioned_dist_artifacts(self) -> None:
+        # fastforge 会把普通版安装包放进 dist/<version>/，内嵌版步骤必须递归查找
+        self.assertIn(
+            "NORMAL_DMG=$(find dist/ -name '*.dmg' -type f ! -name '*embedded*' | head -1)",
+            WORKFLOW,
+        )
+        self.assertIn("Get-ChildItem dist -Filter *.exe -Recurse", WORKFLOW)
+        self.assertNotIn("find dist/ -maxdepth 1", WORKFLOW)
+
     def test_appcast_and_size_use_normal_installer_only(self) -> None:
         # release job 的 DMG/EXE 选择必须排除内嵌版，避免 appcast 指向 embedded 包
         self.assertIn("DMG_PATH=$(find dist/ -name \"*.dmg\" -type f ! -name '*embedded*' | head -1)", WORKFLOW)

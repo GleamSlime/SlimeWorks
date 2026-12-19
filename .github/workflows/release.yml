@@ -922,7 +922,7 @@ jobs:
             --timestamp=none "$STAGE/$APP_NAME"
           python3 scripts/ci/widget_release.py verify-app \
             --platform macos --mode signed --app "$STAGE/$APP_NAME"
-          NORMAL_DMG=$(find dist/ -maxdepth 1 -name '*.dmg' -type f ! -name '*embedded*' | head -1)
+          NORMAL_DMG=$(find dist/ -name '*.dmg' -type f ! -name '*embedded*' | head -1)
           if [ -z "$NORMAL_DMG" ]; then
             echo "::error::未找到普通版 DMG，无法推导内嵌版文件名"
             exit 1
@@ -1116,7 +1116,7 @@ jobs:
           if (-not (Test-Path $nodeBin)) {
             throw "未找到内嵌节点二进制: $nodeBin"
           }
-          $normalExe = Get-ChildItem dist -Filter *.exe | Where-Object { $_.Name -notlike "*embedded*" } | Select-Object -First 1
+          $normalExe = Get-ChildItem dist -Filter *.exe -Recurse | Where-Object { $_.Name -notlike "*embedded*" } | Select-Object -First 1
           if (-not $normalExe) {
             throw "未找到普通版 Windows 安装包，无法推导内嵌版文件名"
           }
