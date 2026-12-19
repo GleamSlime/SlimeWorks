@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
@@ -8,10 +7,8 @@ import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
-import 'package:slime_works/core/theme/app_colors.dart';
-import 'package:slime_works/core/theme/app_motion.dart';
-import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
 import 'package:slime_works/pages/settings/components/aliyun_settings_tab.dart';
 import 'package:slime_works/pages/settings/components/extract_settings_tab.dart';
 import 'package:slime_works/pages/settings/components/game_settings_tab.dart';
@@ -69,10 +66,12 @@ class _SettingsPageState extends State<SettingsPage> with SingleTickerProviderSt
       data: ScreenChromeData(
         title: '设置',
         mobileBodyHandlesInsets: true,
-        toolbarHeight: AppTheme.metrics.kSpace24,
-        toolbar: _SettingsTabBar(
+        toolbarHeight: AppPillTabBar.preferredHeight(context),
+        toolbar: _buildSettingsPillTabs(
+          context,
           controller: _controller,
-          tabs: _tabs.map((tab) => tab.label).toList(),
+          tabs: _tabs.map((tab) => tab.label).toList(growable: false),
+          inToolbar: true,
         ),
       ),
       child: TabBarView(
@@ -118,7 +117,11 @@ class _NodeSettingsWrapper extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _SettingsTabBar(controller: controller, tabs: const ['设置', 'Ollama 设置']),
+                  _buildSettingsPillTabs(
+                    context,
+                    controller: controller,
+                    tabs: const ['设置', 'Ollama 设置'],
+                  ),
                   Expanded(child: TabBarView(children: [NodeSettingsTab(), OllamaSettingsTab()])),
                 ],
               ),
@@ -171,7 +174,11 @@ class _OtherSettingsWrapper extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _SettingsTabBar(controller: controller, tabs: tabLabels),
+                    _buildSettingsPillTabs(
+                      context,
+                      controller: controller,
+                      tabs: tabLabels,
+                    ),
                     Expanded(child: TabBarView(children: children)),
                   ],
                 ),
@@ -215,7 +222,11 @@ class _ToolsSettingsWrapper extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _SettingsTabBar(controller: controller, tabs: tabLabels),
+                    _buildSettingsPillTabs(
+                      context,
+                      controller: controller,
+                      tabs: tabLabels,
+                    ),
                     Expanded(child: TabBarView(children: children)),
                   ],
                 ),
@@ -244,152 +255,28 @@ class _SettingsTab {
   const _SettingsTab({required this.label, required this.content});
 }
 
-/// 自定义设置页 TabBar：圆角标签 + hover/按住交互 + 选中动画
-class _SettingsTabBar extends StatelessWidget {
-  final TabController? controller;
-  final List<String> tabs;
-
-  const _SettingsTabBar({this.controller, required this.tabs});
-
-  @override
-  Widget build(BuildContext context) {
-    final tabController = controller ?? DefaultTabController.of(context);
-    final s = AppSemantic.of(context);
-    final tabTint = AppTheme.mobileChromeColor(
-      s.isDark,
-    ).withValues(alpha: s.isDark ? AppGlass.panelTintDark : AppGlass.panelTintLight);
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: s.glassBlur, sigmaY: s.glassBlur),
-        child: ColoredBox(
-          color: tabTint.withAlpha(70),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              // 长标签行可以横向滚动，但首尾不能贴着窗口边缘；padding 属于滚动内容，
-              // 滚到最右端时最后一项同样保留间距（节点/其他/工具子页共用此组件）。
-              padding: EdgeInsets.symmetric(
-                horizontal: AppTheme.metrics.kSpace12,
-                vertical: AppTheme.metrics.kSpace4,
-              ),
-              child: Row(
-                children: List.generate(tabs.length, (index) {
-                  return _SettingsTabItem(
-                    label: tabs[index],
-                    index: index,
-                    controller: tabController,
-                  );
-                }),
-              ),
-            ),
-          ),
-        ),
-      ),
+/// 用全局胶囊页签承载设置页及其子页的分组切换。
+Widget _buildSettingsPillTabs(
+  BuildContext context, {
+  required TabController controller,
+  required List<String> tabs,
+  bool inToolbar = false,
+}) {
+  final m = AppTheme.metrics;
+  final Widget bar = AppPillTabBar(
+    controller: controller,
+    items: tabs
+        .map((String label) => AppTabItem(label: label))
+        .toList(growable: false),
+  );
+  if (inToolbar) {
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: m.kSpace12),
+      child: bar,
     );
   }
-}
-
-class _SettingsTabItem extends StatefulWidget {
-  final String label;
-  final int index;
-  final TabController controller;
-
-  const _SettingsTabItem({required this.label, required this.index, required this.controller});
-
-  @override
-  State<_SettingsTabItem> createState() => _SettingsTabItemState();
-}
-
-class _SettingsTabItemState extends State<_SettingsTabItem> {
-  bool _hovered = false;
-  bool _pressed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.controller.addListener(_onTabChanged);
-  }
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_onTabChanged);
-    super.dispose();
-  }
-
-  void _onTabChanged() {
-    if (mounted) setState(() {});
-  }
-
-  bool get _isSelected => widget.controller.index == widget.index;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    final selected = _isSelected;
-
-    Color bgColor;
-    Color textColor;
-    Color? borderColor;
-    List<BoxShadow> shadows = const [];
-
-    if (selected) {
-      // 选中档走强调容器：底 + 描边 + 极轻抬升同一条时间轴（§6.4 的选中形变）
-      bgColor = s.accentContainer;
-      textColor = s.accentText;
-      borderColor = s.accentContainerBorder;
-      shadows = s.elevation(Elevation.raised);
-    } else if (_pressed) {
-      bgColor = s.surfaceActive;
-      textColor = s.textPrimary;
-    } else if (_hovered) {
-      bgColor = s.surfaceHover;
-      textColor = s.textPrimary;
-      shadows = s.elevation(Elevation.raised);
-    } else {
-      bgColor = Colors.transparent;
-      textColor = s.textSecondary;
-    }
-
-    return GestureDetector(
-      onTapDown: (_) => setState(() => _pressed = true),
-      onTapUp: (_) {
-        setState(() => _pressed = false);
-        widget.controller.animateTo(widget.index);
-      },
-      onTapCancel: () => setState(() => _pressed = false),
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() {
-          _hovered = false;
-          _pressed = false;
-        }),
-        child: AnimatedContainer(
-          duration: AppMotion.base,
-          curve: AppMotion.standard,
-          margin: EdgeInsets.only(right: m.kSpace6),
-          padding: EdgeInsets.symmetric(horizontal: m.kSpace14, vertical: m.kSpace8),
-          decoration: BoxDecoration(
-            color: bgColor,
-            borderRadius: m.radius10,
-            border: borderColor == null
-                ? null
-                : Border.all(color: borderColor, width: AppTheme.metrics.strokeHairline),
-            boxShadow: shadows,
-          ),
-          child: Text(
-            widget.label,
-            style: AppTextStyles.role(
-              context,
-              fontSize: m.fontSize13,
-              color: textColor,
-              weight: selected ? FontWeight.w600 : FontWeight.w500,
-              height: 1.3,
-            ).copyWith(decoration: TextDecoration.none),
-          ),
-        ),
-      ),
-    );
-  }
+  return Padding(
+    padding: EdgeInsets.fromLTRB(m.kSpace12, m.kSpace8, m.kSpace12, m.kSpace4),
+    child: Align(alignment: Alignment.centerLeft, child: bar),
+  );
 }

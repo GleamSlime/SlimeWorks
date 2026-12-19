@@ -167,7 +167,7 @@ class _MijiaScreenState extends State<MijiaScreen>
                 AnimatedPillTabItem(label: tab.label, icon: tab.icon),
             ],
           ),
-          toolbarHeight: m.kSpace44,
+          toolbarHeight: AnimatedPillTabBar.preferredHeight(context),
           actions: [
             _buildNodeSwitcher(context),
             SizedBox(width: m.kSpace8),
