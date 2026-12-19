@@ -8,6 +8,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -2135,10 +2136,45 @@ void main() {
       expect(find.text('模板与定时'), findsOneWidget);
       expect(find.text('导入导出'), findsOneWidget);
 
-      await tester.tap(find.text('账户').first);
+      // 流水账顶栏页签悬停与选中高亮几何一致。
+      final Finder accountsTab = find.byKey(const ValueKey('app-pill-tab-账户'));
+      final TestGesture mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(accountsTab));
+      await tester.pump();
+      await advance(tester);
+      Rect highlightRect() => tester.getRect(
+        find.descendant(of: accountsTab, matching: find.byType(AnimatedContainer)),
+      );
+      AnimatedContainer highlightBox() => tester.widget<AnimatedContainer>(
+        find.descendant(of: accountsTab, matching: find.byType(AnimatedContainer)),
+      );
+      final Rect hoverRect = highlightRect();
+      final AnimatedContainer hoverBox = highlightBox();
+      final FontWeight? hoverWeight = tester
+          .widget<Text>(find.descendant(of: accountsTab, matching: find.text('账户')))
+          .style
+          ?.fontWeight;
+
+      await tester.tap(accountsTab);
       await advance(tester);
       expect(find.byType(LedgerAccountsScreen), findsOneWidget);
       expect(find.text('添加账户'), findsOneWidget);
+      expect(highlightRect(), hoverRect);
+      final AnimatedContainer selectedBox = highlightBox();
+      expect(selectedBox.padding, hoverBox.padding);
+      expect(
+        (selectedBox.decoration! as BoxDecoration).borderRadius,
+        (hoverBox.decoration! as BoxDecoration).borderRadius,
+      );
+      expect(
+        tester
+            .widget<Text>(find.descendant(of: accountsTab, matching: find.text('账户')))
+            .style
+            ?.fontWeight,
+        hoverWeight,
+      );
 
       await tester.tap(find.text('设置').first);
       await advance(tester);
