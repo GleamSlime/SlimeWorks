@@ -63,6 +63,7 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
   String? _error;
   bool _loading = true;
   String _appliedBackgroundPath = '';
+  NovelMetadata? _cachedNovel;
 
   NovelDetailsService get _detailsService =>
       GetIt.I.isRegistered<NovelDetailsService>()
@@ -199,7 +200,21 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
       _error = null;
     });
     try {
-      final details = await _detailsService.fetch(widget.novel);
+      var target = widget.novel;
+      _cachedNovel = null;
+      // 已缓存远程书优先本地缓存元数据，离线/节点熔断时不再请求节点。
+      if (parseRemoteNovelId(widget.novel.id) != null) {
+        final cache = bookCacheService;
+        await cache.ensureLoaded();
+        final cached = cache.cachedBooks[widget.novel.id];
+        if (cached != null) {
+          await cache.validateUsable(cached);
+          final localNovel = cache.localMetadataFor(cached);
+          _cachedNovel = localNovel;
+          target = localNovel;
+        }
+      }
+      final details = await _detailsService.fetch(target);
       if (!mounted) return;
       _syncGlobalBackground();
       setState(() {
@@ -208,6 +223,7 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
       });
     } catch (e) {
       if (!mounted) return;
+      _cachedNovel = null;
       setState(() {
         _error = e.toString();
         _loading = false;
@@ -220,8 +236,10 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
       ? Get.find<NovelLibraryViewModel>()
       : Get.put(NovelLibraryViewModel());
 
-  /// 以书库 VM 中的实时元数据为准，阅读返回或再次进入时进度/最后章节才能刷新。
+  /// 已缓存书籍优先本地缓存元数据，其余以书库 VM 实时元数据为准。
   NovelMetadata get _liveNovel {
+    final cached = _cachedNovel;
+    if (cached != null) return cached;
     if (!Get.isRegistered<NovelLibraryViewModel>()) return widget.novel;
     return Get.find<NovelLibraryViewModel>().novelById(widget.novel.id) ??
         widget.novel;

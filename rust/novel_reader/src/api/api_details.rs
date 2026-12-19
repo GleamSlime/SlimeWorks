@@ -3,6 +3,7 @@
 //! 阅读时长按 novel_id 存在独立表里，避免改动主 NovelMetadata 结构；
 //! 详情里的字数/章节/EPUB 扩展元数据按书籍修改时间与大小缓存，文件变化时自动重建。
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -194,6 +195,69 @@ pub fn get_novel_details(novel_id: String) -> Result<String, String> {
     serde_json::to_string(&value).map_err(|e| format!("序列化书籍详情失败: {}", e))
 }
 
+/// 解析本地缓存书籍文件的详情（离线缓存书籍使用，不依赖本地书库记录）。
+///
+/// 以缓存文件自身的大小与修改时间作为详情缓存签名；文件缺失、为空或无法解析时
+/// 返回可直接展示给用户的原因。
+pub fn get_cached_novel_details(
+    novel_id: String,
+    file_path: String,
+    format: String,
+) -> Result<String, String> {
+    let format = match format.trim().to_lowercase().as_str() {
+        "txt" => NovelFormat::Txt,
+        "epub" => NovelFormat::Epub,
+        "docx" => NovelFormat::Docx,
+        "pdf" => NovelFormat::Pdf,
+        other => return Err(format!("不支持的缓存书籍格式: {}", other)),
+    };
+    let metadata = std::fs::metadata(&file_path)
+        .map_err(|_| "本地缓存文件缺失或无法访问".to_string())?;
+    if !metadata.is_file() {
+        return Err("本地缓存文件不可用".to_string());
+    }
+    if metadata.len() == 0 {
+        return Err("本地缓存文件为空或已损坏".to_string());
+    }
+    let modified_at = metadata
+        .modified()
+        .map(DateTime::<Utc>::from)
+        .unwrap_or_else(|_| Utc::now());
+    let novel = NovelMetadata {
+        id: novel_id.clone(),
+        title: String::new(),
+        author: None,
+        file_path,
+        format,
+        file_size: metadata.len(),
+        modified_at,
+        is_favorite: false,
+        tags: Vec::new(),
+        added_at: modified_at,
+        progress: 0.0,
+        current_chapter_id: None,
+        last_read_at: None,
+        cover_path: None,
+        folder_id: None,
+        custom_order: None,
+        notes: None,
+    };
+    let reading_seconds = read_reading_seconds(&novel_id)?;
+    let details = match load_cached_details(&novel) {
+        Some(cached) => cached,
+        None => build_details(&novel)?,
+    };
+    let value = json!({
+        "novel_id": novel_id,
+        "reading_seconds": reading_seconds,
+        "word_count": details.word_count,
+        "chapter_count": details.chapter_count,
+        "chapters": details.chapters,
+        "epub": details.epub,
+    });
+    serde_json::to_string(&value).map_err(|e| format!("序列化书籍详情失败: {}", e))
+}
+
 /// 累加一本书的阅读时长（秒），返回累计值。
 pub fn add_novel_reading_seconds(novel_id: String, seconds: u64) -> Result<u64, String> {
     {
@@ -298,5 +362,48 @@ mod tests {
         let stats: Value =
             serde_json::from_str(&get_novel_reading_stats().unwrap()).unwrap();
         assert!(stats.get(&novel.id).is_none());
+    }
+
+    #[test]
+    fn cached_novel_details_parses_file_without_library_entry() {
+        let _serial = test_env::lock_db_test_serial();
+        test_env::assert_db_isolated();
+        test_env::reset_library_state();
+        let dir = test_env::case_dir("cached_details");
+        let path = test_env::write_plain_txt(
+            &dir,
+            "缓存详情书",
+            "第一章\n探索星海的旅人 abcd\n第二章\n继续远航",
+        );
+        let raw = get_cached_novel_details(
+            "remote:node-a:raw-1".to_string(),
+            path.to_string_lossy().into_owned(),
+            "txt".to_string(),
+        )
+        .unwrap();
+        let details: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(details["novel_id"], "remote:node-a:raw-1");
+        assert!(details["word_count"].as_u64().unwrap() > 0);
+        assert_eq!(details["chapter_count"], 2);
+        assert_eq!(details["chapters"].as_array().unwrap().len(), 2);
+
+        let missing = format!("{}/missing.txt", dir.display());
+        let err = get_cached_novel_details(
+            "remote:node-a:raw-1".to_string(),
+            missing,
+            "txt".to_string(),
+        )
+        .unwrap_err();
+        assert!(err.contains("缺失"));
+
+        let empty = dir.join("empty.txt");
+        std::fs::write(&empty, b"").unwrap();
+        let err = get_cached_novel_details(
+            "remote:node-a:raw-1".to_string(),
+            empty.to_string_lossy().into_owned(),
+            "txt".to_string(),
+        )
+        .unwrap_err();
+        assert!(err.contains("为空") || err.contains("损坏"));
     }
 }

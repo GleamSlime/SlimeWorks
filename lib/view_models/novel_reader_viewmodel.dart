@@ -16,6 +16,7 @@ import 'package:slime_works/view_models/novel_reader_reading_sync.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/ollama/ollama_models.dart';
 import 'package:slime_works/core/services/ollama/ollama_service.dart';
+import 'package:slime_works/core/services/novel_book_cache_service.dart';
 import 'package:slime_works/core/services/reader_preferences.dart';
 import 'package:slime_works/core/services/reader_search_history.dart';
 import 'package:html/parser.dart' as html_parser;
@@ -175,10 +176,15 @@ class NovelReaderViewModel extends GetxController {
       _logger.info('[Novel UI] Failed to clear epub image cache: $e');
     }
 
-    // 退出阅读器时保存当前阅读位置
+    // 退出阅读器时保存当前阅读位置，并回写已缓存书籍的本地进度元数据
     try {
       if (chapters.isNotEmpty) {
         _saveProgress();
+        final progress =
+            ((currentChapterIndex.value + currentChapterFraction) /
+                    chapters.length)
+                .clamp(0.0, 1.0);
+        unawaited(bookCacheService.updateCachedProgress(novel.id, progress));
         _logger.info('[Novel UI] Saved reading position on close');
       }
     } catch (e) {

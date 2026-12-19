@@ -225,7 +225,7 @@ class _LibraryCachedBooksScreenState extends State<LibraryCachedBooksScreen> {
             if (_selecting) {
               _toggleItem(book.novelId);
             } else {
-              openLibraryBookDetail(context, book.novel);
+              openLibraryBookDetail(context, _service.localMetadataFor(book));
             }
           },
           showArrow: !_selecting,
