@@ -296,6 +296,7 @@ void main() {
             'id': 'n1',
             'name': '客厅',
             'apiBaseUrl': '127.0.0.1:1/node/call',
+            'lanApiBaseUrl': '127.0.0.1:2/',
             'enabled': false, // 禁用以避免 init 后台探测网络
           },
         ]),
@@ -306,6 +307,7 @@ void main() {
 
       expect(service.remoteNodes.length, 1);
       expect(service.remoteNodes.single.apiBaseUrl, closedBaseUrl);
+      expect(service.remoteNodes.single.lanApiBaseUrl, 'http://127.0.0.1:2');
       expect(service.localNodeEnabled.value, isFalse);
       expect(service.localNodePort.value, 17888);
 
