@@ -53,6 +53,38 @@ class ReleaseAssetsTest(unittest.TestCase):
                 zipped.writestr("slime_node_updater-windows-x86_64.exe", b"updater")
             verify.verify_headless_archive(archive, "windows")
 
+    def test_embedded_assets_are_matched_separately(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in (
+                "史莱姆工坊_1.0.0_macos.dmg",
+                "史莱姆工坊_1.0.0_macos_embedded.dmg",
+                "史莱姆工坊_1.0.0_windows_x64.exe",
+                "史莱姆工坊_1.0.0_windows_x64_embedded.exe",
+            ):
+                (root / name).write_bytes(b"asset")
+
+            self.assertEqual(
+                verify.find_unique(root, "*.dmg", exclude="embedded").name,
+                "史莱姆工坊_1.0.0_macos.dmg",
+            )
+            self.assertEqual(
+                verify.find_unique(root, "*embedded*.dmg").name,
+                "史莱姆工坊_1.0.0_macos_embedded.dmg",
+            )
+            self.assertEqual(
+                verify.find_unique(root, "*windows*.exe", exclude="embedded").name,
+                "史莱姆工坊_1.0.0_windows_x64.exe",
+            )
+            self.assertEqual(
+                verify.find_unique(root, "*windows*embedded*.exe").name,
+                "史莱姆工坊_1.0.0_windows_x64_embedded.exe",
+            )
+
+            (root / "duplicate_embedded.dmg").write_bytes(b"asset")
+            with self.assertRaisesRegex(ValueError, "应恰好有 1 个"):
+                verify.find_unique(root, "*embedded*.dmg")
+
 
 if __name__ == "__main__":
     unittest.main()

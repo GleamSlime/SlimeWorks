@@ -88,6 +88,8 @@ flutter test                                   # Flutter 测试
 
 - FRB v2 的 codegen 不发布到 pub.dev；缺失时从官方 Release 下载对应版本二进制，或执行 `cargo install flutter_rust_bridge_codegen --version <与 pubspec 一致的版本> --locked`。
 - `MANGA_API_KEY` / `MANGA_SIGN_KEY` 只走构建期环境变量，CI 由 `PICACG_API_KEY` / `PICACG_SIGN_KEY` Secrets 映射；`.env` 已不是 Flutter 资源，可公开的编译参数改走 `--dart-define` / `--dart-define-from-file`。
+  - 两者由 `rust/manga_module/src/signature.rs` 的 `env!` 读取并做编译期非空断言，**不是** Dart `String.fromEnvironment` / dart-define，因此不会出现在 `ios/Flutter/Generated.xcconfig` 的 `DART_DEFINES` 中（该处只有 `.env` 传入的 `AMAP_IOS_KEY` 等参数）。
+  - 两条 iOS 打包路径都靠进程环境传给 cargokit 编译 Rust：`release.yml` 顶层 `env` 覆盖 `build-ios` 的 `xcodebuild archive`（archive 前有 `test -n`），`ota-host.yml` 的 `build-ios-host` job `env` 注入并在依赖步骤前校验。本地跑 `flutter run -d ios` / `flutter test` / `cargo test` 前同样需要 export 这两个变量，否则 Rust 编译直接失败。
 - 运行期仍在读的 `.env` 键只有经 `lib/core/build_env.dart` 桥接的那批，来源一律是编译期
   `String.fromEnvironment`：`APP_NAME`、`APP_SIZE_WIDTH`、`APP_SIZE_HEIGHT`、
   `FFMPEG_WINDOWS_URL`、`FFMPEG_MACOS_URL`、`FFPROBE_WINDOWS_URL`、`FFPROBE_MACOS_URL`、

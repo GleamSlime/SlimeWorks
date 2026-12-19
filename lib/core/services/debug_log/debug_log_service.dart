@@ -292,7 +292,7 @@ class DebugLogService {
   String webLogBaseUrl({String? nodeId}) {
     final active = nodeSettings.activeNode;
     final base = active == null
-        ? 'http://127.0.0.1:${nodeSettings.localNodePort.value}'
+        ? 'http://127.0.0.1:${nodeSettings.localNodeEffectivePort}'
         : nodeSettings.getNodeEffectiveBaseUrl(active.id);
     if (base.isEmpty) return 'http://节点地址:端口/logs';
     final uri = Uri.parse(base);
@@ -343,7 +343,7 @@ class DebugLogService {
     }
     if (!nodeSettings.isLocalServerRunning) return null;
     return _DebugTarget(
-      'http://127.0.0.1:${nodeSettings.localNodePort.value}',
+      'http://127.0.0.1:${nodeSettings.localNodeEffectivePort}',
       nodeSettings.localNodeAuthCode.value,
       '本机节点',
     );

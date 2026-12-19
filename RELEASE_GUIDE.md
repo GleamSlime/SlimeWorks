@@ -39,6 +39,7 @@ slime_works/
 ├── distribute_options.yaml              # fastforge 主配置
 ├── macos/packaging/dmg/make_config.yaml # macOS DMG 布局配置
 ├── windows/packaging/exe/inno_setup.iss # Windows Inno Setup 模板
+├── scripts/ci/render_inno_setup.py      # 内嵌版 Windows 安装脚本渲染
 ├── docs/appcast.xml                     # Sparkle 更新源模板
 ├── scripts/release.sh                   # 一键发版脚本
 └── dist/                                # 打包产物输出目录
@@ -239,9 +240,11 @@ push main → detect-version → build-macos (DMG) + build-windows (EXE) → rel
 | Job | 运行环境 | 产物 |
 |-----|----------|------|
 | `detect-version` | ubuntu-latest | 从 pubspec.yaml 提取版本号和构建号 |
-| `build-macos` | macos-latest | `.dmg` 安装包（含 Sparkle 签名） |
-| `build-windows` | windows-latest | `.exe` 安装程序（Inno Setup） |
-| `release` | ubuntu-latest | 创建 GitHub Release + 部署 appcast.xml 到 GitHub Pages |
+| `build-macos` | macos-latest | 普通客户端版 `.dmg`（含 Sparkle 签名）+ 内嵌版 `...-macos-embedded.dmg` |
+| `build-windows` | windows-latest | 普通客户端版 `.exe`（Inno Setup）+ 内嵌版 `..._windows_x64_embedded.exe` |
+| `build-headless-*` | macos/windows/ubuntu | 三平台无头 `slime_node` 包 |
+| `verify-release` | ubuntu-latest | 校验普通版/内嵌版安装包与无头包清单（含 SHA-256） |
+| `release` | ubuntu-latest | 创建 GitHub Release + 部署 appcast.xml 到 GitHub Pages（appcast 只取普通版安装包） |
 
 ### 8.2 工作流文件
 
@@ -289,7 +292,23 @@ https://gleamslime.github.io/slime_works/appcast.xml
 - Windows：`Runner.rc` 未嵌入 DSAPub，WinSparkle 验签恒失败（旧版"更新失败"
   的根因）；新版 Windows 客户端已不走 WinSparkle，此问题不再影响用户
 
-### 8.7 本地发版（备选）
+### 8.7 内嵌版（Win / macOS）发布说明
+
+- **产物**：普通客户端版与无头版保持不变；额外产出带 `embedded` 后缀的内嵌版安装包，二者共用同一份 Flutter 构建产物，运行时按可执行目录内是否存在 `slime_node` 判定内嵌版。
+- **macOS**：
+  - `build-macos` 先构建 arm64 + x86_64 的 `slime_node` 并用 `lipo` 合成 universal 二进制（`rust/target/embedded/slime_node`）。
+  - 复制普通版已签名 App 到暂存目录，把 `slime_node` 放入 `Contents/MacOS/slime_node` 并 `chmod +x`；先对二进制单独 `codesign`，再用同一身份与 `Release.entitlements` 重签主 App，保证嵌套签名链完整。
+  - 使用同一自签身份链路，未接入 Apple Developer ID 公证；如后续启用公证，需对含嵌套二进制的 App 重新提交公证并 staple。
+  - 内嵌版 DMG 文件名由普通版 DMG 推导为 `...-embedded.dmg`，不写入 Sparkle appcast；普通版 DMG 与 appcast 行为不变。
+- **Windows**：
+  - `build-windows` 构建 `rust/target/release/slime_node.exe`，复制 Flutter 构建输出到 `dist/embedded_stage` 并放入 `slime_node.exe`（与主程序同目录），用 `scripts/ci/render_inno_setup.py` 复用 `windows/packaging/exe/inno_setup.iss` 渲染内嵌版脚本并调用 Inno Setup 生成 `..._windows_x64_embedded.exe`。
+  - 安装路径默认无空格；内嵌节点首次监听时 Windows 可能弹出防火墙提示：仅本机使用可拒绝，允许后局域网设备可访问内置节点。
+  - Inno `StopRunningApp` 按进程树结束 `slime_works.exe`，应用退出/更新前也会先优雅停止 `slime_node`。
+- **数据目录**：内嵌节点默认使用应用支持目录 `embedded_node/data` 与 `embedded_node/logs`（通过 `--data-dir` / `--log-dir` 隔离），不写入用户生产目录。
+- **校验**：`scripts/ci/verify_release_assets.py` 同时要求普通版与内嵌版 DMG/EXE 各一份；`artifact_manifest.py` 用 `--exclude '*embedded*'` 将两类清单分开；release job 的 DMG/EXE 选择器排除 `embedded`，避免 appcast 指向内嵌包。
+- **本地检查**：`python3 scripts/ci/test_release_embedded.py`、`test_render_inno_setup.py`、`test_verify_release_assets.py`、`test_artifact_manifest.py`（已纳入 `scripts/guardrails.sh static`）。
+
+### 8.8 本地发版（备选）
 
 如需手动发版，仍可使用一键脚本：
 ```bash

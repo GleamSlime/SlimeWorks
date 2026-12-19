@@ -72,6 +72,39 @@ class ArtifactManifestTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "非法文件名"):
                 manifest.safe_entry(root, "../outside")
 
+    def test_exclude_keeps_embedded_assets_separate(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "app_macos.dmg").write_bytes(b"dmg")
+            (root / "app_macos_embedded.dmg").write_bytes(b"embedded")
+            normal = root / "normal.sha256.json"
+            embedded = root / "embedded.sha256.json"
+            manifest.create_manifest(
+                argparse.Namespace(
+                    root=root,
+                    name="normal",
+                    include=["*.dmg"],
+                    exclude=["*embedded*"],
+                    output=normal,
+                    github_output=None,
+                )
+            )
+            manifest.create_manifest(
+                argparse.Namespace(
+                    root=root,
+                    name="embedded",
+                    include=["*embedded*.dmg"],
+                    exclude=[],
+                    output=embedded,
+                    github_output=None,
+                )
+            )
+            self.assertEqual(list(json.loads(normal.read_text())["files"]), ["app_macos.dmg"])
+            self.assertEqual(
+                list(json.loads(embedded.read_text())["files"]),
+                ["app_macos_embedded.dmg"],
+            )
+
     def test_cli_supports_cp1252_console_encoding(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
