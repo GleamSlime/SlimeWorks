@@ -120,6 +120,37 @@ const Map<String, Permission> kNonTypedRoutePermissions = <String, Permission>{
   '/style-showcase': Permission.accessDemo,
 };
 
+/// 旧子路由到单页页签的兼容重定向映射。
+const Map<String, String> kLegacyLedgerTabPaths = <String, String>{
+  '/ledger/records': 'records',
+  '/ledger/stats': 'stats',
+  '/ledger/pending': 'pending',
+  '/ledger/settings': 'settings',
+  '/ledger/accounts': 'accounts',
+  '/ledger/organize': 'organize',
+  '/ledger/templates': 'templates',
+  '/ledger/data': 'data',
+};
+
+const Map<String, String> kLegacyMijiaTabPaths = <String, String>{
+  '/mijia/stats': 'stats',
+};
+
+/// 旧路由命中时返回带 `?tab=` 的新单页地址，未命中返回 null。
+String? legacyTabRedirectLocation(Uri uri) {
+  final ledgerTab = kLegacyLedgerTabPaths[uri.path];
+  if (ledgerTab != null) {
+    final query = Map<String, String>.from(uri.queryParameters)..['tab'] = ledgerTab;
+    return Uri(path: '/ledger', queryParameters: query).toString();
+  }
+  final mijiaTab = kLegacyMijiaTabPaths[uri.path];
+  if (mijiaTab != null) {
+    final query = Map<String, String>.from(uri.queryParameters)..['tab'] = mijiaTab;
+    return Uri(path: '/mijia', queryParameters: query).toString();
+  }
+  return null;
+}
+
 /// 路由路径常量
 class Routes {
   Routes._();
@@ -307,6 +338,7 @@ class AppRoutes {
   static AppRouteData? routeAt(String location) {
     AppRouteData? best;
     var bestLen = -1;
+    final pathOnly = location.split('?').first.split('#').first;
     for (final r in knownRoutes) {
       final base = r.location.endsWith('/')
           ? r.location.substring(0, r.location.length - 1)
@@ -314,8 +346,8 @@ class AppRoutes {
       if (base.isEmpty) continue;
       final hasQuery = base.contains('?');
       final matches = hasQuery
-          ? location.startsWith(base.split('?').first)
-          : location == base || location.startsWith('$base/');
+          ? pathOnly.startsWith(base.split('?').first)
+          : pathOnly == base || pathOnly.startsWith('$base/');
       if (matches) {
         if (base.length > bestLen) {
           best = r;
@@ -515,6 +547,8 @@ class AppRoutes {
       ],
       debugLogDiagnostics: true,
       redirect: (context, state) {
+        final legacyTarget = legacyTabRedirectLocation(state.uri);
+        if (legacyTarget != null) return legacyTarget;
         final path = state.uri.path;
         final nodeSettings = GetIt.instance.isRegistered<NodeSettingsService>()
             ? GetIt.instance<NodeSettingsService>()
