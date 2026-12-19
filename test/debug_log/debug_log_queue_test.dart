@@ -98,6 +98,25 @@ void main() {
     await queue.dispose(flushRemaining: false);
   });
 
+  test('发送成功后仍保留有界本机历史供离线查看', () async {
+    final queue = DebugLogQueue(
+      sender: (_) async => true,
+      maxEvents: 2,
+      maxHistoryEvents: 3,
+      batchSize: 10,
+    );
+    queue.add(event('1'));
+    queue.add(event('2'));
+    queue.add(event('3'));
+    queue.add(event('4'));
+    expect(queue.pendingCount, 2);
+    expect(queue.localHistory.map((e) => e.message), <String>['2', '3', '4']);
+    expect(await queue.flush(force: true), DebugLogFlushResult.sent);
+    expect(queue.pendingCount, 0);
+    expect(queue.localHistory.map((e) => e.message), <String>['2', '3', '4']);
+    await queue.dispose(flushRemaining: false);
+  });
+
   test('批次按大小切分', () async {
     final batches = <int>[];
     final queue = DebugLogQueue(

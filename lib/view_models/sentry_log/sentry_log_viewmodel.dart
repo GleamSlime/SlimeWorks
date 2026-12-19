@@ -4,6 +4,8 @@ import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/utils/app_error.dart';
 import 'package:get_it/get_it.dart';
+import 'package:slime_works/core/services/node/node_alert_policy.dart';
+import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/sentry_settings_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
 
@@ -231,11 +233,23 @@ class SentryLogViewModel extends GetxController {
     try {
       await Future.wait([loadProjects(), loadStats(), loadEvents()]);
     } catch (e) {
-      errorMessage.value = '加载数据失败: $e';
+      final message = _visibleNodeError(e);
+      errorMessage.value = message.isEmpty ? '' : '加载数据失败: $message';
       _logger.error('加载Sentry日志数据失败: $e');
     } finally {
       isLoading.value = false;
     }
+  }
+
+  /// 本机模式屏蔽节点错误文案，远程模式保留节点状态提示。
+  String _visibleNodeError(Object error) {
+    final message = AppError.from(error).message;
+    if (isLocal) return message;
+    if (!GetIt.instance.isRegistered<NodeSettingsService>()) return message;
+    return NodeAlertPolicy.filterStatusMessage(
+      GetIt.instance<NodeSettingsService>(),
+      message,
+    );
   }
 
   /// 按当前筛选快照查询一页事件，避免请求期间筛选变化导致串页。
@@ -299,7 +313,7 @@ class SentryLogViewModel extends GetxController {
       events.value = result.events;
     } catch (e) {
       if (seq != _eventRequestSeq) return;
-      errorMessage.value = AppError.from(e).message;
+      errorMessage.value = _visibleNodeError(e);
       _logger.error('加载Sentry事件失败: $e');
       rethrow;
     }
@@ -398,7 +412,7 @@ class SentryLogViewModel extends GetxController {
     } catch (e) {
       if (seq != _eventRequestSeq) return;
       currentOffset.value = previousOffset;
-      loadMoreError.value = AppError.from(e).message;
+      loadMoreError.value = _visibleNodeError(e);
       _logger.error('加载更多Sentry事件失败: $e');
     } finally {
       isLoadingMore.value = false;
