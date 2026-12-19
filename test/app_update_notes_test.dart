@@ -151,6 +151,139 @@ void main() {
       expect(groups.map((g) => g.category.label).toList(), ['修复', '其他']);
       expect(groups.first.items.single.text, '解决同步冲突');
     });
+
+    test('彻底去除完整/短 hash、任意 conventional 前缀与 PR/作者元信息', () {
+      const fullCommitHash =
+          '0a1b2c3d4e5f60718293'
+          'a4b5c6d7e8f901234567';
+      final source = '''
+### 提交记录
+- `1f3a745a` fix(library): 已缓存书籍离线优先本地缓存打开 (#123) by @alice
+- `d1fbda5` feat(ci)!: iOS 常规 IPA 透传编译参数 @bob
+- 4f5e6d7 docs(readme): 更新使用说明
+- [89b3027f] misc: 记录一次构建结果
+- ($fullCommitHash) style(theme): 调整弹窗间距
+- 修复登录闪退 (deadbeef)
+- 2222222 perf(core): 优化解析性能 by @carol
+''';
+      final items = parseUpdateChangeItems(source);
+      final groups = groupUpdateChanges(items);
+      expect(
+        groups.map((group) => group.category.label).toList(),
+        ['修复', '新增', '美化', '优化', '其他'],
+      );
+      final byLabel = {
+        for (final group in groups)
+          group.category.label: group.items.map((item) => item.text).toList(),
+      };
+      expect(byLabel['修复'], ['已缓存书籍离线优先本地缓存打开', '修复登录闪退']);
+      expect(byLabel['新增'], ['iOS 常规 IPA 透传编译参数']);
+      expect(byLabel['美化'], ['调整弹窗间距']);
+      expect(byLabel['优化'], ['更新使用说明', '优化解析性能']);
+      expect(byLabel['其他'], ['记录一次构建结果']);
+
+      final allText = items.map((item) => item.text).join('\n');
+      for (final fragment in [
+        '1f3a745a',
+        'd1fbda5',
+        '4f5e6d7',
+        '89b3027f',
+        '0a1b2c3d',
+        'deadbeef',
+        fullCommitHash,
+        '2222222',
+        'fix(',
+        'feat(',
+        'docs(',
+        'style(',
+        'misc:',
+        '#123',
+        '@alice',
+        '@bob',
+        '@carol',
+      ]) {
+        expect(allText, isNot(contains(fragment)), reason: '残留元信息: $fragment');
+      }
+    });
+
+    test('网页通道纯文本正文无 markdown 标记时仍识别标题并跳过下载说明', () {
+      const source = '''
+SlimeWorks v1.2.0
+构建号：20261219.3fbb124
+提交记录（本次推送，2 个非合并提交）
+
+`f2a7f45a` fix(library): 已缓存书籍离线优先本地缓存打开
+`d3fbdaf5` feat(ci): iOS 常规 IPA 透传 AMAP_IOS_KEY 编译参数
+
+下载
+
+macOS：自动更新（应用内）或 .dmg 拖进「应用程序」
+Windows：.exe 安装包（应用内弹窗跳转下载）
+''';
+      final items = parseUpdateChangeItems(source);
+      final groups = groupUpdateChanges(items);
+      expect(groups.map((g) => g.category.label).toList(), ['修复', '新增']);
+      expect(groups.first.items.single.text, '已缓存书籍离线优先本地缓存打开');
+      expect(groups.last.items.single.text, 'iOS 常规 IPA 透传 AMAP_IOS_KEY 编译参数');
+      final allText = items.map((item) => item.text).join('\n');
+      expect(allText, isNot(contains('下载')));
+      expect(allText, isNot(contains('macOS')));
+      expect(allText, isNot(contains('f2a7f45a')));
+      expect(allText, isNot(contains('d3fbdaf5')));
+    });
+
+    test('空分组不输出', () {
+      const source = '''
+- fix: 修复弹窗错位
+- 记录一次构建结果
+''';
+      final groups = groupUpdateChanges(parseUpdateChangeItems(source));
+      expect(groups.map((g) => g.category.label).toList(), ['修复', '其他']);
+    });
+  });
+
+  group('多版本更新内容聚合', () {
+    test('聚合结果按最新在前并保留各版本构建时间与分组条目', () {
+      final latest = _release(
+        version: '1.2.0',
+        buildNumber: '20261218.3333333',
+        buildCode: 703,
+        buildTime: '2026-12-18 19:20 UTC+8',
+        body: '- `abcdef1` fix: 修复最新问题\n- feat: 新增最新能力',
+      );
+      final older = _release(
+        version: '1.1.0',
+        buildNumber: '20261215.2222222',
+        buildCode: 701,
+        buildTime: '2026-12-15 08:00 UTC+8',
+        body: '- `1234567` optimize: 优化旧版性能',
+      );
+      final current = _release(
+        version: '1.0.0',
+        buildNumber: '20261201.1111111',
+        buildCode: 600,
+      );
+
+      final notes = buildUpdateVersionNotes(
+        latest: latest,
+        releases: [current, older, latest],
+        currentVersion: '1.0.0',
+        currentBuildCode: 600,
+        currentBuildNumber: '20261201.1111111',
+      );
+
+      expect(notes.map((item) => item.version).toList(), ['1.2.0', '1.1.0']);
+      expect(
+        notes.map((item) => item.buildTime).toList(),
+        ['2026-12-18 19:20 UTC+8', '2026-12-15 08:00 UTC+8'],
+      );
+      expect(
+        notes.first.groups.map((group) => group.category.label).toList(),
+        ['修复', '新增'],
+      );
+      expect(notes.last.groups.single.category.label, '优化');
+      expect(notes.last.groups.single.items.single.text, '优化旧版性能');
+    });
   });
 
   group('构建时间解析与兜底', () {
