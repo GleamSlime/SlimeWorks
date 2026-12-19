@@ -2,52 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../components/icons/stroke_geometry.dart';
 import '../../../components/icons/stroke_icons.g.dart';
-import '../../../view_models/markdown/markdown_library_viewmodel.dart';
 import '../models/markdown_models.dart';
 import 'markdown_library_tile.dart';
 import 'package:slime_works/core/widgets/app_menu.dart';
-
-class MarkdownFolderBranch extends StatelessWidget {
-  const MarkdownFolderBranch({
-    super.key,
-    required this.folder,
-    required this.depth,
-    required this.vm,
-    required this.selectedId,
-  });
-
-  final MarkdownFolder folder;
-  final int depth;
-  final MarkdownLibraryViewModel vm;
-  final String selectedId;
-
-  @override
-  Widget build(BuildContext context) {
-    final children =
-        vm.tree.value.folders
-            .where((item) => item.parentId == folder.id)
-            .toList()
-          ..sort((a, b) => a.name.compareTo(b.name));
-    return Column(
-      children: [
-        MarkdownTreeTile(
-          label: folder.name,
-          icon: StrokeIcons.folder,
-          depth: depth,
-          selected: selectedId == folder.id,
-          onTap: () => vm.requestOpenFolder(folder.id),
-        ),
-        for (final child in children)
-          MarkdownFolderBranch(
-            folder: child,
-            depth: depth + 1,
-            vm: vm,
-            selectedId: selectedId,
-          ),
-      ],
-    );
-  }
-}
 
 class MarkdownFolderTile extends StatelessWidget {
   const MarkdownFolderTile({
