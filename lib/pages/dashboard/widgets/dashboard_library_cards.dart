@@ -90,6 +90,7 @@ class _DashboardLibraryCardState extends State<DashboardLibraryCard>
                 snapshot: service.snapshot.value,
                 loading: service.loading.value,
                 failed: service.failed.value,
+                errorCode: service.errorCode.value,
                 onRetry: () => unawaited(service.refresh(force: true)),
                 maxItems: 4,
                 compact: true,
