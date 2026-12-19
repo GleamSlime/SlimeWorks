@@ -1,10 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
-import 'package:slime_works/core/theme/app_motion.dart';
-import 'package:slime_works/core/theme/app_semantics.dart';
-import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
 
 /// 顶栏胶囊页签的一项。
 class AnimatedPillTabItem {
@@ -14,7 +11,7 @@ class AnimatedPillTabItem {
   final StrokeIcon icon;
 }
 
-/// 单页多 Tab 的胶囊页签条：横向可滚动，选中态切换带过渡动画。
+/// 顶栏胶囊页签条：复用全局 [AppPillTabBar]，跟随 [TabController] 切换。
 class AnimatedPillTabBar extends StatelessWidget {
   const AnimatedPillTabBar({
     super.key,
@@ -25,84 +22,20 @@ class AnimatedPillTabBar extends StatelessWidget {
   final TabController controller;
   final List<AnimatedPillTabItem> items;
 
-  @override
-  Widget build(BuildContext context) {
-    final m = AppTheme.metrics;
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (context, _) => SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace6),
-        child: Row(
-          children: <Widget>[
-            for (var i = 0; i < items.length; i++)
-              Padding(
-                padding: EdgeInsets.only(right: m.kSpace6),
-                child: _AnimatedPillTab(
-                  item: items[i],
-                  selected: controller.index == i,
-                  onTap: () => controller.animateTo(
-                    i,
-                    duration: AppMotion.base,
-                    curve: AppMotion.standard,
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AnimatedPillTab extends StatelessWidget {
-  const _AnimatedPillTab({
-    required this.item,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final AnimatedPillTabItem item;
-  final bool selected;
-  final VoidCallback onTap;
+  /// 顶栏承载胶囊页签的推荐高度。
+  static double preferredHeight(BuildContext context) =>
+      AppPillTabBar.preferredHeight(context);
 
   @override
   Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: m.radiusPill,
-      child: AnimatedContainer(
-        duration: AppMotion.fast,
-        curve: AppMotion.standard,
-        padding: EdgeInsets.symmetric(horizontal: m.kSpace10, vertical: m.kSpace6),
-        decoration: BoxDecoration(
-          color: selected ? s.accentContainer : Colors.transparent,
-          borderRadius: m.radiusPill,
-          border: Border.all(
-            color: selected ? s.accentContainerBorder : s.hairline,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            DrawIcon(
-              item.icon,
-              size: m.iconSize14,
-              color: selected ? s.accentText : s.textSecondary,
-            ),
-            SizedBox(width: m.kSpace6),
-            Text(
-              item.label,
-              style: AppTextStyles.body(context).copyWith(
-                color: selected ? s.accentText : s.textSecondary,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              ),
-            ),
-          ],
-        ),
-      ),
+    return AppPillTabBar(
+      controller: controller,
+      items: items
+          .map(
+            (AnimatedPillTabItem item) =>
+                AppTabItem(label: item.label, icon: item.icon),
+          )
+          .toList(growable: false),
     );
   }
 }
