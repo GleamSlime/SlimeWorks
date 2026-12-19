@@ -248,7 +248,12 @@ class NovelCoverCacheService {
 
     final remoteRef = _remoteRefs[novel.id];
     if (remoteRef != null) {
-      return _resolveRemoteCover(novel, remoteRef, clamped);
+      // 已缓存书籍的本地封面文件优先，避免离线时再触发节点封面请求。
+      final isLocalFile =
+          !coverPath.startsWith('http://') &&
+          !coverPath.startsWith('https://') &&
+          File(coverPath).existsSync();
+      if (!isLocalFile) return _resolveRemoteCover(novel, remoteRef, clamped);
     }
     if (coverPath.startsWith('http://') || coverPath.startsWith('https://')) {
       return coverPath;

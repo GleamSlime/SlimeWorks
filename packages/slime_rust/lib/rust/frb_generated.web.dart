@@ -26,6 +26,7 @@ import 'api/module_loader.dart';
 import 'api/module_manager.dart';
 import 'api/music_player.dart';
 import 'api/ncm_decrypt.dart';
+import 'api/novel_cache.dart';
 import 'api/novel_reader.dart';
 import 'api/novel_search.dart';
 import 'api/power_stats.dart';
