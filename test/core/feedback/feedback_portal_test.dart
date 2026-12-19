@@ -2,10 +2,27 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
+import 'package:slime_works/core/feedback/feedback_cards.dart';
 import 'package:slime_works/core/feedback/feedback_center.dart';
 import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/feedback/feedback_store.dart';
 import 'package:slime_works/core/utils/size_utils.dart' show scaleW;
+
+/// 断言卡片内部关键元素与卡片中线垂直对齐。
+void expectCenteredWithCard(
+  WidgetTester tester,
+  Finder card,
+  Finder element, {
+  required String label,
+}) {
+  final cardCenterY = tester.getRect(card).center.dy;
+  final elementCenterY = tester.getRect(element).center.dy;
+  expect(
+    elementCenterY,
+    closeTo(cardCenterY, 1),
+    reason: '$label 中心应与卡片中心一致（卡片 $cardCenterY，元素 $elementCenterY）',
+  );
+}
 
 void main() {
   late FeedbackCenter center;
@@ -482,6 +499,201 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('单行 Toast 图标、文字块、操作与关闭按钮相对卡片中线居中', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1200, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(buildApp());
+    center.showToast(
+      FeedbackToast(
+        title: '已保存',
+        action: FeedbackAction(id: 'cancel', label: '取消'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final toast = center.toasts.single;
+    final card = find.byKey(ValueKey('toast-card-${toast.id}'));
+    final icon = find.descendant(
+      of: card,
+      matching: find.byType(FeedbackStatusIcon),
+    );
+    expectCenteredWithCard(tester, card, icon, label: 'Toast 图标');
+    expectCenteredWithCard(
+      tester,
+      card,
+      find.byKey(ValueKey('toast-text-${toast.id}')),
+      label: 'Toast 文字块',
+    );
+    expectCenteredWithCard(
+      tester,
+      card,
+      find.byKey(ValueKey('toast-action-${toast.id}')),
+      label: 'Toast 操作按钮',
+    );
+    expectCenteredWithCard(
+      tester,
+      card,
+      find.byKey(ValueKey('toast-close-${toast.id}')),
+      label: 'Toast 关闭按钮',
+    );
+  });
+
+  testWidgets('单行 Message 图标、文字块、操作与关闭按钮相对卡片中线居中', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1200, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(buildApp());
+    AppFeedback.showMessage(
+      key: 'single-msg',
+      tone: FeedbackTone.warning,
+      title: '节点连接中断',
+      body: '当前使用本机数据',
+      actions: [
+        FeedbackAction(id: 'retry', label: '重试', onPressed: () async {}),
+      ],
+    );
+    await tester.pumpAndSettle();
+
+    final card = find.byKey(const ValueKey('global-message-single-msg'));
+    final icon = find.descendant(
+      of: card,
+      matching: find.byType(FeedbackStatusIcon),
+    );
+    expectCenteredWithCard(tester, card, icon, label: 'Message 图标');
+    expectCenteredWithCard(
+      tester,
+      card,
+      find.byKey(const ValueKey('message-text-single-msg')),
+      label: 'Message 文字块',
+    );
+    expectCenteredWithCard(
+      tester,
+      card,
+      find.byKey(const ValueKey('message-action-single-msg-retry')),
+      label: 'Message 操作按钮',
+    );
+    expectCenteredWithCard(
+      tester,
+      card,
+      find.byKey(const ValueKey('message-close-single-msg')),
+      label: 'Message 关闭按钮',
+    );
+  });
+
+  testWidgets('窄屏多行 Toast 带副标题、操作与关闭按钮时仍相对卡片中线居中', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(buildApp());
+    center.showToast(
+      FeedbackToast(
+        title: '导入完成但部分条目被跳过',
+        body:
+            '这是一段很长的说明文字，用于验证窄屏下标题与正文换行后，'
+            '图标、文字块、操作按钮和关闭按钮仍然以卡片中线为基准对齐。',
+        action: FeedbackAction(id: 'cancel', label: '取消'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final toast = center.toasts.single;
+    final card = find.byKey(ValueKey('toast-card-${toast.id}'));
+    final textBlock = find.byKey(ValueKey('toast-text-${toast.id}'));
+    expect(
+      tester.getSize(textBlock).height,
+      greaterThan(36),
+      reason: '窄屏下标题与正文应换行形成多行文字块',
+    );
+    final icon = find.descendant(
+      of: card,
+      matching: find.byType(FeedbackStatusIcon),
+    );
+    expectCenteredWithCard(tester, card, icon, label: '多行 Toast 图标');
+    expectCenteredWithCard(tester, card, textBlock, label: '多行 Toast 文字块');
+    expectCenteredWithCard(
+      tester,
+      card,
+      find.byKey(ValueKey('toast-action-${toast.id}')),
+      label: '多行 Toast 操作按钮',
+    );
+    expectCenteredWithCard(
+      tester,
+      card,
+      find.byKey(ValueKey('toast-close-${toast.id}')),
+      label: '多行 Toast 关闭按钮',
+    );
+  });
+
+  testWidgets('窄屏多行局部 Message 带副标题、操作与关闭按钮时仍相对卡片中线居中', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(useMaterial3: true),
+        home: FeedbackPortal(
+          child: Scaffold(
+            body: FeedbackScopeHost(
+              owner: #localCenter,
+              child: Builder(
+                builder: (context) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ElevatedButton(
+                      onPressed: () => AppFeedback.of(context).showMessageLocal(
+                        key: 'local-multi',
+                        tone: FeedbackTone.error,
+                        title: '导入失败',
+                        body:
+                            '这是一段很长的错误说明，用于验证窄屏下局部消息换行后，'
+                            '图标、文字块、操作按钮和关闭按钮仍与卡片中线对齐。',
+                        actions: [
+                          FeedbackAction(
+                            id: 'retry',
+                            label: '重试',
+                            onPressed: () async {},
+                          ),
+                        ],
+                      ),
+                      child: const Text('trigger-local'),
+                    ),
+                    const LocalFeedbackHost(owner: #localCenter),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('trigger-local'));
+    await tester.pumpAndSettle();
+
+    final card = find.byKey(const ValueKey('local-message-local-multi'));
+    final textBlock = find.byKey(const ValueKey('message-text-local-multi'));
+    expect(
+      tester.getSize(textBlock).height,
+      greaterThan(36),
+      reason: '窄屏下局部消息标题与正文应形成多行文字块',
+    );
+    final icon = find.descendant(
+      of: card,
+      matching: find.byType(FeedbackStatusIcon),
+    );
+    expectCenteredWithCard(tester, card, icon, label: '多行 Message 图标');
+    expectCenteredWithCard(tester, card, textBlock, label: '多行 Message 文字块');
+    expectCenteredWithCard(
+      tester,
+      card,
+      find.byKey(const ValueKey('message-action-local-multi-retry')),
+      label: '多行 Message 操作按钮',
+    );
+    expectCenteredWithCard(
+      tester,
+      card,
+      find.byKey(const ValueKey('message-close-local-multi')),
+      label: '多行 Message 关闭按钮',
+    );
+  });
+
   testWidgets('局部 Message 只出现在所属作用域', (tester) async {
     final other = Object();
     await tester.pumpWidget(
@@ -496,8 +708,8 @@ void main() {
                     return Column(
                       children: [
                         ElevatedButton(
-                          onPressed: () =>
-                              AppFeedback.of(context).showMessageLocal(
+                          onPressed: () => AppFeedback.of(context)
+                              .showMessageLocal(
                                 key: 'error',
                                 tone: FeedbackTone.error,
                                 title: '局部错误',
