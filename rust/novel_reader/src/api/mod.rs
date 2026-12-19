@@ -655,20 +655,30 @@ pub fn remove_novel_with_file(novel_id: String) -> Result<bool, String> {
     Ok(removed)
 }
 
-/// 清空所有书籍
+/// 清空所有书籍与文件夹
 ///
 /// `clear_ai_cache` 为 false 时保留 AI 标签缓存，重新导入同一本书能按内容 md5 直接复用标签。
 #[frb(sync)]
 pub fn clear_all_novels(clear_ai_cache: bool) -> Result<(), String> {
     let mut library = get_library().lock().map_err(|e| e.to_string())?;
     api_annotations::clear_all_annotations()?;
+    // 先停掉并清空后台 AI 解析任务，避免在途任务把标签写回已删除的书或重启后续跑
+    crate::ai_tasks::clear_all_novel_ai_tasks()?;
     for novel in library.iter() {
         db_module::db_delete("novels".to_string(), novel.id.clone())
             .map_err(|e| format!("删除小说记录失败: {}", e))?;
     }
     library.clear();
-    note_library_structure_mutation();
     drop(library);
+    // 文件夹属于书库数据一并删除；先释放书库锁再锁文件夹表，与 delete_folder_with_novels 加锁顺序一致
+    let mut folders = get_folder_list().lock().map_err(|e| e.to_string())?;
+    for folder in folders.iter() {
+        db_module::db_delete("novel_folders".to_string(), folder.id.clone())
+            .map_err(|e| format!("删除文件夹记录失败: {}", e))?;
+    }
+    folders.clear();
+    drop(folders);
+    note_library_structure_mutation();
     // 立即失效侧车全文索引并后台删除旧文件，绝不阻塞清空/重导
     crate::search_index::notify_library_cleared();
     api_details::clear_all_details_data()?;
@@ -1167,10 +1177,7 @@ pub(crate) mod test_env {
     use std::sync::{Mutex, MutexGuard, OnceLock};
     use std::time::{Duration, SystemTime};
 
-    use super::{
-        add_novel, bind_novel_tables, clear_all_novels, delete_folder, get_all_folders,
-        novel_db_path,
-    };
+    use super::{add_novel, bind_novel_tables, clear_all_novels, novel_db_path};
     use crate::types::NovelMetadata;
 
     /// DB 用例全局串行锁
@@ -1425,10 +1432,7 @@ pub(crate) mod test_env {
 
     /// 复位内存库 + 隔离库中的两张表，让每个用例从干净状态开始
     pub fn reset_library_state() {
-        // 先删文件夹（delete_folder 会把书退回根目录），再清书
-        for folder in get_all_folders().unwrap_or_default() {
-            let _ = delete_folder(folder.id);
-        }
+        // clear_all_novels 会连同文件夹一起清空
         clear_all_novels(false).expect("清空书籍库失败");
         // 兜底：确保隔离库两张表彻底为空（用例断言依赖干净起点）
         let _ = db_module::db_clear_table("novels".to_string());
@@ -2163,10 +2167,15 @@ mod tests {
         write_novel_txt(&dir, "二本书", "甲。", "乙。");
         scan_novels_folder(dir.to_string_lossy().into_owned()).unwrap();
         assert_eq!(get_all_novels().unwrap().len(), 2);
+        let parent = create_folder("父文件夹".to_string()).unwrap();
+        create_child_folder("子文件夹".to_string(), parent.id).unwrap();
+        assert_eq!(get_all_folders().unwrap().len(), 2);
 
         clear_all_novels(false).unwrap();
         assert!(get_all_novels().unwrap().is_empty());
         assert!(db_rows("novels").is_empty(), "清空后表内不应残留记录");
+        assert!(get_all_folders().unwrap().is_empty(), "清空后不应残留文件夹");
+        assert!(db_rows("novel_folders").is_empty(), "清空后文件夹表不应残留记录");
         // 空库再次清空仍成功
         clear_all_novels(false).unwrap();
     }

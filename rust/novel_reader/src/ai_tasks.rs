@@ -1310,6 +1310,25 @@ fn store_cached_tags(
     }
 }
 
+/// 清空全部 AI 检测任务记录，并让在途 worker 在下一个检查点放弃执行。
+///
+/// 书库清空时调用：任务引用的书籍已不存在，残留记录会在重启恢复时继续跑幽灵任务。
+pub fn clear_all_novel_ai_tasks() -> Result<(), String> {
+    ensure_task_store()?;
+    let _guard = lock_or_recover(&TASK_LOCK);
+    for task in all_tasks()? {
+        bump_pause_epoch(&task.id);
+    }
+    match db_module::db_clear_table(TASK_TABLE.to_string()) {
+        Ok(()) => {
+            sw_info!("[novel-ai] 已清空 AI 检测任务");
+            Ok(())
+        }
+        Err(error) if is_missing_task_table(&error) => Ok(()),
+        Err(error) => Err(format!("清空小说 AI 检测任务失败: {}", error)),
+    }
+}
+
 /// 清空 AI 标签缓存；表还没物理存在时算作已清空。
 pub fn clear_novel_ai_tag_cache() -> Result<(), String> {
     ensure_tag_cache_store()?;
@@ -2118,6 +2137,34 @@ mod tests {
         let cached = db_row("novel_ai_tag_cache", &hash).expect("缓存条目应存在");
         assert!(cached.contains("都市"), "缓存内容必须被本次结果刷新");
         assert!(cached.contains("fake-model"), "缓存需记录来源模型");
+    }
+
+    /// 清空书库必须同时删除 AI 解析任务，并通知在途 worker 放弃当前任务。
+    #[test]
+    fn clear_library_removes_ai_tasks_and_bumps_pause_epoch() {
+        let _serial = lock_db_test_serial();
+        assert_db_isolated();
+        reset_library_state();
+        ensure_task_store().unwrap();
+        let task = PersistedTask {
+            id: "task-clear".to_string(),
+            status: NovelAiTaskStatus::Queued,
+            created_at: 1,
+            updated_at: 2,
+            model: NovelAiModel {
+                server_url: "http://127.0.0.1:9".to_string(),
+                model_name: "m".to_string(),
+                api_key: None,
+            },
+            ignore_cache: false,
+            items: Vec::new(),
+        };
+        persist_task(&task).unwrap();
+        let before = pause_epoch(&task.id);
+        crate::api::clear_all_novels(false).unwrap();
+        assert!(db_rows(TASK_TABLE).is_empty(), "清空书库后任务记录不应残留");
+        assert!(list_novel_ai_tasks(20).unwrap().is_empty());
+        assert!(pause_epoch(&task.id) > before, "在途 worker 应收到放弃信号");
     }
 
     /// 历史上落库的任务记录没有 ignore_cache 字段，必须仍能解析续跑。

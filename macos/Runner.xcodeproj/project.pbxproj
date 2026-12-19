@@ -40,6 +40,9 @@
 		94C59B1BFDF6929183D6B015 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E3FAF40BC1D48E03D631DAE /* WidgetSnapshot.swift */; };
 		A11C57ED8A0A36D8246A699C /* SlimeWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9A2D5525B2980EFA8E2CC86 /* SlimeWidgets.swift */; };
 		A1B2C3D40000000000000001 /* WidgetHostBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000002 /* WidgetHostBridge.swift */; };
+		C4D5E6F708192A3B4C5D6E7F /* LibraryWidgetModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F708192A3B4C5D /* LibraryWidgetModels.swift */; };
+		D5E6F708192A3B4C5D6E7F80 /* LibraryWidgetModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B3C4D5E6F708192A3B4C5D /* LibraryWidgetModels.swift */; };
+		E6F708192A3B4C5D6E7F8091 /* LibraryWidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3C4D5E6F708192A3B4C5D6E /* LibraryWidgetViews.swift */; };
 		B4B556CB112B6332F4266D5E /* WidgetBridgeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D75ACD7362CD0548AA02AE1 /* WidgetBridgeStore.swift */; };
 		D89295F329D2688F9A9859FF /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E3FAF40BC1D48E03D631DAE /* WidgetSnapshot.swift */; };
 		F697E7ABB207DD5A1CEBD4EB /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C676E448092725C6F92F27C4 /* Pods_Runner.framework */; };
@@ -128,6 +131,8 @@
 		96EE40839706C3D268849392 /* Widget.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = Widget.xcconfig; sourceTree = "<group>"; };
 		9740EEB21CF90195004384FC /* Debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
 		9E3FAF40BC1D48E03D631DAE /* WidgetSnapshot.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WidgetSnapshot.swift; path = ../widgets/WidgetCore/Sources/WidgetCore/WidgetSnapshot.swift; sourceTree = "<group>"; };
+		A2B3C4D5E6F708192A3B4C5D /* LibraryWidgetModels.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LibraryWidgetModels.swift; path = ../widgets/WidgetCore/Sources/WidgetCore/LibraryWidgetModels.swift; sourceTree = "<group>"; };
+		B3C4D5E6F708192A3B4C5D6E /* LibraryWidgetViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LibraryWidgetViews.swift; path = ../widgets/WidgetCore/Sources/SlimeWidgetExtension/LibraryWidgetViews.swift; sourceTree = "<group>"; };
 		A1B2C3D40000000000000002 /* WidgetHostBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WidgetHostBridge.swift; path = ../../ios/Runner/WidgetHostBridge.swift; sourceTree = "<group>"; };
 		AE5C129188EC3EB7102D09F5 /* Pods-Runner.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.release.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"; sourceTree = "<group>"; };
 		B5F210DA345047900A2F86A0 /* SlimeWidgetsMain.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SlimeWidgetsMain.swift; sourceTree = "<group>"; };
@@ -215,6 +220,8 @@
 				9E3FAF40BC1D48E03D631DAE /* WidgetSnapshot.swift */,
 				F9A2D5525B2980EFA8E2CC86 /* SlimeWidgets.swift */,
 				8BF879801F6F1EF7D68CD14D /* WidgetViews.swift */,
+				A2B3C4D5E6F708192A3B4C5D /* LibraryWidgetModels.swift */,
+				B3C4D5E6F708192A3B4C5D6E /* LibraryWidgetViews.swift */,
 			);
 			sourceTree = "<group>";
 		};
@@ -565,6 +572,7 @@
 				3BD628EE159E51956EC75BF2 /* WidgetNodeClient.swift in Sources */,
 				69FDFAD920797C9CFDB1E3F7 /* WidgetPresentation.swift in Sources */,
 				D89295F329D2688F9A9859FF /* WidgetSnapshot.swift in Sources */,
+				C4D5E6F708192A3B4C5D6E7F /* LibraryWidgetModels.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -579,6 +587,8 @@
 				94C59B1BFDF6929183D6B015 /* WidgetSnapshot.swift in Sources */,
 				A11C57ED8A0A36D8246A699C /* SlimeWidgets.swift in Sources */,
 				7ADC4C1DCC9ABC4368D25197 /* WidgetViews.swift in Sources */,
+				D5E6F708192A3B4C5D6E7F80 /* LibraryWidgetModels.swift in Sources */,
+				E6F708192A3B4C5D6E7F8091 /* LibraryWidgetViews.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -8,9 +8,8 @@
 //! 这里只用 std，不引入新依赖：同步用 [`guard_blocking`]（`catch_unwind`），
 //! 异步用 [`guard_future`]（在每次 `poll` 外再套一层 `catch_unwind`）。
 //!
-//! 注意：`rust/Cargo.toml` 的 release profile 目前是 `panic = "abort"`，abort 类
-//! panic 无法被这里拦截（需要改成 unwind 才能覆盖发布包）。该配置涉及构建体积
-//! 与发布链路，不在本次改动范围内，这里保证 debug/测试构建与 unwind 构建生效。
+//! `rust/Cargo.toml` 的 release profile 使用 `panic = "unwind"`，因此这里的
+//! 边界同样覆盖发布包；若日后改回 abort，这些 `catch_unwind` 将不再生效。
 
 use std::any::Any;
 use std::future::Future;
