@@ -65,6 +65,18 @@ class ScreenChromeData {
   bool get hasBottomBar => bottomBar != null && (bottomBarHeight ?? 0) > 0;
 }
 
+/// 嵌入在单页 Tab 内的页面不再自绘顶栏，由外层页面统一提供。
+class EmbeddedScreenChrome extends InheritedWidget {
+  const EmbeddedScreenChrome({super.key, required super.child});
+
+  /// 当前子树是否处于嵌入模式。
+  static bool isActive(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<EmbeddedScreenChrome>() != null;
+
+  @override
+  bool updateShouldNotify(EmbeddedScreenChrome oldWidget) => false;
+}
+
 @immutable
 class ScreenChromeEntry {
   final Object? owner;
