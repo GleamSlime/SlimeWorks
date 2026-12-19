@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +9,7 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/pages/tools/components/adaptive_compression_card.dart';
 import 'package:slime_works/pages/tools/components/extract_card.dart';
 import 'package:slime_works/pages/tools/components/local_tools_card.dart';
@@ -47,10 +49,48 @@ class _ToolsScreenState extends State<ToolsScreen> {
               bodyContext,
               EdgeInsets.all(AppTheme.metrics.kSpace24),
             ),
-            child: Wrap(
-              spacing: AppTheme.metrics.kSpace16,
-              runSpacing: AppTheme.metrics.kSpace16,
-              children: cards,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                if (cards.isEmpty) return const SizedBox.shrink();
+                final m = AppTheme.metrics;
+                final cardWidth = scaleW(220);
+                final spacing = m.kSpace16;
+                final perRow = math.max(
+                  1,
+                  math.min(
+                    ((constraints.maxWidth + spacing) / (cardWidth + spacing))
+                        .floor(),
+                    cards.length,
+                  ),
+                );
+                final rows = <Widget>[];
+                for (var i = 0; i < cards.length; i += perRow) {
+                  final rowCards = cards.sublist(
+                    i,
+                    math.min(i + perRow, cards.length),
+                  );
+                  rows.add(
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (var j = 0; j < rowCards.length; j++) ...[
+                            if (j > 0) SizedBox(width: spacing),
+                            SizedBox(width: cardWidth, child: rowCards[j]),
+                          ],
+                        ],
+                      ),
+                    ),
+                  );
+                  if (i + perRow < cards.length) {
+                    rows.add(SizedBox(height: spacing));
+                  }
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: rows,
+                );
+              },
             ),
           ),
         ),

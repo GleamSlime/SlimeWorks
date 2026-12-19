@@ -4,11 +4,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
 import 'package:slime_works/core/feedback/app_feedback.dart';
-import 'package:slime_works/core/theme/app_semantics.dart';
-import 'package:slime_works/core/theme/app_theme.dart';
-import 'package:slime_works/components/window/window_backdrop.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/transcription_task_queue.dart';
+import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/app_chips.dart';
@@ -19,160 +18,84 @@ import 'package:slime_works/view_models/music_player_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
-import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/pages/music_player/components/playlist_sidebar_widgets.dart';
 
-/// 播放列表侧边栏（桌面端左侧）
+/// 播放列表业务内菜单：桌面端挂载到左侧导航，移动端在底部面板复用。
 class PlaylistSidebar extends StatelessWidget {
   final MusicPlayerViewModel viewModel;
+  final VoidCallback? onNavigate;
 
-  const PlaylistSidebar({super.key, required this.viewModel});
+  const PlaylistSidebar({super.key, required this.viewModel, this.onNavigate});
 
   @override
   Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: s.surface.withAlpha(WindowGlass.panelAlpha),
-        // 原来只画右边一条描边却配了圆角：圆角处描边断开，看着像缺了一角。
-        borderRadius: AppTheme.metrics.radius10,
-        border: Border.all(color: s.hairline, width: AppTheme.metrics.strokeHairline),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildHeader(context),
+        Obx(() => _buildBreadcrumb(context)),
+        const AppDivider(),
+        Expanded(
+          child: Obx(() => _buildContent(context)),
+        ),
+      ],
+    );
+  }
+
+  /// 标题 + 新建目录/播放列表入口。
+  Widget _buildHeader(BuildContext context) {
+    final m = AppTheme.metrics;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(m.kSpace16, m.kSpace12, m.kSpace8, m.kSpace8),
+      child: Row(
         children: [
-          // 标题 + 操作按钮
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              AppTheme.metrics.kSpace16,
-              AppTheme.metrics.kSpace16,
-              AppTheme.metrics.kSpace8,
-              AppTheme.metrics.kSpace8,
-            ),
-            child: Row(
-              children: [
-                Text('播放列表', style: AppTextStyles.cardTitle(context)),
-                const Spacer(),
-                // 新建子目录
-                ToolIconButton(
-                  icon: StrokeIcons.createNewFolder,
-                  onPressed: () => _showCreateFolderDialog(context),
-                  tooltip: '新建子目录',
-                ),
-                // 新建播放列表
-                ToolIconButton(
-                  icon: StrokeIcons.add,
-                  onPressed: () => _showCreatePlaylistDialog(context),
-                  tooltip: '新建播放列表',
-                ),
-              ],
-            ),
-          ),
-          // 面包屑导航
-          Obx(() => _buildBreadcrumb(context)),
-          const AppDivider(),
-          // 路径映射 + 目录 + 播放列表
           Expanded(
-            child: Obx(() {
-              // 只显示当前文件夹下的路径映射
-              final currentFolderId = viewModel.currentFolderId.value;
-              final mappings = viewModel.pathMappings
-                  .where((m) => m.folderId == currentFolderId)
-                  .toList();
-              final subFolders = viewModel.currentSubFolders;
-              final folderPlaylists = viewModel.currentFolderPlaylists;
-              if (mappings.isEmpty && subFolders.isEmpty && folderPlaylists.isEmpty) {
-                return EmptyState(
-                  title: '暂无内容',
-                  icon: StrokeIcons.folderOpen,
-                  compact: true,
-                  action: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TextButton.icon(
-                        icon: DrawIcon(StrokeIcons.createNewFolder,
-                          size: AppTheme.metrics.iconSize16,
-                        ),
-                        label: const Text('新建子目录'),
-                        onPressed: () => _showCreateFolderDialog(context),
-                      ),
-                      TextButton.icon(
-                        icon: DrawIcon(StrokeIcons.add, size: AppTheme.metrics.iconSize16),
-                        label: const Text('新建播放列表'),
-                        onPressed: () => _showCreatePlaylistDialog(context),
-                      ),
-                    ],
-                  ),
-                );
-              }
-              return ListView.builder(
-                itemCount: mappings.length + subFolders.length + folderPlaylists.length,
-                itemBuilder: (context, index) {
-                  // 先显示路径映射，再显示子目录，最后播放列表
-                  if (index < mappings.length) {
-                    final mapping = mappings[index];
-                    return _PathMappingTile(
-                      node: mapping,
-                      onRemove: () => viewModel.removePathMapping(mapping.path),
-                      onRefresh: () => viewModel.refreshPathMapping(mapping.path),
-                    );
-                  }
-                  final adjustedIndex = index - mappings.length;
-                  if (adjustedIndex < subFolders.length) {
-                    final folder = subFolders[adjustedIndex];
-                    return _FolderTile(
-                      folder: folder,
-                      onTap: () => viewModel.navigateToFolder(folder.id),
-                      onRename: (name) => viewModel.renameFolder(folder.id, name),
-                      onDelete: () => viewModel.deleteFolder(folder.id),
-                    );
-                  }
-                  final playlist = folderPlaylists[adjustedIndex - subFolders.length];
-                  final isSelected = viewModel.currentPlaylistId.value == playlist.id;
-                  return _PlaylistTile(
-                    playlist: playlist,
-                    isSelected: isSelected,
-                    onTap: () => viewModel.selectPlaylist(playlist.id),
-                    onRename: (name) => viewModel.renamePlaylist(playlist.id, name),
-                    onDelete: () => viewModel.deletePlaylist(playlist.id),
-                  );
-                },
-              );
-            }),
+            child: Text('播放列表', style: AppTextStyles.cardTitle(context)),
+          ),
+          ToolIconButton(
+            icon: StrokeIcons.createNewFolder,
+            onPressed: () => _showCreateFolderDialog(context),
+            tooltip: '新建子目录',
+          ),
+          ToolIconButton(
+            icon: StrokeIcons.add,
+            onPressed: () => _showCreatePlaylistDialog(context),
+            tooltip: '新建播放列表',
           ),
         ],
       ),
     );
   }
 
-  /// 面包屑导航
+  /// 面包屑导航。
   Widget _buildBreadcrumb(BuildContext context) {
     final breadcrumbs = viewModel.breadcrumbFolders;
     if (breadcrumbs.isEmpty && viewModel.currentFolderId.value == null) {
       return const SizedBox.shrink();
     }
+    final m = AppTheme.metrics;
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace8),
+      padding: EdgeInsets.fromLTRB(m.kSpace12, 0, m.kSpace12, m.kSpace8),
       child: Wrap(
         alignment: WrapAlignment.start,
         crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: m.kSpace2,
+        runSpacing: m.kSpace2,
         children: [
-          // 根级
-          _BreadcrumbChip(
+          PlaylistBreadcrumbChip(
             label: '全部',
-            onTap: () => viewModel.navigateToFolder(null),
+            onTap: () => _navigate(() => viewModel.navigateToFolder(null)),
             isActive: viewModel.currentFolderId.value == null,
           ),
           for (int i = 0; i < breadcrumbs.length; i++) ...[
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace2),
-              child: DrawIcon(StrokeIcons.chevronRight,
-                size: AppTheme.metrics.iconSize14,
-                color: AppSemantic.of(context).textTertiary,
-              ),
+            DrawIcon(
+              StrokeIcons.chevronRight,
+              size: m.iconSize14,
+              color: AppSemantic.of(context).textTertiary,
             ),
-            _BreadcrumbChip(
+            PlaylistBreadcrumbChip(
               label: breadcrumbs[i].name,
-              onTap: () => viewModel.navigateToFolder(breadcrumbs[i].id),
+              onTap: () => _navigate(() => viewModel.navigateToFolder(breadcrumbs[i].id)),
               isActive: i == breadcrumbs.length - 1,
             ),
           ],
@@ -181,90 +104,105 @@ class PlaylistSidebar extends StatelessWidget {
     );
   }
 
+  /// 路径映射 + 子目录 + 播放列表列表。
+  Widget _buildContent(BuildContext context) {
+    final m = AppTheme.metrics;
+    final currentFolderId = viewModel.currentFolderId.value;
+    final mappings = viewModel.pathMappings
+        .where((item) => item.folderId == currentFolderId)
+        .toList();
+    final subFolders = viewModel.currentSubFolders;
+    final folderPlaylists = viewModel.currentFolderPlaylists;
+    if (mappings.isEmpty && subFolders.isEmpty && folderPlaylists.isEmpty) {
+      return EmptyState(
+        title: '暂无内容',
+        icon: StrokeIcons.folderOpen,
+        compact: true,
+        action: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton.icon(
+              icon: DrawIcon(StrokeIcons.createNewFolder, size: m.iconSize16),
+              label: const Text('新建子目录'),
+              onPressed: () => _showCreateFolderDialog(context),
+            ),
+            TextButton.icon(
+              icon: DrawIcon(StrokeIcons.add, size: m.iconSize16),
+              label: const Text('新建播放列表'),
+              onPressed: () => _showCreatePlaylistDialog(context),
+            ),
+          ],
+        ),
+      );
+    }
+    return ListView.builder(
+      padding: EdgeInsets.symmetric(vertical: m.kSpace4),
+      itemCount: mappings.length + subFolders.length + folderPlaylists.length,
+      itemBuilder: (context, index) {
+        // 先显示路径映射，再显示子目录，最后播放列表
+        if (index < mappings.length) {
+          final mapping = mappings[index];
+          return _PathMappingTile(
+            node: mapping,
+            onRemove: () => viewModel.removePathMapping(mapping.path),
+            onRefresh: () => viewModel.refreshPathMapping(mapping.path),
+          );
+        }
+        final adjustedIndex = index - mappings.length;
+        if (adjustedIndex < subFolders.length) {
+          final folder = subFolders[adjustedIndex];
+          return _FolderTile(
+            folder: folder,
+            onTap: () => _navigate(() => viewModel.navigateToFolder(folder.id)),
+            onRename: (name) => viewModel.renameFolder(folder.id, name),
+            onDelete: () => viewModel.deleteFolder(folder.id),
+          );
+        }
+        final playlist = folderPlaylists[adjustedIndex - subFolders.length];
+        final isSelected = viewModel.currentPlaylistId.value == playlist.id;
+        return _PlaylistTile(
+          playlist: playlist,
+          isSelected: isSelected,
+          onTap: () => _navigate(() => viewModel.selectPlaylist(playlist.id)),
+          onRename: (name) => viewModel.renamePlaylist(playlist.id, name),
+          onDelete: () => viewModel.deletePlaylist(playlist.id),
+        );
+      },
+    );
+  }
+
+  /// 执行导航并在移动端面板场景通知关闭。
+  void _navigate(VoidCallback action) {
+    action();
+    onNavigate?.call();
+  }
+
+  /// 新建播放列表弹窗。
   void _showCreatePlaylistDialog(BuildContext context) {
-    final nameController = TextEditingController(text: '新播放列表');
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('新建播放列表'),
-        content: AppTextField(
-          controller: nameController,
-          decoration: const InputDecoration(hintText: '播放列表名称', isDense: true),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('取消')),
-          ElevatedButton(
-            onPressed: () {
-              final name = nameController.text.trim();
-              if (name.isNotEmpty) viewModel.createPlaylist(name);
-              Navigator.of(ctx).pop();
-            },
-            child: const Text('创建'),
-          ),
-        ],
-      ),
-    ).whenComplete(nameController.dispose);
+    showPlaylistNameDialog(
+      context,
+      title: '新建播放列表',
+      initialName: '新播放列表',
+      hintText: '播放列表名称',
+      confirmText: '创建',
+      onSubmit: viewModel.createPlaylist,
+    );
   }
 
+  /// 新建子目录弹窗。
   void _showCreateFolderDialog(BuildContext context) {
-    final nameController = TextEditingController(text: '新目录');
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('新建子目录'),
-        content: AppTextField(
-          controller: nameController,
-          decoration: const InputDecoration(hintText: '目录名称', isDense: true),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('取消')),
-          ElevatedButton(
-            onPressed: () {
-              final name = nameController.text.trim();
-              if (name.isNotEmpty) viewModel.createSubFolder(name);
-              Navigator.of(ctx).pop();
-            },
-            child: const Text('创建'),
-          ),
-        ],
-      ),
-    ).whenComplete(nameController.dispose);
-  }
-}
-
-/// 面包屑导航项
-class _BreadcrumbChip extends StatelessWidget {
-  final String label;
-  final VoidCallback onTap;
-  final bool isActive;
-
-  const _BreadcrumbChip({required this.label, required this.onTap, this.isActive = false});
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: AppTheme.metrics.radius4,
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: AppTheme.metrics.kSpace4,
-          vertical: AppTheme.metrics.kSpace2,
-        ),
-        child: Text(
-          label,
-          style: AppTextStyles.body(context).copyWith(
-            color: isActive
-                ? AppSemantic.of(context).accent
-                : AppSemantic.of(context).textTertiary,
-            fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
-          ),
-        ),
-      ),
+    showPlaylistNameDialog(
+      context,
+      title: '新建子目录',
+      initialName: '新目录',
+      hintText: '目录名称',
+      confirmText: '创建',
+      onSubmit: viewModel.createSubFolder,
     );
   }
 }
 
-/// 目录条目
+/// 目录条目。
 class _FolderTile extends StatelessWidget {
   final music_api.FolderInfo folder;
   final VoidCallback onTap;
@@ -282,21 +220,17 @@ class _FolderTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    return ListTile(
-      dense: true,
-      leading: DrawIcon(StrokeIcons.folder,
+    return PlaylistMenuRow(
+      leading: DrawIcon(
+        StrokeIcons.folder,
         size: m.iconSize18,
         // 目录比播放列表低一档权重：同一层里靠饱和度区分，而不是靠字号。
         color: s.accent.withValues(alpha: 0.7),
       ),
-      title: Text(
-        folder.name,
-        style: AppTextStyles.rowTitle(context),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      trailing: PopupMenuButton<String>(
-        icon: DrawIcon(StrokeIcons.moreVert, size: m.iconSize16),
+      title: folder.name,
+      onTap: onTap,
+      trailing: PlaylistPopupActionButton(
+        tooltip: '目录操作',
         onSelected: (action) {
           switch (action) {
             case 'rename':
@@ -329,11 +263,10 @@ class _FolderTile extends StatelessWidget {
           ),
         ],
       ),
-      onTap: onTap,
     );
   }
 
-  /// 批量识别文件夹下的所有音频
+  /// 批量识别文件夹下的所有音频。
   /// 性能修复（审计 #4）：getPlaylistItems 已改 async FFI，这里随之 await 化，
   /// 全部入队完成后再提示，不再同步阻塞 UI
   Future<void> _transcribeFolder(BuildContext context) async {
@@ -351,33 +284,20 @@ class _FolderTile extends StatelessWidget {
     AppFeedback.success('已添加文件夹「${folder.name}」的音频到识别队列');
   }
 
+  /// 重命名目录弹窗。
   void _showRenameDialog(BuildContext context) {
-    final nameController = TextEditingController(text: folder.name);
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('重命名目录'),
-        content: AppTextField(
-          controller: nameController,
-          decoration: const InputDecoration(hintText: '目录名称', isDense: true),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('取消')),
-          ElevatedButton(
-            onPressed: () {
-              final name = nameController.text.trim();
-              if (name.isNotEmpty) onRename(name);
-              Navigator.of(ctx).pop();
-            },
-            child: const Text('确定'),
-          ),
-        ],
-      ),
-    ).whenComplete(nameController.dispose);
+    showPlaylistNameDialog(
+      context,
+      title: '重命名目录',
+      initialName: folder.name,
+      hintText: '目录名称',
+      confirmText: '确定',
+      onSubmit: onRename,
+    );
   }
 }
 
-/// 播放列表条目
+/// 播放列表条目。
 class _PlaylistTile extends StatelessWidget {
   final music_api.Playlist playlist;
   final bool isSelected;
@@ -397,31 +317,20 @@ class _PlaylistTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    return ListTile(
-      dense: true,
+    return PlaylistMenuRow(
       selected: isSelected,
-      // 选中底用 accentContainer 而不是 primary@10% 手搓：这是全站的"选中"语言。
-      selectedTileColor: s.accentContainer,
       leading: DrawIcon(
         playlist.isDefault ? StrokeIcons.queueMusic : StrokeIcons.playlistPlay,
         size: m.iconSize18,
-        color: isSelected ? s.accent : null,
+        color: isSelected ? s.accent : s.textTertiary,
       ),
-      title: Text(
-        playlist.name,
-        style: AppTextStyles.rowTitle(context).copyWith(
-          color: isSelected ? s.accent : s.textPrimary,
-          fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-        ),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      subtitle: Text(
-        '${playlist.itemCount} 首',
-        style: AppTextStyles.caption(context),
-      ),
-      trailing: PopupMenuButton<String>(
-        icon: DrawIcon(StrokeIcons.moreVert, size: m.iconSize16),
+      title: playlist.name,
+      subtitle: '${playlist.itemCount} 首',
+      titleColor: isSelected ? s.accentText : s.textPrimary,
+      fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+      onTap: onTap,
+      trailing: PlaylistPopupActionButton(
+        tooltip: '播放列表操作',
         onSelected: (action) {
           switch (action) {
             case 'rename':
@@ -447,37 +356,23 @@ class _PlaylistTile extends StatelessWidget {
             ),
         ],
       ),
-      onTap: onTap,
     );
   }
 
+  /// 重命名播放列表弹窗。
   void _showRenameDialog(BuildContext context) {
-    final nameController = TextEditingController(text: playlist.name);
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('重命名'),
-        content: AppTextField(
-          controller: nameController,
-          decoration: const InputDecoration(hintText: '播放列表名称', isDense: true),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('取消')),
-          ElevatedButton(
-            onPressed: () {
-              final name = nameController.text.trim();
-              if (name.isNotEmpty) onRename(name);
-              Navigator.of(ctx).pop();
-            },
-            child: const Text('确定'),
-          ),
-        ],
-      ),
-    ).whenComplete(nameController.dispose);
+    showPlaylistNameDialog(
+      context,
+      title: '重命名',
+      initialName: playlist.name,
+      hintText: '播放列表名称',
+      confirmText: '确定',
+      onSubmit: onRename,
+    );
   }
 }
 
-/// 路径映射条目（可展开的树形结构）
+/// 路径映射条目（可展开的树形结构）。
 class _PathMappingTile extends StatefulWidget {
   final music_api.PathMappingNodeInfo node;
   final VoidCallback onRemove;
@@ -500,127 +395,109 @@ class _PathMappingTileState extends State<_PathMappingTile> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 根节点标题行
-        InkWell(
+        PlaylistMenuRow(
+          dense: true,
           onTap: () => setState(() => _isExpanded = !_isExpanded),
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: AppTheme.metrics.kSpace12,
-              vertical: AppTheme.metrics.kSpace8,
-            ),
-            child: Row(
-              children: [
-                DrawIcon(
-                  _isExpanded ? StrokeIcons.expandMore : StrokeIcons.chevronRight,
-                  size: m.iconSize18,
-                  color: s.textTertiary,
-                ),
-                SizedBox(width: AppTheme.metrics.kSpace4),
-                DrawIcon(StrokeIcons.link,
-                  size: m.iconSize16,
-                  color: node.hasAudio ? s.accent : s.textTertiary,
-                ),
-                SizedBox(width: AppTheme.metrics.kSpace4),
-                Expanded(
+          leading: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DrawIcon(
+                _isExpanded ? StrokeIcons.expandMore : StrokeIcons.chevronRight,
+                size: m.iconSize16,
+                color: s.textTertiary,
+              ),
+              SizedBox(width: m.kSpace4),
+              DrawIcon(
+                StrokeIcons.link,
+                size: m.iconSize16,
+                color: node.hasAudio ? s.accent : s.textTertiary,
+              ),
+            ],
+          ),
+          title: node.name,
+          titleColor: node.hasAudio ? s.accent : s.textPrimary,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (node.hasAudio) ...[
+                Container(
+                  padding: EdgeInsets.symmetric(horizontal: m.kSpace4, vertical: m.kSpace1),
+                  decoration: BoxDecoration(
+                    color: s.accentContainer,
+                    borderRadius: m.radiusControl,
+                  ),
                   child: Text(
-                    node.name,
-                    style: AppTextStyles.rowTitle(context).copyWith(
-                      fontSize: m.fontSize12,
-                      color: node.hasAudio ? s.accent : s.textPrimary,
+                    '含音频',
+                    style: AppTextStyles.overline(context).copyWith(
+                      color: s.accentText,
+                      fontSize: m.fontSize10,
+                      letterSpacing: 0,
+                      fontWeight: FontWeight.w500,
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (node.hasAudio)
-                  Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: AppTheme.metrics.kSpace4,
-                      vertical: AppTheme.metrics.kSpace1,
-                    ),
-                    decoration: BoxDecoration(
-                      color: s.accentContainer,
-                      borderRadius: m.radius4,
-                    ),
-                    child: Text(
-                      '含音频',
-                      style: AppTextStyles.overline(context).copyWith(
-                        color: s.accentText,
-                        fontSize: m.fontSize10,
-                        letterSpacing: 0,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                SizedBox(width: AppTheme.metrics.kSpace4),
-                PopupMenuButton<String>(
-                  icon: DrawIcon(StrokeIcons.moreVert, size: m.iconSize14, color: s.textTertiary),
-                  padding: EdgeInsets.zero,
-                  constraints: BoxConstraints(
-                    minWidth: m.kSpace24,
-                    minHeight: m.kSpace24,
-                  ),
-                  tooltip: '映射操作',
-                  onSelected: (value) {
-                    switch (value) {
-                      case 'remove':
-                        widget.onRemove();
-                        break;
-                      case 'open_folder':
-                        Process.run('open', [widget.node.path]);
-                        break;
-                      case 'refresh':
-                        widget.onRefresh();
-                        break;
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    GlassMenuItem(
-                      value: 'open_folder',
-                      label: '打开文件夹所在位置',
-                      icon: StrokeIcons.folderOpen,
-                    ),
-                    GlassMenuItem(
-                      value: 'refresh',
-                      label: '刷新映射',
-                      icon: StrokeIcons.refresh,
-                    ),
-                    GlassMenuItem(
-                      value: 'remove',
-                      label: '移除映射',
-                      icon: StrokeIcons.linkOff,
-                      destructive: true,
-                    ),
-                  ],
-                ),
+                SizedBox(width: m.kSpace4),
               ],
-            ),
+              PlaylistPopupActionButton(
+                tooltip: '映射操作',
+                onSelected: (value) {
+                  switch (value) {
+                    case 'remove':
+                      widget.onRemove();
+                      break;
+                    case 'open_folder':
+                      Process.run('open', [node.path]);
+                      break;
+                    case 'refresh':
+                      widget.onRefresh();
+                      break;
+                  }
+                },
+                itemBuilder: (context) => [
+                  GlassMenuItem(
+                    value: 'open_folder',
+                    label: '打开文件夹所在位置',
+                    icon: StrokeIcons.folderOpen,
+                  ),
+                  GlassMenuItem(
+                    value: 'refresh',
+                    label: '刷新映射',
+                    icon: StrokeIcons.refresh,
+                  ),
+                  GlassMenuItem(
+                    value: 'remove',
+                    label: '移除映射',
+                    icon: StrokeIcons.linkOff,
+                    destructive: true,
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
-        // 子节点树
         if (_isExpanded && node.children.isNotEmpty)
           Padding(
-            padding: EdgeInsets.only(left: AppTheme.metrics.kSpace16),
-            child: _buildChildren(context, node.children, 0),
+            padding: EdgeInsets.only(left: m.kSpace16),
+            child: _buildChildren(node.children),
           ),
       ],
     );
   }
 
-  Widget _buildChildren(BuildContext context, List<music_api.PathMappingNodeInfo> children, int depth) {
+  /// 构建根节点下的子节点树。
+  Widget _buildChildren(List<music_api.PathMappingNodeInfo> children) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: children.map((child) => _PathMappingChildTile(node: child, depth: depth)).toList(),
+      children: children.map((child) => _PathMappingChildTile(node: child)).toList(),
     );
   }
 }
 
-/// 路径映射子节点
+/// 路径映射子节点。
 class _PathMappingChildTile extends StatefulWidget {
   final music_api.PathMappingNodeInfo node;
-  final int depth;
 
-  const _PathMappingChildTile({required this.node, required this.depth});
+  const _PathMappingChildTile({required this.node});
 
   @override
   State<_PathMappingChildTile> createState() => _PathMappingChildTileState();
@@ -633,64 +510,49 @@ class _PathMappingChildTileState extends State<_PathMappingChildTile> {
   Widget build(BuildContext context) {
     final node = widget.node;
     final isDir = node.nodeType == music_api.PathMappingNodeType.directory;
-    final icon = _getIcon(node);
-    final iconColor = _getIconColor(context, node);
-
+    final m = AppTheme.metrics;
+    final s = AppSemantic.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        InkWell(
+        PlaylistMenuRow(
+          dense: true,
           onTap: isDir
               ? () => setState(() => _isExpanded = !_isExpanded)
               : () => _onFileTap(context),
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: AppTheme.metrics.kSpace8,
-              vertical: AppTheme.metrics.kSpace2,
-            ),
-            child: Row(
-              children: [
-                if (isDir)
-                  DrawIcon(
-                    _isExpanded ? StrokeIcons.expandMore : StrokeIcons.chevronRight,
-                    size: AppTheme.metrics.iconSize14,
-                    color: AppSemantic.of(context).textTertiary,
-                  )
-                else
-                  SizedBox(width: AppTheme.metrics.iconSize14),
-                SizedBox(width: AppTheme.metrics.kSpace4),
-                DrawIcon(icon, size: AppTheme.metrics.iconSize14, color: iconColor),
-                SizedBox(width: AppTheme.metrics.kSpace4),
-                Expanded(
-                  child: Text(
-                    node.name,
-                    style: AppTextStyles.rowTitle(context).copyWith(
-                      fontSize: AppTheme.metrics.fontSize12,
-                      color: _getTextColor(context, node),
-                      fontWeight: node.hasAudio ? FontWeight.w500 : FontWeight.w400,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (node.fileSize != null)
-                  Text(
-                    _formatFileSize(node.fileSize!),
-                    style: AppTextStyles.caption(context).copyWith(
-                      fontSize: AppTheme.metrics.fontSize10,
-                    ),
-                  ),
-              ],
-            ),
+          leading: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (isDir)
+                DrawIcon(
+                  _isExpanded ? StrokeIcons.expandMore : StrokeIcons.chevronRight,
+                  size: m.iconSize14,
+                  color: s.textTertiary,
+                )
+              else
+                SizedBox(width: m.iconSize14),
+              SizedBox(width: m.kSpace4),
+              DrawIcon(_getIcon(node), size: m.iconSize14, color: _getIconColor(context, node)),
+            ],
           ),
+          title: node.name,
+          fontSize: m.fontSize11,
+          fontWeight: node.hasAudio ? FontWeight.w500 : FontWeight.w400,
+          titleColor: _getTextColor(context, node) ?? s.textPrimary,
+          trailing: node.fileSize != null
+              ? Text(
+                  _formatFileSize(node.fileSize!),
+                  style: AppTextStyles.caption(context).copyWith(fontSize: m.fontSize10),
+                )
+              : null,
         ),
         if (isDir && _isExpanded && node.children.isNotEmpty)
           Padding(
-            padding: EdgeInsets.only(left: AppTheme.metrics.kSpace12),
+            padding: EdgeInsets.only(left: m.kSpace12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: node.children
-                  .map((child) => _PathMappingChildTile(node: child, depth: widget.depth + 1))
+                  .map((child) => _PathMappingChildTile(node: child))
                   .toList(),
             ),
           ),
@@ -698,6 +560,7 @@ class _PathMappingChildTileState extends State<_PathMappingChildTile> {
     );
   }
 
+  /// 节点类型对应图标。
   StrokeIcon _getIcon(music_api.PathMappingNodeInfo node) {
     switch (node.nodeType) {
       case music_api.PathMappingNodeType.directory:
@@ -713,6 +576,7 @@ class _PathMappingChildTileState extends State<_PathMappingChildTile> {
     }
   }
 
+  /// 节点类型对应图标色。
   Color _getIconColor(BuildContext context, music_api.PathMappingNodeInfo node) {
     final s = AppSemantic.of(context);
     switch (node.nodeType) {
@@ -731,6 +595,7 @@ class _PathMappingChildTileState extends State<_PathMappingChildTile> {
     }
   }
 
+  /// 含音频节点的文字高亮色。
   Color? _getTextColor(BuildContext context, music_api.PathMappingNodeInfo node) {
     if (node.hasAudio || node.nodeType == music_api.PathMappingNodeType.audioFile) {
       return AppSemantic.of(context).accent;
@@ -738,6 +603,7 @@ class _PathMappingChildTileState extends State<_PathMappingChildTile> {
     return null;
   }
 
+  /// 文件大小可读化。
   String _formatFileSize(int bytes) {
     final b = bytes;
     if (b < 1024) return '$b B';
@@ -746,7 +612,7 @@ class _PathMappingChildTileState extends State<_PathMappingChildTile> {
     return '${(b / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
   }
 
-  /// 点击文件时的预览操作
+  /// 点击文件时的预览操作。
   void _onFileTap(BuildContext context) {
     final node = widget.node;
     switch (node.nodeType) {
@@ -757,21 +623,19 @@ class _PathMappingChildTileState extends State<_PathMappingChildTile> {
         _previewCue(context, node);
         break;
       case music_api.PathMappingNodeType.audioFile:
-        // 音频文件：用系统默认应用打开
-        Process.run('open', [node.path]);
-        break;
       default:
-        // 其他文件：用系统默认应用打开
+        // 音频/其他文件：用系统默认应用打开
         Process.run('open', [node.path]);
         break;
     }
   }
 
-  /// 预览图片
+  /// 预览图片。
   void _previewImage(BuildContext context, music_api.PathMappingNodeInfo node) {
     final file = File(node.path);
     if (!file.existsSync()) return;
     final m = AppTheme.metrics;
+    final s = AppSemantic.of(context);
     showDialog(
       context: context,
       builder: (ctx) => Dialog(
@@ -782,10 +646,7 @@ class _PathMappingChildTileState extends State<_PathMappingChildTile> {
               padding: EdgeInsets.all(m.kSpace8),
               child: Row(
                 children: [
-                  DrawIcon(StrokeIcons.image,
-                    size: m.iconSize16,
-                    color: AppSemantic.of(context).info.color,
-                  ),
+                  DrawIcon(StrokeIcons.image, size: m.iconSize16, color: s.info.color),
                   SizedBox(width: m.kSpace8),
                   Expanded(
                     child: Text(
@@ -818,12 +679,13 @@ class _PathMappingChildTileState extends State<_PathMappingChildTile> {
     );
   }
 
-  /// 预览 CUE 文件内容
+  /// 预览 CUE 文件内容。
   void _previewCue(BuildContext context, music_api.PathMappingNodeInfo node) {
     final file = File(node.path);
     if (!file.existsSync()) return;
     final content = file.readAsStringSync();
     final m = AppTheme.metrics;
+    final s = AppSemantic.of(context);
     showDialog(
       context: context,
       builder: (ctx) => Dialog(
@@ -836,10 +698,7 @@ class _PathMappingChildTileState extends State<_PathMappingChildTile> {
                 padding: EdgeInsets.all(m.kSpace8),
                 child: Row(
                   children: [
-                    DrawIcon(StrokeIcons.description,
-                      size: m.iconSize16,
-                      color: AppSemantic.of(context).warning.color,
-                    ),
+                    DrawIcon(StrokeIcons.description, size: m.iconSize16, color: s.warning.color),
                     SizedBox(width: m.kSpace8),
                     Expanded(
                       child: Text(

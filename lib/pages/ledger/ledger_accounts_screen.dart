@@ -12,6 +12,7 @@ import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/pages/ledger/components/ledger_icons.dart';
 import 'package:slime_works/pages/ledger/components/ledger_manage_editor.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
+import 'package:slime_works/pages/ledger/components/ledger_tab_nav.dart';
 import 'package:slime_works/pages/ledger/components/ledger_page_skeletons.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/view_models/ledger/ledger_accounts_viewmodel.dart';
@@ -150,7 +151,11 @@ class _LedgerAccountsScreenState
           icon: ledgerUiIconOf('organize'),
           title: '分类与标签',
           subtitle: '收支类别的两级树、标签分组都在这里管',
-          onTap: () => const LedgerOrganizeRoute().go(context),
+          onTap: () => openLedgerTab(
+            context,
+            LedgerTab.organize,
+            () => const LedgerOrganizeRoute().go(context),
+          ),
         ),
         SizedBox(height: m.kSpace20),
         _MerchantMemorySection(

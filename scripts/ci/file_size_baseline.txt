@@ -18,9 +18,6 @@
 1361 lib/pages/collection/picture/picture_screen_dialogs.dart
 1042 lib/pages/dashboard/dashboard_layout_service.dart
 846 lib/pages/dashboard/widgets/dashboard_ambient_cards.dart
-2038 lib/pages/game_library/detail/game_detail_screen.dart
-1180 lib/pages/game_library/home/game_hub_screen.dart
-1207 lib/pages/game_library/library/game_library_screen.dart
 964 lib/pages/interaction_lab/cases/case_06_pull_refresh.dart
 840 lib/pages/interaction_lab/cases/case_07_assignees.dart
 1043 lib/pages/interaction_lab/cases/case_12_now_playing.dart
@@ -38,8 +35,6 @@
 1010 lib/pages/markdown/markdown_document_screen.dart
 911 lib/pages/mijia/mijia_screen.dart
 862 lib/pages/mijia/mijia_stats_screen.dart
-873 lib/pages/music_player/components/playlist_sidebar.dart
-1091 lib/pages/music_player/music_player_screen.dart
 1832 lib/pages/novel_reader/components/reader_annotation_panel.dart
 3459 lib/pages/novel_reader/components/reader_content.dart
 973 lib/pages/novel_reader/novel_reader_page.dart

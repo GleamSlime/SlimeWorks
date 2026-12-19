@@ -49,6 +49,7 @@ class _ScreenChromeState extends State<ScreenChrome> {
   bool _routeVisible = true;
   int _chromeRevision = 0;
   bool _lastUseLocalChrome = false;
+  bool _suppressed = false;
 
   /// 是否使用本地 Scaffold 渲染（移动端 或 桌面端窄屏模式）
   bool get _useLocalChrome {
@@ -67,6 +68,14 @@ class _ScreenChromeState extends State<ScreenChrome> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final suppressed = EmbeddedScreenChrome.isActive(context);
+    if (suppressed != _suppressed) {
+      _suppressed = suppressed;
+      if (suppressed && !_useLocalChrome) {
+        _clearChrome();
+      }
+    }
+    if (_suppressed) return;
     final visible = TickerMode.valuesOf(context).enabled;
     if (visible != _routeVisible) {
       _routeVisible = visible;
@@ -86,7 +95,7 @@ class _ScreenChromeState extends State<ScreenChrome> {
   @override
   void dispose() {
     _chromeRevision++;
-    if (!_useLocalChrome) {
+    if (!_suppressed && !_useLocalChrome) {
       _clearChrome();
     }
     super.dispose();
@@ -105,13 +114,13 @@ class _ScreenChromeState extends State<ScreenChrome> {
   }
 
   void _publishChrome() {
-    if (!mounted || !_routeVisible || _useLocalChrome) return;
+    if (_suppressed || !mounted || !_routeVisible || _useLocalChrome) return;
     _chromeRevision++;
     _desktopScreen.setScreenChrome(widget.data, owner: _owner);
   }
 
   void _schedulePublishChrome() {
-    if (_useLocalChrome || !_routeVisible) return;
+    if (_suppressed || _useLocalChrome || !_routeVisible) return;
     final revision = _chromeRevision;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || revision != _chromeRevision) return;
@@ -121,6 +130,7 @@ class _ScreenChromeState extends State<ScreenChrome> {
 
   @override
   Widget build(BuildContext context) {
+    if (_suppressed) return widget.child;
     if (_useLocalChrome) {
       return _buildMobileWidget(context);
     }

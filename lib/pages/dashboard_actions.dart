@@ -25,7 +25,7 @@ extension _DashboardActions on _DashboardScreenState {
             icon: DrawIcon(StrokeIcons.add, size: AppTheme.metrics.iconSize16, color: s.accentText),
             label: const Text('添加组件'),
           ),
-        PopupMenuButton<String>(
+        AppPopupMenuButton<String>(
           key: const ValueKey('dashboard-layout-menu'),
           tooltip: '布局导入导出',
           icon: DrawIcon(
@@ -41,8 +41,8 @@ extension _DashboardActions on _DashboardScreenState {
             }
           },
           itemBuilder: (_) => const [
-            PopupMenuItem(value: 'export', child: Text('导出布局')),
-            PopupMenuItem(value: 'import', child: Text('导入布局')),
+            AppMenuItem(value: 'export', child: Text('导出布局')),
+            AppMenuItem(value: 'import', child: Text('导入布局')),
           ],
         ),
         if (_editing) ...[
@@ -230,19 +230,19 @@ extension _DashboardActions on _DashboardScreenState {
             icon: const Icon(Icons.add, size: 16),
             label: const Text('添加到此分区'),
           ),
-          PopupMenuButton<String>(
+          AppPopupMenuButton<String>(
             key: ValueKey('dashboard-section-menu-${section.id}'),
             tooltip: '分区操作',
             onSelected: (value) => _onSectionAction(value, section, index),
             itemBuilder: (context) => [
-              const PopupMenuItem(value: 'rename', child: Text('重命名')),
-              PopupMenuItem(value: 'up', enabled: index > 0, child: const Text('上移')),
-              PopupMenuItem(
+              const AppMenuItem(value: 'rename', child: Text('重命名')),
+              AppMenuItem(value: 'up', enabled: index > 0, child: const Text('上移')),
+              AppMenuItem(
                 value: 'down',
                 enabled: index >= 0 && index < sectionCount - 1,
                 child: const Text('下移'),
               ),
-              const PopupMenuItem(value: 'delete', child: Text('删除')),
+              const AppMenuItem(value: 'delete', child: Text('删除')),
             ],
           ),
         ],

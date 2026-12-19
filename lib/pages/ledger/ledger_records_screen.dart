@@ -17,6 +17,7 @@ import 'package:slime_works/pages/ledger/components/ledger_tx_tile.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_editor.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/view_models/ledger/ledger_records_viewmodel.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 /// 全部流水：多维筛选 + 月/日两级分组 + 列表与日历双页型 + 触底续读。
 ///
@@ -345,7 +346,7 @@ class _FilterBar extends StatelessWidget {
             active: !vm.period.value.isAll,
             items: <PopupMenuEntry<String>>[
               for (final p in LedgerRangePreset.values)
-                PopupMenuItem(
+                AppMenuItem(
                   value: p.name,
                   child: Text(kLedgerRangeLabels[p] ?? p.name),
                 ),
@@ -362,9 +363,9 @@ class _FilterBar extends StatelessWidget {
             icon: StrokeIcons.exchange,
             active: filter.direction.isNotEmpty,
             items: const <PopupMenuEntry<String>>[
-              PopupMenuItem(value: '', child: Text('收支都要')),
-              PopupMenuItem(value: 'expense', child: Text('只看支出')),
-              PopupMenuItem(value: 'income', child: Text('只看收入')),
+              AppMenuItem(value: '', child: Text('收支都要')),
+              AppMenuItem(value: 'expense', child: Text('只看支出')),
+              AppMenuItem(value: 'income', child: Text('只看收入')),
             ],
             onSelected: vm.setDirection,
           ),
@@ -376,9 +377,9 @@ class _FilterBar extends StatelessWidget {
             icon: ledgerUiIconOf('filter'),
             active: filter.txType.isNotEmpty,
             items: <PopupMenuEntry<String>>[
-              const PopupMenuItem(value: '', child: Text('全部类型')),
+              const AppMenuItem(value: '', child: Text('全部类型')),
               for (final t in kLedgerTxTypes)
-                PopupMenuItem(value: t, child: Text(ledgerTxTypeLabel(t))),
+                AppMenuItem(value: t, child: Text(ledgerTxTypeLabel(t))),
             ],
             onSelected: vm.setTxType,
           ),
@@ -388,9 +389,9 @@ class _FilterBar extends StatelessWidget {
             icon: StrokeIcons.accountBalanceWallet,
             active: filter.accountId > 0,
             items: <PopupMenuEntry<String>>[
-              const PopupMenuItem(value: '0', child: Text('全部账户')),
+              const AppMenuItem(value: '0', child: Text('全部账户')),
               for (final a in vm.accounts)
-                PopupMenuItem(value: '${a.id}', child: Text(a.name)),
+                AppMenuItem(value: '${a.id}', child: Text(a.name)),
             ],
             onSelected: (value) => vm.setAccount(int.tryParse(value) ?? 0),
           ),
@@ -400,9 +401,9 @@ class _FilterBar extends StatelessWidget {
             icon: StrokeIcons.category,
             active: filter.categoryId > 0,
             items: <PopupMenuEntry<String>>[
-              const PopupMenuItem(value: '0', child: Text('全部类别')),
+              const AppMenuItem(value: '0', child: Text('全部类别')),
               for (final c in vm.categories)
-                PopupMenuItem(value: '${c.id}', child: Text(c.name)),
+                AppMenuItem(value: '${c.id}', child: Text(c.name)),
             ],
             onSelected: (value) => vm.setCategory(int.tryParse(value) ?? 0),
           ),
@@ -412,7 +413,7 @@ class _FilterBar extends StatelessWidget {
             icon: ledgerUiIconOf('tag'),
             active: tags.isNotEmpty,
             items: const <PopupMenuEntry<String>>[
-              PopupMenuItem(value: 'pick', child: Text('挑选标签')),
+              AppMenuItem(value: 'pick', child: Text('挑选标签')),
             ],
             onSelected: (_) => _pickTags(context),
           ),
@@ -425,8 +426,8 @@ class _FilterBar extends StatelessWidget {
             icon: StrokeIcons.money,
             active: filter.minAmount > 0 || filter.maxAmount > 0,
             items: const <PopupMenuEntry<String>>[
-              PopupMenuItem(value: 'pick', child: Text('设定区间')),
-              PopupMenuItem(value: 'clear', child: Text('不限金额')),
+              AppMenuItem(value: 'pick', child: Text('设定区间')),
+              AppMenuItem(value: 'clear', child: Text('不限金额')),
             ],
             onSelected: (value) async {
               if (value == 'clear') {

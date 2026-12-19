@@ -1,5 +1,7 @@
 # 米家设备与用电统计口径
 
+> 页面入口：`/mijia` 单页内提供设备/统计/日志页签（`?tab=devices|stats|logs`），旧 `/mijia/stats` 重定向到 `/mijia?tab=stats` 并保留 `did`；侧栏只保留米家入口。
+
 ## 简介
 
 米家模块周期采集插座功率与电量采样，按自然时间区间和滚动窗口汇总用电量，并向概览小组件提供只读快照。核心计算位于 `rust/mijia_module/src/aggregator.rs`，采样落盘与查询位于 `rust/mijia_module/src/storage.rs`，HTTP/FFI 出口位于 `rust/mijia_module/src/api.rs`；页面展示在 `lib/pages/mijia/`，服务封装在 `lib/core/services/mijia_service.dart`。本机与远程节点使用同一套 Rust 实现。

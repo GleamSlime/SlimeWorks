@@ -14,6 +14,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/section_header.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 class ExtractParamsDialog extends StatefulWidget {
   const ExtractParamsDialog({super.key});
@@ -289,13 +290,13 @@ class _ExtractParamsDialogState extends State<ExtractParamsDialog> {
     return AppTextField(
       decoration: InputDecoration(
         hintText: '输入解压密码（可选）',
-        suffixIcon: PopupMenuButton<String>(
+        suffixIcon: AppPopupMenuButton<String>(
           icon: DrawIcon(StrokeIcons.vpnKey, size: AppTheme.metrics.iconSize18),
           itemBuilder: (_) => service.passwords.isEmpty
-              ? [const PopupMenuItem(value: '', child: Text('暂无保存的密码'))]
+              ? [const AppMenuItem(value: '', child: Text('暂无保存的密码'))]
               : service.passwords
                     .map(
-                      (p) => PopupMenuItem(
+                      (p) => AppMenuItem(
                         value: p.password,
                         child: Text(p.displayName, maxLines: 1, overflow: TextOverflow.ellipsis),
                       ),

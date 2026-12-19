@@ -1,5 +1,22 @@
 part of '../app_routes.dart';
 
+/// 旧游戏子路由到统一游戏页页签的重定向表。
+const Map<String, String> kLegacyGameRouteTabs = <String, String>{
+  '/game/home': 'home',
+  '/game/categories': 'categories',
+  '/game/stats': 'stats',
+  '/game/settings': 'settings',
+};
+
+/// 把旧游戏子路由路径映射到 `/game/library?tab=...`；非旧路由返回 null。
+String? legacyGameRedirectPath(String path) {
+  final String normalized = path.length > 1 && path.endsWith('/')
+      ? path.substring(0, path.length - 1)
+      : path;
+  final String? tab = kLegacyGameRouteTabs[normalized];
+  return tab == null ? null : '/game/library?tab=$tab';
+}
+
 class GameHomeRoute extends AppRouteData with $GameHomeRoute {
   const GameHomeRoute();
 
@@ -22,7 +39,11 @@ class GameHomeRoute extends AppRouteData with $GameHomeRoute {
 
   @override
   Page<void> buildPage(BuildContext context, GoRouterState state) {
-    return AppRoutes.buildPage(context, state, const GameHubScreen());
+    return AppRoutes.buildPage(
+      context,
+      state,
+      const GameLibraryScreen(initialTab: GameLibraryTab.overview),
+    );
   }
 }
 
@@ -48,13 +69,16 @@ class GameLibraryRoute extends AppRouteData with $GameLibraryRoute {
 
   @override
   Page<void> buildPage(BuildContext context, GoRouterState state) {
+    final GameLibraryTab initialTab = GameLibraryTab.fromQuery(
+      state.uri.queryParameters['tab'],
+    );
     return CustomTransitionPage<void>(
       key: state.pageKey,
       name: state.name,
       arguments: state.extra,
       transitionDuration: AppRoutes.kTransitionDuration,
       reverseTransitionDuration: AppRoutes.kTransitionDuration,
-      child: const GameLibraryScreen(),
+      child: GameLibraryScreen(initialTab: initialTab),
       transitionsBuilder:
           (
             BuildContext context,
@@ -128,7 +152,11 @@ class GameCategoriesRoute extends AppRouteData with $GameCategoriesRoute {
 
   @override
   Page<void> buildPage(BuildContext context, GoRouterState state) {
-    return AppRoutes.buildPage(context, state, const GameCategoriesScreen());
+    return AppRoutes.buildPage(
+      context,
+      state,
+      const GameLibraryScreen(initialTab: GameLibraryTab.categories),
+    );
   }
 }
 
@@ -145,7 +173,7 @@ class GameCategoryDetailRoute extends AppRouteData with $GameCategoryDetailRoute
   StrokeIcon get sidebarIcon => StrokeIcons.assetMenuCollectPictures;
 
   @override
-  String? get sidebarParent => '/game/categories';
+  String? get sidebarParent => '/game/library';
 
 
   static const Permission routePermission = Permission.accessGameLibrary;
@@ -181,7 +209,11 @@ class GameStatsRoute extends AppRouteData with $GameStatsRoute {
 
   @override
   Page<void> buildPage(BuildContext context, GoRouterState state) {
-    return AppRoutes.buildPage(context, state, const GameStatsScreen());
+    return AppRoutes.buildPage(
+      context,
+      state,
+      const GameLibraryScreen(initialTab: GameLibraryTab.stats),
+    );
   }
 }
 
@@ -207,6 +239,10 @@ class GameSettingsRoute extends AppRouteData with $GameSettingsRoute {
 
   @override
   Page<void> buildPage(BuildContext context, GoRouterState state) {
-    return AppRoutes.buildPage(context, state, const GameSettingsScreen());
+    return AppRoutes.buildPage(
+      context,
+      state,
+      const GameLibraryScreen(initialTab: GameLibraryTab.settings),
+    );
   }
 }

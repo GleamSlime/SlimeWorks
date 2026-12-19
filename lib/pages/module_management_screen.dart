@@ -21,6 +21,7 @@ import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 const Loggers _logger = Loggers(name: '模块管理');
 
 /// 按模块名称、版本、类型、路径和安装时间进行本地过滤。
@@ -519,7 +520,7 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
                     ],
                   ),
                 ),
-                PopupMenuButton<String>(
+                AppPopupMenuButton<String>(
                   itemBuilder: (context) => [
                     GlassMenuItem<String>(
                       value: 'update',

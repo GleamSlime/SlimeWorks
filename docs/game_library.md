@@ -19,25 +19,34 @@
 ```
 lib/
   pages/game_library/
-    home/          - 首页（最近游玩、统计卡）
-    library/       - 游戏列表（网格视图）
-    detail/        - 游戏详情（统计、编辑、启动、分类、进度 5 个 Tab）
-    categories/    - 分类管理
-    settings/      - 设置页
-    stats/         - 统计页
-    models/        - 数据模型（GameItem、PlaySession 等）
+    library/       - 统一游戏页（概览/游戏库/分类/统计/设置 5 个页签）、游戏网格与对话框
+    home/          - 概览页签（最近游玩、统计卡、快速入口）
+    detail/        - 游戏详情（统计、编辑、启动、分类、进度 5 个页签；components/ 拆分子组件与右侧百科面板）
+    categories/    - 分类页签与分类详情页
+    stats/         - 统计页签
+    models/        - 数据模型（GameItem、PlaySession、GameLibraryTab 等）
+    components/    - 页面骨架
+  pages/settings/components/
+    game_settings_tab.dart - 设置页签（统一游戏页复用）
   core/services/
     game_library_service.dart        - 业务逻辑（Rust SQLite，经 FRB `gameLibrary*Json` 接口）
     game_library_metadata_api.dart   - 元数据 API（Steam、VNDB、Bangumi）
-    game_process_tracker.dart        - 游戏进程生命周期追踪 ← 新增
+    game_process_tracker.dart        - 游戏进程生命周期追踪
   view_models/game_library/
     game_library_library_viewmodel.dart  - 游戏列表 VM
     game_library_detail_viewmodel.dart   - 游戏详情 VM
-    game_library_home_viewmodel.dart     - 首页 VM
+    game_library_home_viewmodel.dart     - 概览 VM
     game_library_categories_viewmodel.dart
     game_library_stats_viewmodel.dart
     game_library_settings_viewmodel.dart
 ```
+
+## 路由与入口（2026-12-19）
+
+- 侧栏仅保留 `/game/library` 单个「游戏库」入口。
+- 统一页用 `?tab=home|library|categories|stats|settings` 切换页签（默认 `library`）。
+- 旧路由保留重定向：`/game/home`、`/game/categories`、`/game/stats`、`/game/settings` → `/game/library?tab=...`。
+- 详情页宽屏（≥1000）为左右 2:4 布局：左侧头部 + 胶囊页签 + 内容，右侧约 4/6 宽度展示萌娘百科；窄屏百科回落统计页签底部。
 
 ---
 
