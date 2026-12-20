@@ -45,6 +45,10 @@ class _MarkdownLibraryScreenState
   @override
   Future<void> fetchData() => viewModel.reload(silent: true);
 
+  // 加载态与正文共用 _buildPage 外壳，禁止 BasePage 整页交叉淡入叠加两份面板。
+  @override
+  bool get animateInitTransition => false;
+
   @override
   Widget buildLoadingSkeleton(BuildContext context) {
     return const MarkdownLibrarySkeleton();

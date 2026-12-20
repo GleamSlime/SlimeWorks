@@ -18,44 +18,68 @@ import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 /// 书库封面网格首屏骨架。
 ///
 /// 与真实网格共用同一套 `maxCrossAxisExtent` / 比例 / 间距 / 安全区 padding，
-/// 并按真实书籍卡与文件夹卡的结构排布封面、标题、作者、进度与操作入口。
+/// 所有槽位统一使用书籍卡样式，避免在数据到达前猜测文件夹/书籍混排比例，
+/// 造成视觉上是多种不同卡片或在部分数据到达时重排。
 class LibraryGridSkeleton extends StatelessWidget {
-  const LibraryGridSkeleton({super.key, this.itemCount = 12});
+  const LibraryGridSkeleton({super.key, this.itemCount});
 
-  final int itemCount;
+  /// 占位数量；为空时按视口高度铺满首屏可见行。
+  final int? itemCount;
 
   @override
   Widget build(BuildContext context) {
     final m = AppTheme.metrics;
+    final padding = mobileContentPadding(context, EdgeInsets.all(m.kSpace12));
     return AppSkeleton(
-      child: GridView.builder(
-        key: const ValueKey('library-grid-skeleton'),
-        physics: const NeverScrollableScrollPhysics(),
-        padding: mobileContentPadding(
-          context,
-          EdgeInsets.all(m.kSpace12),
-        ),
-        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: scaleW(200),
-          childAspectRatio: 0.65,
-          mainAxisSpacing: m.kSpace12,
-          crossAxisSpacing: m.kSpace12,
-        ),
-        itemCount: itemCount,
-        itemBuilder: (context, index) {
-          // 真实列表混排文件夹与书籍：每 4 项放 1 个文件夹骨架，
-          // 两种卡片共用同一个网格槽位、圆角与间距。
-          return index % 4 == 3
-              ? const _LibraryFolderCardSkeleton()
-              : const _LibraryBookCardSkeleton();
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final count = itemCount ?? _firstScreenSlotCount(constraints, padding);
+          return GridView.builder(
+            key: const ValueKey('library-grid-skeleton'),
+            physics: const NeverScrollableScrollPhysics(),
+            padding: padding,
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: scaleW(200),
+              childAspectRatio: 0.65,
+              mainAxisSpacing: m.kSpace12,
+              crossAxisSpacing: m.kSpace12,
+            ),
+            itemCount: count,
+            itemBuilder: (context, index) => const _LibraryBookCardSkeleton(),
+          );
         },
       ),
     );
   }
+
+  /// 计算首屏能完整覆盖的网格槽位数量。
+  int _firstScreenSlotCount(
+    BoxConstraints constraints,
+    EdgeInsets padding,
+  ) {
+    final m = AppTheme.metrics;
+    final width = constraints.maxWidth - padding.horizontal;
+    final height = constraints.maxHeight - padding.vertical;
+    if (width <= 0 || height <= 0 || !constraints.maxHeight.isFinite) {
+      return 12;
+    }
+    const aspectRatio = 0.65;
+    final crossSpacing = m.kSpace12;
+    final mainSpacing = m.kSpace12;
+    final maxExtent = scaleW(200);
+    final columns = (width / (maxExtent + crossSpacing)).ceil().clamp(1, 12);
+    final cardWidth =
+        (width - crossSpacing * (columns - 1)) / columns;
+    final cardHeight = cardWidth / aspectRatio;
+    final rows = ((height + mainSpacing) / (cardHeight + mainSpacing))
+        .ceil()
+        .clamp(2, 8);
+    return columns * rows;
+  }
 }
 
-/// 书库书籍卡骨架：整卡封面 + 右上格式/体积标签 + 左上收藏入口 +
-/// 底部磨砂栏里的标题、作者、阅读进度与格式说明。
+/// 书库网格统一卡片骨架：整卡封面 + 右上格式/体积标签 + 左上收藏入口 +
+/// 底部磨砂栏里的标题、作者、阅读进度与格式说明；几何与真实卡片槽位一致。
 class _LibraryBookCardSkeleton extends StatelessWidget {
   const _LibraryBookCardSkeleton();
 
@@ -140,59 +164,6 @@ class _LibraryBookCardSkeleton extends StatelessWidget {
                 ],
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 书库文件夹卡骨架：封面九宫格底、居中文件夹图标与名称/数量、
-/// 右上更多操作入口。
-class _LibraryFolderCardSkeleton extends StatelessWidget {
-  const _LibraryFolderCardSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Container(
-      key: const ValueKey('library-folder-card-skeleton'),
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: s.surface,
-        borderRadius: m.radius8,
-        border: Border.all(color: s.hairline),
-      ),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          const SkeletonLine(
-            width: double.infinity,
-            height: double.infinity,
-            radius: BorderRadius.zero,
-          ),
-          Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SkeletonLine(
-                  width: scaleW(56),
-                  height: scaleW(56),
-                  radius: m.radius12,
-                ),
-                SizedBox(height: m.kSpace8),
-                SkeletonLine(width: scaleW(84), height: m.fontSize11),
-                SizedBox(height: m.kSpace4),
-                SkeletonLine(width: scaleW(32), height: m.fontSize9),
-              ],
-            ),
-          ),
-          // 悬停更多操作入口
-          Positioned(
-            top: m.kSpace4,
-            right: m.kSpace4,
-            child: SkeletonCircle(size: scaleW(22)),
           ),
         ],
       ),

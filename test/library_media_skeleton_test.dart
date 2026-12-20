@@ -63,9 +63,10 @@ void main() {
       find.byKey(const ValueKey('library-book-card-skeleton')),
       findsWidgets,
     );
+    // 骨架统一为同一种卡片样式，不再按固定序号混入文件夹骨架造成视觉差异。
     expect(
       find.byKey(const ValueKey('library-folder-card-skeleton')),
-      findsWidgets,
+      findsNothing,
     );
     // 书籍卡骨架保留封面、标签、收藏入口、标题/作者/进度与格式信息块。
     final book = find

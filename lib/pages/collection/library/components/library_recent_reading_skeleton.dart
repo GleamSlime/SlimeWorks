@@ -10,6 +10,10 @@ class LibraryRecentReadingSkeleton extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = AppTheme.metrics;
     final cardWidth = scaleW(132);
+    final textScaler = MediaQuery.textScalerOf(context);
+    // 与真实卡片同一行高：标题 13/1.25，副标题 11/1.2。
+    final titleHeight = textScaler.scale(m.fontSize13) * 1.25;
+    final subtitleHeight = textScaler.scale(m.fontSize11) * 1.2;
     return AppSkeleton(
       child: SizedBox(
         key: const ValueKey('library-home-recent-skeleton'),
@@ -36,9 +40,9 @@ class LibraryRecentReadingSkeleton extends StatelessWidget {
                   ),
                 ),
                 SizedBox(height: m.kSpace8),
-                SkeletonLine(width: cardWidth * 0.86, height: m.fontSize13),
-                SizedBox(height: m.kSpace6),
-                SkeletonLine(width: cardWidth * 0.56, height: m.fontSize11),
+                SkeletonLine(width: cardWidth * 0.86, height: titleHeight),
+                SizedBox(height: m.kSpace2),
+                SkeletonLine(width: cardWidth * 0.56, height: subtitleHeight),
               ],
             ),
           ),
