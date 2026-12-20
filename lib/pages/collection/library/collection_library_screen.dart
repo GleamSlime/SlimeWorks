@@ -250,19 +250,6 @@ class _CollectionLibraryScreenState
               onChanged: _onRootTabChanged,
             ),
       toolbarHeight: AppTheme.metrics.kSpace32,
-      actions: [
-        Obx(() {
-          final currentBookCount = viewModel.filteredBookCount;
-          return Text(
-            '当前书籍：$currentBookCount 本',
-            style: AppTextStyles.role(
-              context,
-              fontSize: appMetrics.fontSize12,
-              color: s.textTertiary,
-            ),
-          );
-        }),
-      ],
       toolbar: Obx(() {
         final activeTagCount = viewModel.selectedFilterTags.length;
         final isFavoritesOnly = viewModel.showFavoritesOnly.value;

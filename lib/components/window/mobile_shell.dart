@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/mobile_navigation.dart';
+import 'package:slime_works/components/window/screen_top_bar.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
@@ -156,6 +157,16 @@ class MobileChromeScaffold extends StatelessWidget {
         : null;
 
     PreferredSizeWidget? appBar;
+    // Windows 窄窗进入移动端模式时没有桌面顶栏承载窗口按钮，改挂在移动 AppBar
+    // 操作区末尾；桌面宽屏仍由 DesktopTopBar 渲染，避免同一窗口出现两组按钮。
+    final appBarActions = <Widget>[
+      ...data.actions,
+      if (WindowsWindowButtons.shouldShow)
+        Padding(
+          padding: EdgeInsets.only(right: AppTheme.metrics.kSpace8),
+          child: const WindowsWindowButtons(),
+        ),
+    ];
     // 阅读器等沉浸页自己绘制可隐藏的顶栏，并自行处理安全区。即使当前
     // Navigator 可 pop，也不能再补一条外壳 AppBar，否则会出现双标题/双返回。
     if (!data.enableMobileImmersiveMode && (_hasAppBar || leading != null)) {
@@ -184,7 +195,7 @@ class MobileChromeScaffold extends StatelessWidget {
         title: usesCenterWidget ? data.centerWidget : title,
         centerTitle: usesCenterWidget ? true : null,
         titleSpacing: usesCenterWidget ? 0 : null,
-        actions: data.hasActions ? data.actions : null,
+        actions: appBarActions.isEmpty ? null : appBarActions,
         bottom: data.hasToolbar
             ? PreferredSize(
                 preferredSize: Size.fromHeight(data.toolbarHeight ?? scaleH(24.0)),

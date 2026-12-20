@@ -342,6 +342,15 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     expect(fakeService.calls, 1);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('library-home-recommend-item-b0')),
+      200,
+      scrollable: find
+          .byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+          )
+          .first,
+    );
     expect(find.byKey(const ValueKey('library-home-recommend-item-b0')), findsOneWidget);
 
     // 拖到首页列表底部触发上拉加载。

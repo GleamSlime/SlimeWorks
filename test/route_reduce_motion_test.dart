@@ -6,6 +6,7 @@ import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/platform/native_glass.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
 
 void main() {
   testWidgets('减弱动态效果时页面转场不使用缩放', (tester) async {
@@ -148,8 +149,9 @@ void main() {
     expect(pages.last, isA<NoTransitionPage<dynamic>>());
   });
 
-  test('移动导航图标缩小到 10pt', () {
-    expect(NativeGlass.tabBarIconSize, 10);
+  test('移动导航图标与标签对齐全局移动端尺寸', () {
+    expect(NativeGlass.tabBarIconSize, AppTheme.metrics.iconSize20);
+    expect(NativeGlass.tabBarLabelFontSize, AppTheme.metrics.fontSize12);
   });
 
   test('fadeUp 退场使用 slow 的相邻低档 base', () {
