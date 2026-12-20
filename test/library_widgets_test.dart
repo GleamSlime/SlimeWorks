@@ -224,6 +224,11 @@ void main() {
       closeTo(390 / 2, 2.0),
       reason: '根页签应在顶栏水平居中',
     );
+    expect(
+      find.textContaining('当前书籍'),
+      findsNothing,
+      reason: '移动端顶栏不再显示当前书籍计数',
+    );
 
     final titleRect = tester.getRect(find.text('我的书库'));
     final m = AppTheme.metrics;
@@ -262,6 +267,11 @@ void main() {
     );
     expect(tabsRect.top, greaterThanOrEqualTo(barRect.top - 0.5));
     expect(tabsRect.bottom, lessThanOrEqualTo(barRect.bottom + 0.5));
+    expect(
+      find.textContaining('当前书籍'),
+      findsNothing,
+      reason: '桌面顶栏不再显示当前书籍计数',
+    );
   });
 
   testWidgets('根页签固定在顶栏内，内容滚动后仍可见可点', (tester) async {
