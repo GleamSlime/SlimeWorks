@@ -10,8 +10,10 @@ import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/components/window/desktop_layout.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_top_bar.dart';
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -69,6 +71,55 @@ void main() {
     await tester.pump();
     expect(_maximizeIcon(tester), StrokeIcons.assetWindowsToolsMin);
   });
+
+  testWidgets('Windows 移动端顶栏显示窗口操作按钮，桌面模式仍只有一组', (tester) async {
+    WindowsWindowButtons.debugForceVisibleForTest = true;
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: MobileChromeScaffold(
+          location: '/collection/library',
+          chrome: ScreenChromeData(title: '书库', actions: [Text('动作')]),
+          child: SizedBox.expand(),
+        ),
+      ),
+    );
+    expect(find.byType(WindowsWindowButtons), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byType(WindowsWindowButtons),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('动作'),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _mountDesktopLayout(tester);
+    expect(find.byType(WindowsWindowButtons), findsOneWidget);
+  });
+
+  testWidgets(
+    '非 Windows 平台移动端顶栏不显示自绘窗口按钮',
+    skip: Platform.isWindows,
+    (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: MobileChromeScaffold(
+            location: '/collection/library',
+            chrome: ScreenChromeData(title: '书库'),
+            child: SizedBox.expand(),
+          ),
+        ),
+      );
+      expect(find.byType(WindowsWindowButtons), findsNothing);
+    },
+  );
 
   // 原生灯只在 macOS 上存在，其他平台上这条分支本来就不画
   testWidgets('窄窗下 macOS 灯位占位不丢弃', (tester) async {

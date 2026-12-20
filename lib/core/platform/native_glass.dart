@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 
+import 'package:slime_works/core/theme/app_theme.dart';
+
 /// 原生液态玻璃能力层（唯一允许知道 `cupertino_native_better` 存在的地方）。
 ///
 /// OTA 热更新只能替换 Dart 代码，替换不到 iOS 壳里的插件。因此不能因为
@@ -12,9 +14,9 @@ import 'package:flutter/services.dart';
 /// 平台视图会白屏或抛 `MissingPluginException`。启动时探一次通道，
 /// 失败即本进程永久回落 Flutter 玻璃，避免每个页面各自重试。
 abstract final class NativeGlass {
-  /// 主导航的紧凑视觉尺寸，原生栏与 Flutter 回退共用。
-  static const double tabBarIconSize = 10;
-  static const double tabBarLabelFontSize = 9;
+  /// 主导航图标与标签沿用全局移动端度量，原生栏与 Flutter 回退共用同一来源。
+  static double get tabBarIconSize => AppTheme.metrics.iconSize20;
+  static double get tabBarLabelFontSize => AppTheme.metrics.fontSize12;
 
   static const MethodChannel _channel = MethodChannel('cupertino_native');
   static const String _liquidGlassContainerViewType =
@@ -199,7 +201,7 @@ abstract final class NativeGlass {
       currentIndex: currentIndex,
       onTap: onTap,
       tint: tint,
-      // 比系统默认更收敛：四个中文标签 + 线性图标不再抢占正文视觉重量。
+      // 与其他移动端底栏同档：20 级图标 + 12 级标签，原生与回退一致。
       iconSize: tabBarIconSize,
       labelFontSize: tabBarLabelFontSize,
       // 全局栏固定在 Shell 的 Navigator 外，切页时不能再随新页面隐藏/重现；

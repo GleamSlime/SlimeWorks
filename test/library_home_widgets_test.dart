@@ -8,6 +8,7 @@ import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/widget/library_widget_service.dart';
 import 'package:slime_works/core/services/widget/library_widget_snapshot.dart';
 import 'package:slime_works/core/services/widget/widget_snapshot_fetcher.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_widgets_area.dart';
 import 'package:slime_works/pages/collection/library/components/library_widget_card.dart';
 import 'package:slime_works/pages/dashboard/dashboard_widget_catalog.dart';
@@ -264,6 +265,56 @@ void main() {
       prefs.getStringList(kLibraryHomeWidgetsStorageKey),
       contains('longest_reading'),
     );
+  });
+
+  testWidgets('首页小组件横向列表为卡片投影预留空间且不裁剪', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final nodes = NodeSettingsService();
+    final fetcher = _EmptyFetcher(<String, dynamic>{
+      'schema_version': 1,
+      'kind': 'library',
+      'generated_at': 1,
+      'state': 'ok',
+      'data': {
+        'library': {
+          'count': 1,
+          'favorites': [
+            {'id': 'b1', 'title': '收藏之书', 'progress': 0.5},
+          ],
+        },
+      },
+    });
+    getIt.registerSingleton<NodeSettingsService>(nodes);
+    final service = LibraryWidgetService(nodes: nodes, fetcher: fetcher);
+    getIt.registerSingleton<LibraryWidgetService>(service);
+    addTearDown(service.dispose);
+
+    await pumpAppPage(
+      tester,
+      Scaffold(
+        body: SingleChildScrollView(
+          child: LibraryHomeWidgetsArea(onOpenLibrary: () {}),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final listFinder = find.descendant(
+      of: find.byType(LibraryHomeWidgetsArea),
+      matching: find.byWidgetPredicate(
+        (w) => w is ListView && w.scrollDirection == Axis.horizontal,
+      ),
+    );
+    final list = tester.widget<ListView>(listFinder);
+    expect(list.clipBehavior, Clip.none);
+    final listRect = tester.getRect(listFinder);
+    final cardRect = tester.getRect(
+      find.byKey(const ValueKey('library-home-widget-favorites')),
+    );
+    final m = AppTheme.metrics;
+    expect(cardRect.top - listRect.top, closeTo(m.kSpace16, 1.0));
+    expect(listRect.bottom - cardRect.bottom, closeTo(m.kSpace16, 1.0));
   });
 
   for (final category in [
