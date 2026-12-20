@@ -102,9 +102,25 @@ class NovelDetailsService {
       return NovelDetailsData.fromJson(Map<String, dynamic>.from(decoded));
     } on BookCacheException {
       rethrow;
-    } catch (_) {
-      throw const BookCacheException('本地缓存文件损坏或无法解析，请重新下载');
+    } catch (error) {
+      // 保留缺失/为空/格式不支持等具体原因，避免一律泛化为“损坏”。
+      throw BookCacheException(_localDetailsErrorReason(error));
     }
+  }
+
+  /// 把 Rust 缓存解析错误收敛为面向用户的具体原因。
+  String _localDetailsErrorReason(Object error) {
+    final raw = error.toString();
+    if (raw.contains('本地缓存文件缺失') || raw.contains('本地缓存文件不可用')) {
+      return '本地缓存文件缺失，请重新下载';
+    }
+    if (raw.contains('本地缓存文件为空')) {
+      return '本地缓存文件为空或已损坏，请重新下载';
+    }
+    if (raw.contains('不支持的缓存书籍格式')) {
+      return '本地缓存格式不支持，请重新下载';
+    }
+    return '本地缓存文件损坏或无法解析，请重新下载';
   }
 
   NovelDetailsData _mockDetails(rust.NovelMetadata novel) {
