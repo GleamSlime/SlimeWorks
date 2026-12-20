@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/manga_service.dart';
@@ -148,8 +150,11 @@ void main() {
     registerPageServices();
     getIt<DesktopScreenProvider>().setWidth(1440);
     getIt.registerSingleton<MangaService>(service);
+    // DesktopTopBar 需要 SidebarController，测试结束卸载页面后清理。
+    Get.put<SidebarController>(SidebarController());
     addTearDown(() async {
       await unmountPage(tester);
+      Get.delete<SidebarController>(force: true);
       if (getIt.isRegistered<MangaService>()) {
         await getIt.unregister<MangaService>();
       }
