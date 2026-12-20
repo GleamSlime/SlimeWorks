@@ -408,6 +408,12 @@ class _MobileGlobalNavigationState extends State<_MobileGlobalNavigation> {
   GoRouter? _router;
 
   @override
+  void initState() {
+    super.initState();
+    MobileNavRouteSignal.shared.addListener(_handleRouteChanged);
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final router = GoRouter.maybeOf(context);
@@ -420,6 +426,7 @@ class _MobileGlobalNavigationState extends State<_MobileGlobalNavigation> {
   @override
   void dispose() {
     _router?.routerDelegate.removeListener(_handleRouteChanged);
+    MobileNavRouteSignal.shared.removeListener(_handleRouteChanged);
     super.dispose();
   }
 
@@ -427,26 +434,46 @@ class _MobileGlobalNavigationState extends State<_MobileGlobalNavigation> {
     if (mounted) setState(() {});
   }
 
+  /// 取当前匹配栈对应的嵌套 Navigator（StatefulShellRoute 分支或 ShellRoute）。
+  NavigatorState? _activeShellNavigator(RouteMatchList? configuration) {
+    if (configuration == null || configuration.isEmpty) return null;
+    RouteMatchBase current = configuration.matches.last;
+    GlobalKey<NavigatorState>? navigatorKey;
+    while (current is ShellRouteMatch) {
+      navigatorKey = current.navigatorKey;
+      if (current.matches.isEmpty) break;
+      current = current.matches.last;
+    }
+    return navigatorKey?.currentState;
+  }
+
   @override
   Widget build(BuildContext context) {
     final configuration = _router?.routerDelegate.currentConfiguration;
-    final location = configuration != null && configuration.isNotEmpty
-        ? configuration.uri.path
-        : '';
-    if (_router == null ||
-        !mobileBottomNavVisibleForLocation(
+    final location = mobileNavLocationForConfiguration(configuration);
+    final rootNavigator = _router?.routerDelegate.navigatorKey.currentState;
+    final shellNavigator = _activeShellNavigator(configuration);
+    final hasOverlayRoute =
+        MobileNavRouteSignal.shared.hasOverlayRouteIn(rootNavigator) ||
+        MobileNavRouteSignal.shared.hasOverlayRouteIn(shellNavigator);
+    final visible =
+        _router != null &&
+        !hasOverlayRoute &&
+        mobileBottomNavVisibleForLocation(
           location,
           extra: configuration?.extra,
-        )) {
-      return const SizedBox.shrink();
-    }
-    return ValueListenableBuilder<bool>(
+        );
+    final nav = ValueListenableBuilder<bool>(
       valueListenable: NativeGlass.enabled,
       builder: (context, _, _) => MobileBottomNav(
         location: location,
         onTap: (index) => navigateMobileTab(context, index, router: _router),
       ),
     );
+    if (!visible) {
+      return const SizedBox(key: ValueKey('mobile-bottom-nav-hidden'));
+    }
+    return KeyedSubtree(key: const ValueKey('mobile-bottom-nav'), child: nav);
   }
 }
 

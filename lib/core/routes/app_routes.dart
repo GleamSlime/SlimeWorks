@@ -518,6 +518,8 @@ class AppRoutes {
               navigatorKey: group.first.path == '/dashboard'
                   ? shellNavigatorKey
                   : null,
+              // 每个分支 Navigator 独立观察命令式 push，避免底栏误留在详情页。
+              observers: <NavigatorObserver>[MobileNavRouteObserver()],
               routes: group,
             ),
         ],
@@ -547,6 +549,7 @@ class AppRoutes {
         NativeGlass.createRouteObserver(),
         FeedbackRouteObserver.shared,
         TaskDockRouteObserver.shared,
+        MobileNavRouteObserver(),
       ],
       debugLogDiagnostics: true,
       redirect: (context, state) {

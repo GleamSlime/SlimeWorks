@@ -1,5 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart'
     show GlobalCupertinoLocalizations;
+import 'package:flutter/scheduler.dart'
+    show SchedulerBinding, SchedulerPhase;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
@@ -109,17 +111,131 @@ bool taskDockVisibleForLocation(String location) {
   return _matchesRoutePrefix(kTaskDockRoutePrefixes, location);
 }
 
+/// 当前路径是否为四个底部主导航之一的根页（精确匹配，不含二级路径）。
+bool isMobileNavRootLocation(String location) {
+  final normalized = location.replaceAll(RegExp(r'/+$'), '');
+  return kMobileNavDestinations.any((d) => d.location == normalized);
+}
+
 bool mobileBottomNavVisibleForLocation(String location, {Object? extra}) {
   if (shellFullscreenRouteForLocation(location)) return false;
-  // 侧栏进入的设置/关于属于二级页；概览、书库等主 tab 根页仍保留底栏。
+  // 只在四个主落点的根页显示；详情、模块子页与侧栏页面统一隐藏。
+  if (!isMobileNavRootLocation(location)) return false;
+  // 设置页从侧栏进入时按带返回的二级页处理，不显示主导航。
   if (extra == kSidebarNavigationExtra &&
-      (underMobileRootLocation(location, '/settings') ||
-          underMobileRootLocation(location, '/about'))) {
+      underMobileRootLocation(location, '/settings')) {
     return false;
   }
-  // 四个主分区之外的工具、记账、游戏等页面没有对应的主 tab，
-  // 不应把“概览”点亮后继续留在底部导航上。
-  return mobileTabIndexForLocation(location) != null;
+  return true;
+}
+
+/// 从 GoRouter 匹配栈解析当前实际页面路径。
+///
+/// `GoRouter.push` 进入嵌套 Navigator 的详情时配置的 uri 仍停留在来源页，
+/// 必须读取栈顶叶子匹配的 `matchedLocation` 才能识别二级页。
+String mobileNavLocationForConfiguration(RouteMatchList? configuration) {
+  if (configuration == null || configuration.isEmpty) return '';
+  return configuration.last.matchedLocation;
+}
+
+/// 记录覆盖在根页之上的普通路由，供底栏判断嵌套/根 Navigator 是否压着详情。
+class MobileNavRouteSignal extends ChangeNotifier {
+  MobileNavRouteSignal._();
+
+  /// 应用内共享的唯一路由信号。
+  static final MobileNavRouteSignal shared = MobileNavRouteSignal._();
+
+  final Set<Route<dynamic>> _overlayRoutes = <Route<dynamic>>{};
+  bool _pendingNotify = false;
+
+  bool _isOverlay(Route<dynamic> route) =>
+      route is! PopupRoute && !route.isFirst;
+
+  /// 构建/布局阶段触发的 Navigator 回调延后到帧尾，避免 build 期间 setState。
+  void _scheduleNotify() {
+    final binding = SchedulerBinding.instance;
+    if (binding.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      if (_pendingNotify) return;
+      _pendingNotify = true;
+      binding.addPostFrameCallback((_) {
+        _pendingNotify = false;
+        notifyListeners();
+      });
+      return;
+    }
+    notifyListeners();
+  }
+
+  void _recordPush(Route<dynamic> route) {
+    if (_isOverlay(route) && _overlayRoutes.add(route)) _scheduleNotify();
+  }
+
+  void _recordRemove(Route<dynamic> route) {
+    if (_overlayRoutes.remove(route)) _scheduleNotify();
+  }
+
+  void _recordReplace(Route<dynamic>? oldRoute, Route<dynamic>? newRoute) {
+    final removed = oldRoute != null && _overlayRoutes.remove(oldRoute);
+    final added =
+        newRoute != null && _isOverlay(newRoute) && _overlayRoutes.add(newRoute);
+    if (removed || added) _scheduleNotify();
+  }
+
+  void _notifyTopChanged() => _scheduleNotify();
+
+  /// [navigator] 上是否存在覆盖根页的普通路由。
+  bool hasOverlayRouteIn(NavigatorState? navigator) {
+    _overlayRoutes.removeWhere((route) {
+      final routeNavigator = route.navigator;
+      return !route.isActive ||
+          routeNavigator is! NavigatorState ||
+          !routeNavigator.mounted;
+    });
+    if (navigator == null || !navigator.mounted) return false;
+    return _overlayRoutes.any(
+      (route) => identical(route.navigator, navigator),
+    );
+  }
+}
+
+/// 把任意 Navigator 的进出栈变化转发到 [MobileNavRouteSignal]。
+class MobileNavRouteObserver extends NavigatorObserver {
+  MobileNavRouteObserver() : _signal = MobileNavRouteSignal.shared;
+
+  final MobileNavRouteSignal _signal;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    super.didPush(route, previousRoute);
+    _signal._recordPush(route);
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    super.didPop(route, previousRoute);
+    _signal._recordRemove(route);
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    super.didRemove(route, previousRoute);
+    _signal._recordRemove(route);
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
+    _signal._recordReplace(oldRoute, newRoute);
+  }
+
+  @override
+  void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
+    super.didChangeTop(topRoute, previousTopRoute);
+    // 页面替换未走 push/pop 时也要重算一次可见性。
+    if (!identical(topRoute, previousTopRoute)) {
+      _signal._notifyTopChanged();
+    }
+  }
 }
 
 /// 路径是否属于某个主分区。
