@@ -10,6 +10,7 @@ import 'package:slime_works/pages/module_management_skeleton.dart';
 import 'package:slime_works/pages/music_player/components/music_library_states.dart';
 import 'package:slime_works/pages/power_stats/components/power_stats_skeleton.dart';
 import 'package:slime_works/pages/sentry_log/components/sentry_log_skeleton.dart';
+import 'package:slime_works/pages/settings/components/manga_settings_skeleton.dart';
 import 'package:slime_works/pages/settings/components/node_settings_skeleton.dart';
 
 import 'helpers/page_golden.dart';
@@ -125,7 +126,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('节点设置、模块管理、Sentry、统计页使用专用骨架', (tester) async {
+  testWidgets('节点设置、漫画设置、模块管理、Sentry、统计页使用专用骨架', (tester) async {
     await pumpSkeleton(
       tester,
       const NodeSettingsSkeleton(),
@@ -134,6 +135,18 @@ void main() {
     );
     expect(
       find.byKey(const ValueKey('node-settings-skeleton')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+
+    await pumpSkeleton(
+      tester,
+      const MangaSettingsSkeleton(),
+      width: 720,
+      height: 1200,
+    );
+    expect(
+      find.byKey(const ValueKey('manga-settings-skeleton')),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);

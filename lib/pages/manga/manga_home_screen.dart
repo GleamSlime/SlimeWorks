@@ -14,6 +14,7 @@ import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/services/manga_service.dart';
 import 'package:slime_works/core/viewmodels/base_page.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/components/common/error_banner.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
@@ -21,11 +22,11 @@ import 'package:slime_works/core/widgets/escape_back_boundary.dart';
 import 'package:slime_works/pages/manga/components/manga_block_words_dialog.dart';
 import 'package:slime_works/pages/manga/components/manga_comic_card.dart';
 import 'package:slime_works/pages/manga/components/manga_comic_card_layout.dart';
+import 'package:slime_works/pages/manga/components/manga_home_sections.dart';
 import 'package:slime_works/pages/manga/components/manga_list_skeleton.dart';
 import 'package:slime_works/pages/manga/components/manga_image_view.dart';
 import 'package:slime_works/pages/manga/components/manga_login_dialog.dart';
 import 'package:slime_works/pages/manga/manga_favourites_screen.dart';
-import 'package:slime_works/pages/manga/models/manga_models.dart';
 import 'package:slime_works/pages/manga/view_models/manga_home_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -73,6 +74,15 @@ class _MangaHomeScreenState extends BasePageState<MangaHomeViewModel, MangaHomeS
 
   @override
   Widget buildLoadingSkeleton(BuildContext context) => const MangaHomeSkeleton();
+
+  @override
+  Widget buildLoadingContent(BuildContext context) {
+    // 首屏骨架保留与真实页一致的 Manga 顶栏，移动端与窄窗不会整体上移。
+    return ScreenChrome(
+      data: _buildScreenChromeData(context, viewModel),
+      child: buildLoadingSkeleton(context),
+    );
+  }
 
   ScreenChromeData _buildScreenChromeData(BuildContext context, MangaHomeViewModel vm) {
     final avatarImage = vm.currentUser.value?.avatar;
@@ -210,72 +220,167 @@ class _MangaHomeScreenState extends BasePageState<MangaHomeViewModel, MangaHomeS
         AppPullRefresh(
           onRefresh: vm.loadHomeData,
           child: AppLoadMore(
-          onLoadMore: vm.loadMoreRandom,
-          child: CustomScrollView(
-            controller: _scrollController,
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              /// 错误提示
-              if (vm.errorMessage != null && vm.randomComics.isEmpty)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: AsyncErrorView(
-                    error: vm.errorMessage!,
-                    onRetry: vm.loadHomeData,
-                  ),
-                )
-              else ...[
-                if (vm.errorMessage != null)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        metrics.kSpace16,
-                        metrics.kSpace12,
-                        metrics.kSpace16,
-                        0,
-                      ),
-                      child: ErrorBanner(
-                        message: vm.errorMessage!,
+            onLoadMore: vm.loadMoreRandom,
+            child: Obx(() {
+              final collectionsPending = !vm.collectionsLoaded.value;
+              final randomPending = !vm.randomLoaded.value;
+              final collections = vm.collections;
+              final randomComics = vm.randomComics;
+              final errorMessage = vm.errorMessage;
+              final hasAnyData =
+                  collections.isNotEmpty || randomComics.isNotEmpty;
+              final pending = collectionsPending || randomPending;
+
+              final scroll = CustomScrollView(
+                controller: _scrollController,
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  /// 错误提示：无任何内容时才整页展示，部分数据时用非遮挡错误条
+                  if (errorMessage != null && !hasAnyData)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: AsyncErrorView(
+                        error: errorMessage,
                         onRetry: vm.loadHomeData,
                       ),
-                    ),
-                  ),
-                /// 精选推荐
-                if (vm.collections.isNotEmpty) ...[
-                  _buildSectionHeader(context, '精选推荐', null),
-                  SliverToBoxAdapter(child: _buildCollections(context, vm.collections)),
-                ],
-
-                /// 随机漫画（Obx 监听追加）
-                if (vm.randomComics.isNotEmpty) ...[
-                  _buildSectionHeader(context, '随机推荐', () => vm.refreshRandom()),
-                  Obx(
-                    () => SliverPadding(
-                      padding: EdgeInsets.fromLTRB(
-                        metrics.kSpace16,
-                        metrics.kSpace4,
-                        metrics.kSpace16,
-                        metrics.kSpace8,
+                    )
+                  else ...[
+                    if (errorMessage != null)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            metrics.kSpace16,
+                            metrics.kSpace12,
+                            metrics.kSpace16,
+                            0,
+                          ),
+                          child: ErrorBanner(
+                            message: errorMessage,
+                            onRetry: vm.loadHomeData,
+                          ),
+                        ),
                       ),
-                      sliver: _buildRandomComicsGrid(context, vm.randomComics.toList()),
-                    ),
-                  ),
-                ],
 
-                /// 加载更多指示器
-                Obx(
-                  () => SliverToBoxAdapter(
-                    child: vm.isLoadingMoreRandom.value
-                        ? Padding(
-                            padding: EdgeInsets.symmetric(vertical: AppTheme.metrics.kSpace24),
-                            child: const Center(child: CircularProgressIndicator()),
-                          )
-                        : SizedBox(height: metrics.kSpace24),
-                  ),
-                ),
-              ],
-            ],
-          ),
+                    /// 精选推荐：未返回时占位，返回后原地替换
+                    if (collectionsPending || collections.isNotEmpty)
+                      SliverToBoxAdapter(
+                        child: SkeletonSwitcher(
+                          child: KeyedSubtree(
+                            key: ValueKey(
+                              collectionsPending
+                                  ? 'manga-collections-skeleton'
+                                  : 'manga-collections-content',
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                MangaSectionHeader(
+                                  title: '精选推荐',
+                                  skeleton: collectionsPending,
+                                ),
+                                if (collectionsPending)
+                                  const MangaCollectionSection(
+                                    title: '推荐集',
+                                    skeleton: true,
+                                  )
+                                else
+                                  for (final collection in collections)
+                                    MangaCollectionSection(
+                                      title: collection.title,
+                                      comics: collection.comics,
+                                      onTap: (comic) =>
+                                          _goToDetail(context, comic.id),
+                                    ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+
+                    /// 随机推荐：未返回时保留标题与视口槽位网格
+                    if (randomPending || randomComics.isNotEmpty) ...[
+                      SliverToBoxAdapter(
+                        child: SkeletonSwitcher(
+                          child: KeyedSubtree(
+                            key: ValueKey(
+                              randomPending
+                                  ? 'manga-random-header-skeleton'
+                                  : 'manga-random-header-content',
+                            ),
+                            child: MangaSectionHeader(
+                              title: '随机推荐',
+                              skeleton: randomPending,
+                              onRefresh: () => vm.refreshRandom(),
+                            ),
+                          ),
+                        ),
+                      ),
+                      SliverLayoutBuilder(
+                        builder: (context, constraints) {
+                          final delegate = mangaGridDelegate(
+                            context,
+                            constraints.crossAxisExtent,
+                          );
+                          return SliverPadding(
+                            padding: mangaComicGridPadding(context),
+                            sliver: SliverGrid(
+                              gridDelegate: delegate,
+                              delegate: SliverChildBuilderDelegate(
+                                (context, index) {
+                                  final child = randomPending
+                                      ? MangaComicCardSkeleton(index: index)
+                                      : MangaComicCard(
+                                          comic: randomComics[index],
+                                          onTap: () => _goToDetail(
+                                            context,
+                                            randomComics[index].id,
+                                          ),
+                                        );
+                                  // 每个槽位单独交叉淡入，骨架与真实卡片同尺寸。
+                                  return SkeletonSwitcher(
+                                    child: KeyedSubtree(
+                                      key: ValueKey(
+                                        randomPending
+                                            ? 'manga-grid-skeleton-$index'
+                                            : 'manga-grid-content-$index',
+                                      ),
+                                      child: child,
+                                    ),
+                                  );
+                                },
+                                childCount: randomPending
+                                    ? mangaFirstScreenSlotCount(
+                                        context,
+                                        constraints.crossAxisExtent,
+                                        constraints.remainingPaintExtent,
+                                      )
+                                    : randomComics.length,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+
+                    /// 加载更多指示器
+                    SliverToBoxAdapter(
+                      child: vm.isLoadingMoreRandom.value
+                          ? Padding(
+                              padding: EdgeInsets.symmetric(
+                                vertical: AppTheme.metrics.kSpace24,
+                              ),
+                              child: const Center(
+                                child: CircularProgressIndicator(),
+                              ),
+                            )
+                          : SizedBox(height: metrics.kSpace24),
+                    ),
+                  ],
+                ],
+              );
+              // 保留 AppSkeleton 壳稳定子树，局部替换时仍能播放交叉淡入。
+              return AppSkeleton(enabled: pending, child: scroll);
+            }),
           ),
         ),
         // 返回顶部按钮
@@ -300,102 +405,6 @@ class _MangaHomeScreenState extends BasePageState<MangaHomeViewModel, MangaHomeS
           ),
         ),
       ],
-    );
-  }
-
-  /// Section 标题
-  Widget _buildSectionHeader(BuildContext context, String title, VoidCallback? onRefresh) {
-    final s = AppSemantic.of(context);
-    final metrics = appMetrics;
-    return SliverToBoxAdapter(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          metrics.kSpace16,
-          metrics.kSpace20,
-          metrics.kSpace16,
-          metrics.kSpace4,
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: metrics.kSpace4,
-              height: metrics.kSpace20,
-              decoration: BoxDecoration(
-                color: s.accent,
-                borderRadius: metrics.radius2,
-              ),
-            ),
-            SizedBox(width: metrics.kSpace10),
-            Text(title, style: AppTextStyles.sectionTitle(context)),
-            if (onRefresh != null) ...[
-              const Spacer(),
-              TextButton.icon(
-                icon: DrawIcon(StrokeIcons.refresh, size: metrics.iconSize16),
-                label: const Text('换一批'),
-                onPressed: onRefresh,
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// 推荐集合（纵向列表每个集合）
-  Widget _buildCollections(BuildContext context, List<MangaCollection> collections) {
-    final metrics = appMetrics;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final collection in collections) ...[
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              metrics.kSpace16,
-              metrics.kSpace8,
-              metrics.kSpace16,
-              metrics.kSpace6,
-            ),
-            child: Text(
-              collection.title,
-              style: AppTextStyles.cardTitle(context),
-            ),
-          ),
-          SizedBox(
-            height: mangaCollectionRowHeight(context),
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              clipBehavior: Clip.none,
-              padding: EdgeInsets.symmetric(
-                horizontal: metrics.kSpace16,
-                vertical: metrics.kSpace4,
-              ),
-              itemCount: collection.comics.length,
-              separatorBuilder: (_, i) => SizedBox(width: metrics.kSpace10),
-              itemBuilder: (ctx, i) {
-                final comic = collection.comics[i];
-                return SizedBox(
-                  width: mangaCollectionCardWidth(context),
-                  child: MangaComicCard(comic: comic, onTap: () => _goToDetail(context, comic.id)),
-                );
-              },
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-
-  /// 随机漫画网格
-  Widget _buildRandomComicsGrid(BuildContext context, List<MangaComic> comics) {
-    return SliverLayoutBuilder(
-      builder: (context, constraints) => SliverGrid(
-        delegate: SliverChildBuilderDelegate(
-          (ctx, i) =>
-              MangaComicCard(comic: comics[i], onTap: () => _goToDetail(context, comics[i].id)),
-          childCount: comics.length,
-        ),
-        gridDelegate: mangaGridDelegate(context, constraints.crossAxisExtent),
-      ),
     );
   }
 

@@ -18,6 +18,7 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/viewmodels/base_page.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/core/widgets/empty_state.dart';
 import 'package:slime_works/components/common/error_banner.dart';
@@ -232,7 +233,12 @@ class _MangaSearchScreenState
       if (!viewModel.hasSearched.value) return const SizedBox.shrink();
       final error = viewModel.refreshError.value;
       if (viewModel.isLoading && viewModel.results.isEmpty) {
-        return buildLoadingSkeleton(context);
+        return SkeletonSwitcher(
+          child: KeyedSubtree(
+            key: const ValueKey('manga-search-loading'),
+            child: buildLoadingSkeleton(context),
+          ),
+        );
       }
       if (viewModel.results.isEmpty) {
         if (error != null) {
@@ -257,18 +263,21 @@ class _MangaSearchScreenState
         );
       }
 
-      return Column(
-        children: [
-          if (error != null)
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                metrics.kSpace16,
-                metrics.kSpace12,
-                metrics.kSpace16,
-                0,
-              ),
-              child: ErrorBanner(message: error, onRetry: _retrySearch),
-            ),
+      return SkeletonSwitcher(
+        child: KeyedSubtree(
+          key: const ValueKey('manga-search-content'),
+          child: Column(
+            children: [
+              if (error != null)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    metrics.kSpace16,
+                    metrics.kSpace12,
+                    metrics.kSpace16,
+                    0,
+                  ),
+                  child: ErrorBanner(message: error, onRetry: _retrySearch),
+                ),
           Expanded(
             child: Column(
               children: [
@@ -319,7 +328,9 @@ class _MangaSearchScreenState
               ],
             ),
           ),
-        ],
+            ],
+          ),
+        ),
       );
     });
   }

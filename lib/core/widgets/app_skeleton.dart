@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
@@ -36,17 +37,21 @@ class _AppSkeletonState extends State<AppSkeleton>
   @override
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    if (reduceMotion && _controller.isAnimating) _controller.stop();
-    if (!reduceMotion && !_controller.isAnimating) _controller.repeat();
-    if (!widget.enabled) return widget.child;
-    return _AppSkeletonScope(animation: _controller, child: widget.child);
+    final animate = widget.enabled && !reduceMotion;
+    if (animate && !_controller.isAnimating) _controller.repeat();
+    if (!animate && _controller.isAnimating) _controller.stop();
+    // 关闭时仍保留作用域壳，避免待替换骨架/内容的子树被重建而丢失交叉淡入。
+    return _AppSkeletonScope(
+      animation: animate ? _controller : null,
+      child: widget.child,
+    );
   }
 }
 
 class _AppSkeletonScope extends InheritedWidget {
   const _AppSkeletonScope({required this.animation, required super.child});
 
-  final Animation<double> animation;
+  final Animation<double>? animation;
 
   @override
   bool updateShouldNotify(_AppSkeletonScope oldWidget) =>
@@ -112,6 +117,59 @@ class _SkeletonSlide extends GradientTransform {
   @override
   Matrix4? transform(Rect bounds, {TextDirection? textDirection}) =>
       Matrix4.translationValues(dx, 0, 0);
+}
+
+/// 骨架与内容之间的交叉淡入淡出。
+///
+/// 过渡结束前旧子树只做透明度退场，不改变布局尺寸；系统开启减少动效时
+/// 直接切换，不播放淡入淡出。
+class SkeletonSwitcher extends StatelessWidget {
+  const SkeletonSwitcher({
+    super.key,
+    required this.child,
+    this.duration = AppMotion.base,
+  });
+
+  final Widget child;
+  final Duration duration;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    if (reduceMotion || duration == Duration.zero) return child;
+    return AnimatedSwitcher(
+      duration: duration,
+      switchInCurve: AppMotion.decelerate,
+      switchOutCurve: AppMotion.accelerate,
+      child: child,
+    );
+  }
+}
+
+/// 用不可见真实控件撑起几何，表面叠一层骨架视觉。
+///
+/// 用于表单行、单选列表等骨架难以只用占位线还原高度的控件，保证加载
+/// 完成后卡片高度与内部行位置不漂移。
+class SkeletonSlot extends StatelessWidget {
+  const SkeletonSlot({
+    super.key,
+    required this.placeholder,
+    required this.child,
+  });
+
+  final Widget placeholder;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        IgnorePointer(child: Opacity(opacity: 0, child: placeholder)),
+        Positioned.fill(child: child),
+      ],
+    );
+  }
 }
 
 /// 用真实文本/控件撑起布局，再覆盖骨架色块。

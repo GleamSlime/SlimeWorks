@@ -42,6 +42,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/screen_chrome_title.dart';
 import 'package:slime_works/core/widgets/horizontal_toolbar_fade.dart';
 import 'package:slime_works/core/widgets/app_menu.dart';
@@ -1051,22 +1052,35 @@ class _CollectionLibraryScreenState
       // 而拖拽源/目标必然都在可见集合内（items 是 allItems 的前缀）。
       final itemIndexById = <String, int>{for (var i = 0; i < items.length; i++) items[i].id: i};
 
+      Widget wrapped(String key, Widget child) => SkeletonSwitcher(
+        child: KeyedSubtree(key: ValueKey(key), child: child),
+      );
+
       if (items.isEmpty) {
         final error = viewModel.libraryLoadError;
         final remoteError = viewModel.visibleRemoteErrorMessage;
         if (viewModel.isLoadingRemoteNovels.value && !viewModel.hasLibraryData) {
-          return buildLoadingSkeleton(context);
-        }
-        if (!viewModel.hasLibraryData && (error != null || remoteError.isNotEmpty)) {
-          return LibraryInitialErrorView(
-            error: error ?? StateError(remoteError),
-            onRefresh: _refreshAll,
+          return wrapped(
+            'library-grid-loading',
+            buildLoadingSkeleton(context),
           );
         }
-        return LibraryEmptyView(
-          inFolder: inFolder,
-          refreshable: !viewModel.hasLibraryData,
-          onRefresh: viewModel.refreshLibrary,
+        if (!viewModel.hasLibraryData && (error != null || remoteError.isNotEmpty)) {
+          return wrapped(
+            'library-grid-error',
+            LibraryInitialErrorView(
+              error: error ?? StateError(remoteError),
+              onRefresh: _refreshAll,
+            ),
+          );
+        }
+        return wrapped(
+          'library-grid-empty',
+          LibraryEmptyView(
+            inFolder: inFolder,
+            refreshable: !viewModel.hasLibraryData,
+            onRefresh: viewModel.refreshLibrary,
+          ),
         );
       }
 
@@ -1118,11 +1132,13 @@ class _CollectionLibraryScreenState
       );
 
       if (!_isDesktop) {
-        return refreshableGrid;
+        return wrapped('library-grid-content', refreshableGrid);
       }
 
       // 框选功能包装
-      return GestureDetector(
+      return wrapped(
+        'library-grid-content',
+        GestureDetector(
         onPanStart: (details) {
           setState(() {
             _selectionBoxStart = details.localPosition;
@@ -1156,6 +1172,7 @@ class _CollectionLibraryScreenState
                 ),
               ),
           ],
+        ),
         ),
       );
     });

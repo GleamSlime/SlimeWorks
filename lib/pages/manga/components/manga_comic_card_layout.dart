@@ -74,6 +74,65 @@ double mangaComicCardHeight(BuildContext context, double width) {
       mangaComicCardInfoHeight(context);
 }
 
+/// 区块标题（含分隔条与可选刷新按钮）的内边距，真实页与骨架共用。
+EdgeInsets mangaSectionHeaderPadding(BuildContext context) {
+  final m = appMetrics;
+  return EdgeInsets.fromLTRB(
+    m.kSpace16,
+    m.kSpace20,
+    m.kSpace16,
+    m.kSpace4,
+  );
+}
+
+/// 推荐集合小标题的内边距，真实页与骨架共用。
+EdgeInsets mangaCollectionTitlePadding(BuildContext context) {
+  final m = appMetrics;
+  return EdgeInsets.fromLTRB(
+    m.kSpace16,
+    m.kSpace8,
+    m.kSpace16,
+    m.kSpace6,
+  );
+}
+
+/// 随机推荐网格的 SliverPadding，真实页与骨架共用。
+EdgeInsets mangaComicGridPadding(BuildContext context) {
+  final m = appMetrics;
+  return EdgeInsets.fromLTRB(
+    m.kSpace16,
+    m.kSpace4,
+    m.kSpace16,
+    m.kSpace8,
+  );
+}
+
+/// 单行文本在给定样式与系统字号缩放下的实际行高。
+double mangaTextLineHeight(BuildContext context, TextStyle style) {
+  final fontSize = style.fontSize ?? 13;
+  final scaled = MediaQuery.textScalerOf(context).scale(fontSize);
+  return scaled * (style.height ?? 1.2);
+}
+
+/// 首屏骨架网格的占位数量：覆盖当前视口可见行数，加载完成后槽位不减少。
+int mangaFirstScreenSlotCount(
+  BuildContext context,
+  double contentWidth,
+  double viewportExtent,
+) {
+  final delegate = mangaGridDelegate(context, contentWidth);
+  final cardHeight = delegate.mainAxisExtent ?? 0;
+  if (cardHeight <= 0 || viewportExtent <= 0) {
+    return delegate.crossAxisCount * 2;
+  }
+  final rowExtent = cardHeight + delegate.mainAxisSpacing;
+  final rows = ((viewportExtent + delegate.mainAxisSpacing) / rowExtent)
+      .ceil()
+      .clamp(2, 8)
+      .toInt();
+  return delegate.crossAxisCount * rows;
+}
+
 /// 首页横向集合列表的整行高度（含上下投影留白）。
 double mangaCollectionRowHeight(BuildContext context) =>
     mangaComicCardHeight(context, mangaCollectionCardWidth(context)) +
