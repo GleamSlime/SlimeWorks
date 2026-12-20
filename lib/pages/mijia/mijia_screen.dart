@@ -4,12 +4,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 import 'package:qr_flutter/qr_flutter.dart';
-import 'package:slime_works/components/common/animated_pill_tab_bar.dart';
 import 'package:slime_works/components/common/error_banner.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/node/node_switcher_button.dart';
+import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -161,54 +161,65 @@ class _MijiaScreenState extends State<MijiaScreen>
     final m = AppTheme.metrics;
     final isNarrow =
         PlatformUtil.isMobile || MediaQuery.of(context).size.width < 720;
+    final tabs = <AppTabItem>[
+      for (final tab in MijiaTab.values)
+        AppTabItem(label: tab.label, icon: tab.icon),
+    ];
 
-    return MijiaTabScope(
-      selectTab: _selectTab,
-      child: ScreenChrome(
-        data: ScreenChromeData(
-          title: '米家',
-          mobileBodyHandlesInsets: true,
-          toolbar: AnimatedPillTabBar(
-            controller: _tabController,
-            items: <AnimatedPillTabItem>[
-              for (final tab in MijiaTab.values)
-                AnimatedPillTabItem(label: tab.label, icon: tab.icon),
-            ],
-          ),
-          toolbarHeight: AnimatedPillTabBar.preferredHeight(context),
-          actions: [
-            _buildNodeSwitcher(context),
-            SizedBox(width: m.kSpace8),
-            _buildFetchButton(context),
-            SizedBox(width: m.kSpace8),
-          ],
-        ),
-        // 氛围底由外壳统一铺，页面不再自铺（同电力统计）
-        child: Builder(
-          builder: (bodyContext) => FadeTransition(
-            opacity: _entranceAnimation,
-            child: Obx(() {
-              if (!viewModel.isLoaded.value) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              return TabBarView(
-                controller: _tabController,
-                physics: const NeverScrollableScrollPhysics(),
-                children: <Widget>[
-                  _buildDevicesTab(bodyContext, m, isNarrow),
-                  EmbeddedScreenChrome(
-                    child: MijiaStatsScreen(
-                      key: ValueKey('mijia-stats-${widget.initialDid}'),
-                      initialDid: widget.initialDid,
+    return MobileContextualNav(
+      items: tabs,
+      controller: _tabController,
+      builder: (BuildContext context, bool usesContextualNav) {
+        return MijiaTabScope(
+          selectTab: _selectTab,
+          child: ScreenChrome(
+            data: ScreenChromeData(
+              title: '米家',
+              mobileBodyHandlesInsets: true,
+              toolbar: usesContextualNav
+                  ? null
+                  : AppPillTabBar(
+                      controller: _tabController,
+                      items: tabs,
                     ),
-                  ),
-                  _buildLogsTab(bodyContext, m),
-                ],
-              );
-            }),
+              toolbarHeight: usesContextualNav
+                  ? null
+                  : AppPillTabBar.preferredHeight(context),
+              actions: [
+                _buildNodeSwitcher(context),
+                SizedBox(width: m.kSpace8),
+                _buildFetchButton(context),
+                SizedBox(width: m.kSpace8),
+              ],
+            ),
+            // 氛围底由外壳统一铺，页面不再自铺（同电力统计）
+            child: Builder(
+              builder: (bodyContext) => FadeTransition(
+                opacity: _entranceAnimation,
+                child: Obx(() {
+                  if (!viewModel.isLoaded.value) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  return TabBarView(
+                    controller: _tabController,
+                    physics: const NeverScrollableScrollPhysics(),
+                    children: <Widget>[
+                      _buildDevicesTab(bodyContext, m, isNarrow),
+                      EmbeddedScreenChrome(
+                        child: MijiaStatsScreen(
+                          key: ValueKey('mijia-stats-${widget.initialDid}'),
+                          initialDid: widget.initialDid,
+                        ),
+                      ),
+                      _buildLogsTab(bodyContext, m),
+                    ],
+                  );
+                }),
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 

@@ -13,6 +13,7 @@ import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/page_container.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
+import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
@@ -37,6 +38,11 @@ class LibrarySearchScreen extends StatefulWidget {
 }
 
 class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
+  static const List<AppTabItem> _scopeTabs = <AppTabItem>[
+    AppTabItem(label: '书名'),
+    AppTabItem(label: '全文'),
+  ];
+
   late final NovelLibraryViewModel _viewModel =
       Get.isRegistered<NovelLibraryViewModel>()
       ? Get.find<NovelLibraryViewModel>()
@@ -227,91 +233,107 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final semantic = AppSemantic.of(context);
-    final metrics = AppTheme.metrics;
-    return ScreenChrome(
-      data: ScreenChromeData(
-        leading: IconButton(
-          tooltip: '返回',
-          icon: DrawIcon(StrokeIcons.arrowBack),
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-        titleWidget: Padding(
-          padding: EdgeInsets.only(right: metrics.kSpace16),
-          child: _buildSearchField(semantic, metrics),
-        ),
-        actions: [
-          const FeedbackBell(),
-          SizedBox(width: metrics.kSpace8),
-        ],
-      ),
-      child: SafeArea(
-        top: false,
-        child: ContentContainer(
-          width: ContentWidth.regular,
-          padding: EdgeInsets.zero,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: metrics.kSpace16),
-                child: Row(
-                  children: [
-                    AppPillTabBar(
-                      dense: true,
-                      selectedIndex: _contentSearch.value ? 1 : 0,
-                      onSelected: (int index) => _switchScope(index == 1),
-                      items: const <AppTabItem>[
-                        AppTabItem(label: '书名'),
-                        AppTabItem(label: '全文'),
-                      ],
-                    ),
-                    const Spacer(),
-                    Obx(() {
-                      final results = _results;
-                      final count = results.length;
-                      if (_query.value.isEmpty) {
-                        return const SizedBox.shrink();
-                      }
-                      final showExpand = _contentSearch.value &&
-                          _contentScanned.value &&
-                          !_viewModel.isSearching.value &&
-                          results.isNotEmpty;
-                      final allExpanded = showExpand &&
-                          results.every((m) => _expandedBooks.contains(m.id));
-                      return Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '找到 $count 本书籍',
-                            style: AppTextStyles.caption(context),
-                          ),
-                          if (showExpand)
-                            TextButton(
-                              key: const ValueKey('library-search-expand-all'),
-                              onPressed: () => _toggleAllExpanded(results),
-                              child: Text(allExpanded ? '全部收起' : '全部展开'),
-                            ),
-                        ],
-                      );
-                    }),
-                  ],
-                ),
-              ),
-              SizedBox(height: metrics.kSpace8),
-              Obx(() {
-                if (_query.value.isEmpty) return const SizedBox.shrink();
-                return LibrarySearchFilterBar(
-                  viewModel: _viewModel,
-                  results: _rawResults,
-                );
-              }),
-              Divider(height: 1, color: semantic.border),
-              Expanded(child: _buildBody(semantic, metrics)),
+    return MobileContextualNav(
+      items: _scopeTabs,
+      selectedIndex: _contentSearch.value ? 1 : 0,
+      onSelected: (int index) => _switchScope(index == 1),
+      builder: (BuildContext context, bool usesContextualNav) {
+        final semantic = AppSemantic.of(context);
+        final metrics = AppTheme.metrics;
+        return ScreenChrome(
+          data: ScreenChromeData(
+            leading: IconButton(
+              tooltip: '返回',
+              icon: DrawIcon(StrokeIcons.arrowBack),
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
+            titleWidget: Padding(
+              padding: EdgeInsets.only(right: metrics.kSpace16),
+              child: _buildSearchField(semantic, metrics),
+            ),
+            actions: [
+              const FeedbackBell(),
+              SizedBox(width: metrics.kSpace8),
             ],
           ),
-        ),
-      ),
+          child: SafeArea(
+            top: false,
+            child: ContentContainer(
+              width: ContentWidth.regular,
+              padding: EdgeInsets.zero,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: metrics.kSpace16,
+                    ),
+                    child: Row(
+                      children: [
+                        if (!usesContextualNav)
+                          AppPillTabBar(
+                            dense: true,
+                            selectedIndex: _contentSearch.value ? 1 : 0,
+                            onSelected: (int index) =>
+                                _switchScope(index == 1),
+                            items: _scopeTabs,
+                          ),
+                        const Spacer(),
+                        Obx(() {
+                          final results = _results;
+                          final count = results.length;
+                          if (_query.value.isEmpty) {
+                            return const SizedBox.shrink();
+                          }
+                          final showExpand = _contentSearch.value &&
+                              _contentScanned.value &&
+                              !_viewModel.isSearching.value &&
+                              results.isNotEmpty;
+                          final allExpanded = showExpand &&
+                              results.every(
+                                (m) => _expandedBooks.contains(m.id),
+                              );
+                          return Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '找到 $count 本书籍',
+                                style: AppTextStyles.caption(context),
+                              ),
+                              if (showExpand)
+                                TextButton(
+                                  key: const ValueKey(
+                                    'library-search-expand-all',
+                                  ),
+                                  onPressed: () => _toggleAllExpanded(results),
+                                  child: Text(
+                                    allExpanded ? '全部收起' : '全部展开',
+                                  ),
+                                ),
+                            ],
+                          );
+                        }),
+                      ],
+                    ),
+                  ),
+                  SizedBox(height: metrics.kSpace8),
+                  Obx(() {
+                    if (_query.value.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
+                    return LibrarySearchFilterBar(
+                      viewModel: _viewModel,
+                      results: _rawResults,
+                    );
+                  }),
+                  Divider(height: 1, color: semantic.border),
+                  Expanded(child: _buildBody(semantic, metrics)),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 

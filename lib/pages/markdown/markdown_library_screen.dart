@@ -14,6 +14,7 @@ import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_pill_tab_bar.dart';
 import '../../core/widgets/page_container.dart';
 import '../../core/provider/screen_chrome.dart';
+import '../../components/window/mobile_navigation.dart';
 import '../../components/window/screen_chrome.dart';
 import '../../core/services/markdown_library_service.dart';
 import '../../core/widgets/app_refresh.dart';
@@ -38,6 +39,19 @@ class _MarkdownLibraryScreenState
     extends BasePageState<MarkdownLibraryViewModel, MarkdownLibraryScreen> {
   /// 窄屏/移动端页内页签：0 文档列表，1 目录。
   int _mobileTab = 0;
+
+  static const List<AppTabItem> _mobileTabs = <AppTabItem>[
+    AppTabItem(
+      label: '文档',
+      icon: StrokeIcons.description,
+      key: ValueKey('markdown-tab-documents'),
+    ),
+    AppTabItem(
+      label: '目录',
+      icon: StrokeIcons.folder,
+      key: ValueKey('markdown-tab-directory'),
+    ),
+  ];
 
   @override
   MarkdownLibraryViewModel createViewModel() => MarkdownLibraryViewModel();
@@ -67,61 +81,71 @@ class _MarkdownLibraryScreenState
     // 手机档/移动端没有常驻左栏，退化为页内「文档 / 目录」页签。
     final inlineTabs = isPhoneWidth(width) || useLocalScreenChrome();
 
-    return ScreenChrome(
-      data: _buildChromeData(
-        context,
-        compact: compact,
-        showBusinessSidebar: !inlineTabs,
-      ),
-      child: Obx(() {
-        final vm = viewModel;
-        final folders = vm.childFolders;
-        final documents = vm.childDocuments;
-        final breadcrumbs = vm.breadcrumbs;
-        final m = AppTheme.metrics;
+    return MobileContextualNav(
+      items: _mobileTabs,
+      selectedIndex: _mobileTab,
+      onSelected: (int index) => setState(() => _mobileTab = index),
+      builder: (BuildContext context, bool usesContextualNav) {
+        return ScreenChrome(
+          data: _buildChromeData(
+            context,
+            compact: compact,
+            showBusinessSidebar: !inlineTabs,
+          ),
+          child: Obx(() {
+            final vm = viewModel;
+            final folders = vm.childFolders;
+            final documents = vm.childDocuments;
+            final breadcrumbs = vm.breadcrumbs;
+            final m = AppTheme.metrics;
 
-        return Padding(
-          padding: EdgeInsets.fromLTRB(
-            compact ? m.kSpace12 : m.kSpace24,
-            m.kSpace12 + MediaQuery.paddingOf(context).top,
-            compact ? m.kSpace12 : m.kSpace24,
-            m.kSpace16 + MediaQuery.paddingOf(context).bottom,
-          ),
-          child: ContentContainer(
-            width: ContentWidth.wide,
-            padding: EdgeInsets.zero,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (inlineTabs) _buildInlineTabs(context),
-                if (vm.inlineError.value.isNotEmpty &&
-                    (vm.hasTreeData || vm.loadError.value == null))
-                  MarkdownInlineError(
-                    message: vm.inlineError.value,
-                    onRetry: vm.loadError.value == null ? null : () => vm.reload(),
-                  ),
-                Expanded(
-                  child: AppCard(
-                    key: const ValueKey('markdown-main-panel'),
-                    hoverable: false,
-                    padding: EdgeInsets.zero,
-                    child: inlineTabs && _mobileTab == 1
-                        ? _buildSidebar()
-                        : _buildDocumentPanel(
-                            context,
-                            initialLoading: initialLoading,
-                            vm: vm,
-                            folders: folders,
-                            documents: documents,
-                            breadcrumbs: breadcrumbs,
-                          ),
-                  ),
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                compact ? m.kSpace12 : m.kSpace24,
+                m.kSpace12 + MediaQuery.paddingOf(context).top,
+                compact ? m.kSpace12 : m.kSpace24,
+                m.kSpace16 + MediaQuery.paddingOf(context).bottom,
+              ),
+              child: ContentContainer(
+                width: ContentWidth.wide,
+                padding: EdgeInsets.zero,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (inlineTabs && !usesContextualNav)
+                      _buildInlineTabs(context),
+                    if (vm.inlineError.value.isNotEmpty &&
+                        (vm.hasTreeData || vm.loadError.value == null))
+                      MarkdownInlineError(
+                        message: vm.inlineError.value,
+                        onRetry: vm.loadError.value == null
+                            ? null
+                            : () => vm.reload(),
+                      ),
+                    Expanded(
+                      child: AppCard(
+                        key: const ValueKey('markdown-main-panel'),
+                        hoverable: false,
+                        padding: EdgeInsets.zero,
+                        child: inlineTabs && _mobileTab == 1
+                            ? _buildSidebar()
+                            : _buildDocumentPanel(
+                                context,
+                                initialLoading: initialLoading,
+                                vm: vm,
+                                folders: folders,
+                                documents: documents,
+                                breadcrumbs: breadcrumbs,
+                              ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
+              ),
+            );
+          }),
         );
-      }),
+      },
     );
   }
 
@@ -141,18 +165,7 @@ class _MarkdownLibraryScreenState
       padding: EdgeInsets.only(bottom: m.kSpace8),
       child: AppPillTabBar(
         key: const ValueKey('markdown-mobile-tabs'),
-        items: const [
-          AppTabItem(
-            label: '文档',
-            icon: StrokeIcons.description,
-            key: ValueKey('markdown-tab-documents'),
-          ),
-          AppTabItem(
-            label: '目录',
-            icon: StrokeIcons.folder,
-            key: ValueKey('markdown-tab-directory'),
-          ),
-        ],
+        items: _mobileTabs,
         selectedIndex: _mobileTab,
         onSelected: (index) => setState(() => _mobileTab = index),
       ),
