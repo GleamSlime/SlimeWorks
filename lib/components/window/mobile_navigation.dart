@@ -178,11 +178,6 @@ class MobileBottomNav extends StatelessWidget {
   final String location;
   final ValueChanged<int> onTap;
 
-  /// 主导航使用紧凑的固定字号，不跟随 App 正文的 1.6/2.0 字阶；
-  /// 系统无障碍字阶仍保留有限放大，避免标签被裁掉。
-  static const double _fallbackIconSize = NativeGlass.tabBarIconSize;
-  static const double _fallbackLabelSize = NativeGlass.tabBarLabelFontSize;
-
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
@@ -221,8 +216,9 @@ class MobileBottomNav extends StatelessWidget {
         color: AppTheme.mobileChromeColor(s.isDark),
         child: SafeArea(
           top: false,
-          child: SizedBox(
-            height: 56,
+          // 高度随全局字号档自然撑开且不低于 56，大字号下不裁切导航项。
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 56),
             child: Row(
               children: [
                 for (var i = 0; i < kMobileNavDestinations.length; i++)
@@ -256,28 +252,33 @@ class _NavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
     final color = selected ? s.accent : s.textTertiary;
     return InkWell(
       onTap: onTap,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          DrawIcon(
-            destination.icon,
-            size: MobileBottomNav._fallbackIconSize,
-            color: color,
-          ),
-          const SizedBox(height: 2),
-          Text(
-            destination.label,
-            maxLines: 1,
-            style: AppTextStyles.caption(context).copyWith(
-              fontSize: MobileBottomNav._fallbackLabelSize,
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: m.kSpace4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            DrawIcon(
+              destination.icon,
+              size: m.iconSize20,
               color: color,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
             ),
-          ),
-        ],
+            SizedBox(height: m.kSpace2),
+            Text(
+              destination.label,
+              maxLines: 1,
+              style: AppTextStyles.caption(context).copyWith(
+                fontSize: m.fontSize12,
+                color: color,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

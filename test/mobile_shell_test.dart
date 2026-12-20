@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/components/window/desktop_layout.dart';
 import 'package:slime_works/components/window/mobile_navigation.dart';
@@ -15,6 +16,7 @@ import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/routes/app_sidebars.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/screen_chrome_title.dart';
 
 import 'helpers/page_golden.dart';
@@ -177,6 +179,39 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('底部主导航图标与标签采用全局移动端尺寸', (tester) async {
+    final m = AppTheme.metrics;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          bottomNavigationBar: MobileBottomNav(
+            location: '/dashboard',
+            onTap: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    final icons = tester
+        .widgetList<DrawIcon>(
+          find.descendant(
+            of: find.byType(MobileBottomNav),
+            matching: find.byType(DrawIcon),
+          ),
+        )
+        .toList();
+    expect(icons, isNotEmpty);
+    expect(icons.every((icon) => icon.size == m.iconSize20), isTrue);
+    final label = tester.widget<Text>(
+      find.descendant(
+        of: find.byType(MobileBottomNav),
+        matching: find.text('概览'),
+      ),
+    );
+    expect(label.style?.fontSize, m.fontSize12);
+    expect(tester.getSize(find.byType(MobileBottomNav)).height, 56);
   });
 
   testWidgets('移动外壳标题在纯文字与自定义 titleWidget 下字号一致', (tester) async {
