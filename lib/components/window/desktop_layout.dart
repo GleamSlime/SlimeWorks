@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/components/window/desktop_scaffold.dart';
@@ -377,6 +378,10 @@ class MobileLayout extends StatelessWidget {
                       child: sidebar ?? _buildRemoteFilteredSidebar(),
                     ),
                   ),
+                  // Windows 移动端全出血后窗口非客户区不再保留透明缩放边，
+                  // 用同宽命中带补回边缘拖拽缩放。
+                  if (Platform.isWindows)
+                    const Positioned.fill(child: _WindowsFullBleedResizeEdges()),
                 ],
               ),
             ),
@@ -441,6 +446,116 @@ class _MobileGlobalNavigationState extends State<_MobileGlobalNavigation> {
         location: location,
         onTap: (index) => navigateMobileTab(context, index, router: _router),
       ),
+    );
+  }
+}
+
+/// Windows 窄屏全出血时的窗口边缘缩放命中带。
+///
+/// 只在 Windows 构建；视觉上完全透明，不改变布局内缩，拖拽走
+/// `windowManager.startResizing` 直接进入系统缩放循环。
+class _WindowsFullBleedResizeEdges extends StatelessWidget {
+  const _WindowsFullBleedResizeEdges();
+
+  @override
+  Widget build(BuildContext context) {
+    final double grip = AppTheme.metrics.kSpace8;
+    Widget handle(
+      ResizeEdge edge,
+      MouseCursor cursor, {
+      double? left,
+      double? top,
+      double? right,
+      double? bottom,
+      double? width,
+      double? height,
+    }) {
+      return Positioned(
+        left: left,
+        top: top,
+        right: right,
+        bottom: bottom,
+        width: width,
+        height: height,
+        child: MouseRegion(
+          cursor: cursor,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onPanStart: (_) => windowManager.startResizing(edge),
+            child: const SizedBox.expand(),
+          ),
+        ),
+      );
+    }
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        handle(
+          ResizeEdge.left,
+          SystemMouseCursors.resizeLeftRight,
+          left: 0,
+          top: 0,
+          bottom: 0,
+          width: grip,
+        ),
+        handle(
+          ResizeEdge.right,
+          SystemMouseCursors.resizeLeftRight,
+          right: 0,
+          top: 0,
+          bottom: 0,
+          width: grip,
+        ),
+        handle(
+          ResizeEdge.top,
+          SystemMouseCursors.resizeUpDown,
+          left: 0,
+          right: 0,
+          top: 0,
+          height: grip,
+        ),
+        handle(
+          ResizeEdge.bottom,
+          SystemMouseCursors.resizeUpDown,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: grip,
+        ),
+        handle(
+          ResizeEdge.topLeft,
+          SystemMouseCursors.resizeUpLeftDownRight,
+          left: 0,
+          top: 0,
+          width: grip,
+          height: grip,
+        ),
+        handle(
+          ResizeEdge.topRight,
+          SystemMouseCursors.resizeUpRightDownLeft,
+          right: 0,
+          top: 0,
+          width: grip,
+          height: grip,
+        ),
+        handle(
+          ResizeEdge.bottomLeft,
+          SystemMouseCursors.resizeUpRightDownLeft,
+          left: 0,
+          bottom: 0,
+          width: grip,
+          height: grip,
+        ),
+        handle(
+          ResizeEdge.bottomRight,
+          SystemMouseCursors.resizeUpLeftDownRight,
+          right: 0,
+          bottom: 0,
+          width: grip,
+          height: grip,
+        ),
+      ],
     );
   }
 }

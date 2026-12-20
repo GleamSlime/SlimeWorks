@@ -15,6 +15,7 @@ import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/system_metrics_service.dart';
 import 'package:slime_works/core/widgets/navigation_back_button.dart';
 import 'package:slime_works/components/window/collapsible_sidebar.dart';
+import 'package:slime_works/components/window/desktop_window_frame.dart';
 import 'package:slime_works/components/window/live_frost.dart';
 import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/components/window/screen_top_bar.dart';
@@ -97,6 +98,10 @@ class DesktopScaffold extends StatefulWidget {
       await windowManager.setMinimumSize(const Size(_minWidth, _minHeight));
       // 恢复上次的窗口位置
       await positionService.restorePosition();
+      // 启动即落在窄屏移动档时先切全出血，避免首帧暴露窗口外框透明留边。
+      if (desktopScreen.isMobile.value) {
+        await DesktopWindowFrame.sync(narrowMobile: true);
+      }
       // 归位后强制补抓一帧：启动瞬间抓的那帧是在窗口还没挪到保存位置时抓的，
       // 位置是错的；而程序化移动不会产生 WM_EXITSIZEMOVE、onWindowMoved 不触发，
       // 不主动补抓磨砂就会一直停在错误区域（看起来像「拍了左上角、还放大了」）。
@@ -128,16 +133,26 @@ class DesktopScaffold extends StatefulWidget {
 
 class _DesktopScaffoldState extends State<DesktopScaffold> with WindowListener {
   WindowPositionService? _positionService;
+  Worker? _windowFrameWorker;
 
   @override
   void initState() {
     super.initState();
     windowManager.addListener(this);
     _positionService = Get.find<WindowPositionService>();
+    final provider = getIt<DesktopScreenProvider>();
+    if (provider.isMobile.value) {
+      unawaited(DesktopWindowFrame.sync(narrowMobile: true));
+    }
+    _windowFrameWorker = ever<bool>(
+      provider.isMobile,
+      (mobile) => unawaited(DesktopWindowFrame.sync(narrowMobile: mobile)),
+    );
   }
 
   @override
   void dispose() {
+    _windowFrameWorker?.dispose();
     windowManager.removeListener(this);
     super.dispose();
   }
