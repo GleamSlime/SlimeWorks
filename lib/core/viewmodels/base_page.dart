@@ -466,22 +466,21 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>>
             }
 
             // 刷新时保留已有内容，顶部细进度条表示请求仍在进行，避免整页闪烁。
+            // 始终保留同一 Stack 结构，loading 切换不重建内容子树，骨架才能持续淡出。
             final content = buildContent(context);
-            if (viewModel.isLoading) {
-              return Stack(
-                children: [
-                  Positioned.fill(child: content),
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                content,
+                if (viewModel.isLoading)
                   const Positioned(
                     top: 0,
                     left: 0,
                     right: 0,
                     child: LinearProgressIndicator(minHeight: 2),
                   ),
-                ],
-              );
-            }
-
-            return content;
+              ],
+            );
           },
         ),
       ),
