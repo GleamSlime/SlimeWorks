@@ -198,6 +198,7 @@ class MangaHistorySkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppSemantic.of(context);
     final m = appMetrics;
     return AppSkeleton(
       child: ListView.builder(
@@ -246,6 +247,7 @@ class MangaHistorySkeleton extends StatelessWidget {
                           style: AppTextStyles.role(
                             context,
                             fontSize: m.fontSize12,
+                            color: s.accentText,
                           ),
                         ),
                         widthFactor: 0.56,

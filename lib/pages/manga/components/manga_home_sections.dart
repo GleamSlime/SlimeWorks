@@ -76,7 +76,7 @@ class MangaSectionHeader extends StatelessWidget {
                   : Text(title, style: titleStyle),
             ),
           ),
-          if (trailing != null) trailing,
+          ?trailing,
         ],
       ),
     );
