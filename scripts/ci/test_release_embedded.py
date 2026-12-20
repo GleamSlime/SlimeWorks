@@ -27,7 +27,7 @@ class ReleaseEmbeddedWorkflowTest(unittest.TestCase):
             'chmod +x "$DEST_BIN"',
             'codesign --force --sign "$MAC_SIGN_IDENTITY_NAME" --timestamp=none "$DEST_BIN"',
             "embedded-macos-dmg",
-            'EMBED_DMG="${NORMAL_DMG%.dmg}-embedded.dmg"',
+            'EMBED_DMG="$DIST_DIR/slime_works-${VERSION_FULL}-macos-embedded.dmg"',
             "if: inputs.variant == 'embedded'",
         ):
             self.assertIn(needle, MACOS_ACTION, f"macOS 内嵌版步骤缺少: {needle}")
@@ -59,10 +59,18 @@ class ReleaseEmbeddedWorkflowTest(unittest.TestCase):
         ):
             self.assertIn(needle, WORKFLOW, f"verify 步骤缺少: {needle}")
 
-    def test_embedded_packaging_finds_versioned_dist_artifacts(self) -> None:
-        # fastforge 会把普通版安装包放进 dist/<version>/，内嵌版步骤必须递归查找
+    def test_macos_dmg_built_from_flutter_app_without_appdmg(self) -> None:
+        # appdmg 临时挂载 HFS+ 镜像后 detach 在 macOS runner 上偶发失败；
+        # 最终 DMG 本就由 hdiutil 从已签名 .app 重建，CI 直接 flutter build 出 .app。
+        self.assertIn("flutter build macos --release", MACOS_ACTION)
+        self.assertNotIn("fastforge package --platform macos", MACOS_ACTION)
+        self.assertNotIn("npm install -g appdmg", MACOS_ACTION)
         self.assertIn(
-            "NORMAL_DMG=$(find dist/ -name '*.dmg' -type f ! -name '*embedded*' | head -1)",
+            'DMG_PATH="$DIST_DIR/slime_works-${VERSION_FULL}-macos.dmg"',
+            MACOS_ACTION,
+        )
+        self.assertIn(
+            'EMBED_DMG="$DIST_DIR/slime_works-${VERSION_FULL}-macos-embedded.dmg"',
             MACOS_ACTION,
         )
         self.assertNotIn("find dist/ -maxdepth 1", ALL_RELEASE_YAML)

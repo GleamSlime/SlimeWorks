@@ -268,18 +268,13 @@ runs:
         fi
         echo "✅ Mpv.xcframework 就绪: $MPV_FW"
 
-    - name: 安装 appdmg
-      shell: bash
-      run: npm install -g appdmg
-
-    - name: 安装 fastforge
-      shell: bash
-      run: dart pub global activate fastforge
-
-    - name: 打包 macOS DMG
+    - name: 构建 macOS App
       # 内嵌 Rust 节点与 FFI 定位模块使用编译期高德 Web Key（由调用 job 注入）。
-      # cargokit 在 fastforge/flutter build 期间编译 Rust 静态库，漫画签名密钥
+      # cargokit 在 flutter build 期间编译 Rust 静态库，漫画签名密钥
       # 由 workflow 顶层 env 注入，这里按必需项拦截空值。
+      # 不再调用 fastforge/appdmg：appdmg 临时挂载 HFS+ 镜像后 detach 在 macOS runner
+      # 上偶发 `hdiutil detach /Volumes/史莱姆工坊: No such file or directory` 失败，
+      # 而最终发布 DMG 本来就在后续步骤用 hdiutil 从已签名 .app 重建，这里只负责出 .app。
       shell: bash
       run: |
         set -euo pipefail
@@ -289,8 +284,10 @@ runs:
           --project macos/Runner.xcodeproj/project.pbxproj \
           --github-env "$GITHUB_ENV"
         python3 scripts/ci/widget_release.py check-source --platform macos
-        export PATH="$PATH:$HOME/.pub-cache/bin"
-        fastforge package --platform macos --target dmg --skip-clean
+        VERSION_FULL=$(awk '/^version:/{print $2}' pubspec.yaml)
+        flutter build macos --release \
+          --build-name "${VERSION_FULL%%+*}" \
+          --build-number "${VERSION_FULL##*+}"
         APP_PATH=$(find build/macos/Build/Products/Release \
           -maxdepth 1 -name '*.app' -type d | head -1)
         test -n "$APP_PATH"
@@ -306,9 +303,10 @@ runs:
         # TCC 授权（完全磁盘访问/外置卷）按签名身份记录：ad-hoc 每次构建 CDHash 都变，
         # 用户每次更新后都要重授权限。改用 CI 固定的自签证书（scripts/make_mac_signing_cert.sh
         # 一次性生成，填 MAC_SIGN_IDENTITY_* secrets），身份跨版本不变，授权得以保留。
-        DMG_PATH=$(find dist/ -name "*.dmg" -type f ! -name '*embedded*' | head -1)
-        if [ -z "$DMG_PATH" ]; then
-          echo "::error::未找到 DMG"
+        APP_DIR=$(find build/macos/Build/Products/Release \
+          -maxdepth 1 -name '*.app' -type d | head -1)
+        if [ -z "$APP_DIR" ]; then
+          echo "::error::未找到已构建的 .app"
           exit 1
         fi
         if [ -z "$MAC_SIGN_IDENTITY_P12" ] || [ -z "$MAC_SIGN_IDENTITY_NAME" ]; then
@@ -360,16 +358,9 @@ runs:
         security import "$RUNNER_TEMP/signer.p12" -k "$KC" -P "$MAC_SIGN_IDENTITY_PASSWORD" -T /usr/bin/codesign
         security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPASS" "$KC" >/dev/null 2>&1
         rm -f "$RUNNER_TEMP/signer.p12"
-        # 把 .app 从 DMG 里取出来重签，再重造 DMG：容器签名不影响 App 身份，App 才要紧
-        MOUNT="$RUNNER_TEMP/dmg_mount"
-        hdiutil attach "$DMG_PATH" -nobrowse -mountpoint "$MOUNT" >/dev/null
-        APP_DIR=$(find "$MOUNT" -maxdepth 2 -name "*.app" -type d | head -1)
-        if [ -z "$APP_DIR" ]; then
-          echo "::error::DMG 内未找到 .app"
-          hdiutil detach "$MOUNT" -quiet || true
-          exit 1
-        fi
+        # 直接取构建产物 .app 重签，再重造 DMG：容器签名不影响 App 身份，App 才要紧
         STAGE="$RUNNER_TEMP/stage"
+        rm -rf "$STAGE"
         mkdir -p "$STAGE"
         APP_NAME=$(basename "$APP_DIR")
         # ⚠️ ditto 的目标必须带上 .app 名字：`ditto "$APP_DIR" "$STAGE/"` 不会在
@@ -377,7 +368,6 @@ runs:
         # 于是后面 codesign "$STAGE/$APP_NAME" 报 "No such file or directory"。
         # 这个步骤此前从没跑到过（一直卡在更早的 libmpv/证书），所以一直没暴露。
         ditto "$APP_DIR" "$STAGE/$APP_NAME"
-        hdiutil detach "$MOUNT" -quiet
         # 二次确认：真有这个 app 包再签，避免又走成"到签名才发现路径不对"
         if [ ! -d "$STAGE/$APP_NAME" ]; then
           echo "::error::暂存目录里没有 $APP_NAME（ditto 未能建出 app 包）"
@@ -419,13 +409,12 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        DMG_PATH=$(find dist/ -name "*.dmg" -type f ! -name '*embedded*' | head -1)
-        if [ -z "$DMG_PATH" ]; then
-          echo "::error::未找到 DMG"
-          exit 1
-        fi
+        VERSION_FULL=$(awk '/^version:/{print $2}' pubspec.yaml)
+        DIST_DIR="dist/${VERSION_FULL}"
+        mkdir -p "$DIST_DIR"
+        DMG_PATH="$DIST_DIR/slime_works-${VERSION_FULL}-macos.dmg"
         STAGE="$RUNNER_TEMP/stage"
-        ln -s /Applications "$STAGE/Applications"
+        ln -sfn /Applications "$STAGE/Applications"
         rm -f "$DMG_PATH"
         hdiutil create -srcfolder "$STAGE" -volname "史莱姆工坊" -format UDZO "$DMG_PATH" >/dev/null
         # DMG 容器本身 ad-hoc 签一层即可；不要 --deep 触碰 App 内扩展。
@@ -510,14 +499,11 @@ runs:
           --timestamp=none "$STAGE/$APP_NAME"
         python3 scripts/ci/widget_release.py verify-app \
           --platform macos --mode signed --app "$STAGE/$APP_NAME"
-        NORMAL_DMG=$(find dist/ -name '*.dmg' -type f ! -name '*embedded*' | head -1)
-        if [ -z "$NORMAL_DMG" ]; then
-          echo "::error::未找到普通版 DMG，无法推导内嵌版文件名"
-          exit 1
-        fi
-        EMBED_DMG="${NORMAL_DMG%.dmg}-embedded.dmg"
-        # 独立内嵌版 job 只上传内嵌安装包，移除临时普通版 DMG。
-        rm -f "$NORMAL_DMG"
+        VERSION_FULL=$(awk '/^version:/{print $2}' pubspec.yaml)
+        DIST_DIR="dist/${VERSION_FULL}"
+        mkdir -p "$DIST_DIR"
+        EMBED_DMG="$DIST_DIR/slime_works-${VERSION_FULL}-macos-embedded.dmg"
+        rm -f "$EMBED_DMG"
         ln -sfn /Applications "$STAGE/Applications"
         hdiutil create -srcfolder "$STAGE" -volname "史莱姆工坊 内嵌版" -format UDZO "$EMBED_DMG" >/dev/null
         codesign --force --sign - "$EMBED_DMG"
