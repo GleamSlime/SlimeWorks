@@ -7,6 +7,7 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/node/node_log_reporter.dart';
 import 'package:get_it/get_it.dart';
 import 'package:slime_works/components/node/node_switcher_button.dart';
+import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
@@ -52,6 +53,11 @@ class SentryLogScreen extends StatefulWidget {
 
 class _SentryLogScreenState extends State<SentryLogScreen>
     with TickerProviderStateMixin, WidgetsBindingObserver {
+  static const List<AppTabItem> _contextualTabs = <AppTabItem>[
+    AppTabItem(label: '日志列表', icon: StrokeIcons.listAlt),
+    AppTabItem(label: '统计', icon: StrokeIcons.insights),
+  ];
+
   SentryLogViewModel? _viewModel;
   AppLogViewModel? _appLogViewModel;
   late DeviceLogViewModel _deviceLogViewModel;
@@ -175,6 +181,22 @@ class _SentryLogScreenState extends State<SentryLogScreen>
 
   @override
   Widget build(BuildContext context) {
+    final controller = _tabController;
+    if (widget.deviceOnly || controller == null) {
+      return _buildPage(context, usesContextualNav: false);
+    }
+    return MobileContextualNav(
+      items: _contextualTabs,
+      controller: controller,
+      builder: (BuildContext context, bool usesContextualNav) =>
+          _buildPage(context, usesContextualNav: usesContextualNav),
+    );
+  }
+
+  Widget _buildPage(
+    BuildContext context, {
+    required bool usesContextualNav,
+  }) {
     final m = AppTheme.metrics;
     final theme = Theme.of(context);
     final s = AppSemantic.of(context);
@@ -262,8 +284,10 @@ class _SentryLogScreenState extends State<SentryLogScreen>
                             viewModel: _viewModel!,
                             onFilterChanged: () => _viewModel!.applyFilter(),
                           ),
-                          _buildTabBar(context, m),
-                          SizedBox(height: m.kSpace12),
+                          if (!usesContextualNav) ...[
+                            _buildTabBar(context, m),
+                            SizedBox(height: m.kSpace12),
+                          ],
                           Expanded(
                             child: TabBarView(
                               controller: _tabController!,
@@ -291,10 +315,7 @@ class _SentryLogScreenState extends State<SentryLogScreen>
         alignment: Alignment.centerLeft,
         child: AppPillTabBar(
           controller: _tabController!,
-          items: const <AppTabItem>[
-            AppTabItem(label: '日志列表', icon: StrokeIcons.listAlt),
-            AppTabItem(label: '统计', icon: StrokeIcons.insights),
-          ],
+          items: _contextualTabs,
         ),
       ),
     );
