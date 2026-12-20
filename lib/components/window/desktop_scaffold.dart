@@ -146,7 +146,11 @@ class _DesktopScaffoldState extends State<DesktopScaffold> with WindowListener {
     }
     _windowFrameWorker = ever<bool>(
       provider.isMobile,
-      (mobile) => unawaited(DesktopWindowFrame.sync(narrowMobile: mobile)),
+      (mobile) {
+        unawaited(DesktopWindowFrame.sync(narrowMobile: mobile));
+        // 窄窗移动模式要同步切换根壳底色（实心画布），触发重建让 build 重新取值。
+        if (mounted) setState(() {});
+      },
     );
   }
 
@@ -245,8 +249,10 @@ class _DesktopScaffoldState extends State<DesktopScaffold> with WindowListener {
     final bool liveFrost =
         LiveFrost.supported &&
         getIt<DesktopScreenProvider>().liveFrostActive.value;
+    // 窄屏移动模式（含桌面端拖窄窗口）同样铺实心画布，避免系统缩略图截出透明留边。
+    final bool narrowMobile = getIt<DesktopScreenProvider>().isMobile.value;
     final bool bleedThroughWindow =
-        (WindowGlass.sidebar || liveFrost) && !isMobile;
+        (WindowGlass.sidebar || liveFrost) && !isMobile && !narrowMobile;
     return Material(
       color: bleedThroughWindow
           ? Colors.transparent
