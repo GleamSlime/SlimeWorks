@@ -470,10 +470,34 @@ class _MobileGlobalNavigationState extends State<_MobileGlobalNavigation> {
         onTap: (index) => navigateMobileTab(context, index, router: _router),
       ),
     );
-    if (!visible) {
-      return const SizedBox(key: ValueKey('mobile-bottom-nav-hidden'));
+    final reduceMotion = MediaQuery.maybeReduceMotionOf(context) ?? false;
+    if (reduceMotion) {
+      // 减少动态效果时直接切换终态，不做过渡动画。
+      return visible
+          ? KeyedSubtree(key: const ValueKey('mobile-bottom-nav'), child: nav)
+          : const SizedBox(key: ValueKey('mobile-bottom-nav-hidden'));
     }
-    return KeyedSubtree(key: const ValueKey('mobile-bottom-nav'), child: nav);
+    return AnimatedSwitcher(
+      duration: AppMotion.base,
+      reverseDuration: AppMotion.fast,
+      switchInCurve: AppMotion.decelerate,
+      switchOutCurve: AppMotion.accelerate,
+      layoutBuilder: (currentChild, previousChildren) => Stack(
+        alignment: Alignment.bottomCenter,
+        children: <Widget>[
+          ...previousChildren,
+          ?currentChild,
+        ],
+      ),
+      transitionBuilder: (child, animation) => SizeTransition(
+        sizeFactor: animation,
+        alignment: Alignment.bottomCenter,
+        child: FadeTransition(opacity: animation, child: child),
+      ),
+      child: visible
+          ? KeyedSubtree(key: const ValueKey('mobile-bottom-nav'), child: nav)
+          : const SizedBox(key: ValueKey('mobile-bottom-nav-hidden')),
+    );
   }
 }
 
