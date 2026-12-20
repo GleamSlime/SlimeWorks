@@ -6,97 +6,29 @@ library;
 /// `mangaGrid*` 度量，保证数据回来时列表不会跳动。
 
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/icons/draw_icon.dart';
+import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_skeleton.dart';
+import 'package:slime_works/pages/manga/components/manga_card_skeleton.dart';
 import 'package:slime_works/pages/manga/components/manga_comic_card_layout.dart';
+import 'package:slime_works/pages/manga/components/manga_home_sections.dart';
 
-/// 单张漫画卡片骨架，与 [MangaComicCard] 共用同一条卡片布局。
-class MangaComicCardSkeleton extends StatelessWidget {
-  const MangaComicCardSkeleton({super.key, this.index = 0});
-
-  final int index;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = appMetrics;
-    final titleBarHeight = (mangaCardTitleStyle(context).fontSize ?? 13) * 0.64;
-    final authorBarHeight =
-        (mangaCardAuthorStyle(context).fontSize ?? 11) * 0.62;
-    final metaBarHeight = (mangaCardMetaStyle(context).fontSize ?? 10) * 0.62;
-    return MangaComicCardLayout(
-      cover: const SkeletonLine(
-        width: double.infinity,
-        height: double.infinity,
-        radius: BorderRadius.zero,
-      ),
-      finishedBadge: SizedBox(
-        width: scaleW(28),
-        height: scaleW(14),
-        child: SkeletonLine(
-          width: double.infinity,
-          height: double.infinity,
-          radius: m.radiusPill,
-        ),
-      ),
-      categoryOverlay: Container(
-        padding: EdgeInsets.symmetric(
-          horizontal: m.kSpace6,
-          vertical: m.kSpace3,
-        ),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Colors.transparent, s.scrim],
-          ),
-        ),
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: SkeletonLine(width: scaleW(42), height: scaleW(7)),
-        ),
-      ),
-      title: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SkeletonLine(width: double.infinity, height: titleBarHeight),
-          FractionallySizedBox(
-            widthFactor: index.isEven ? 0.82 : 0.62,
-            child: SkeletonLine(height: titleBarHeight),
-          ),
-        ],
-      ),
-      author: Align(
-        alignment: Alignment.centerLeft,
-        child: FractionallySizedBox(
-          widthFactor: index % 3 == 0 ? 0.46 : 0.6,
-          child: SkeletonLine(height: authorBarHeight),
-        ),
-      ),
-      meta: Align(
-        alignment: Alignment.centerLeft,
-        child: FractionallySizedBox(
-          widthFactor: index % 2 == 0 ? 0.52 : 0.42,
-          child: SkeletonLine(height: metaBarHeight),
-        ),
-      ),
-    );
-  }
-}
+export 'package:slime_works/pages/manga/components/manga_card_skeleton.dart';
 
 /// 漫画封面网格骨架：列数、间距与真实网格共用 [mangaGridDelegate]。
 class MangaComicGridSkeleton extends StatelessWidget {
   const MangaComicGridSkeleton({
     super.key,
-    this.itemCount = 12,
+    this.itemCount,
     this.padding,
     this.animate = true,
   });
 
-  final int itemCount;
+  /// 占位数量；为空时按视口高度铺满首屏可见行。
+  final int? itemCount;
   final EdgeInsets? padding;
   final bool animate;
 
@@ -110,11 +42,17 @@ class MangaComicGridSkeleton extends StatelessWidget {
           constraints.maxWidth,
           resolvedPadding,
         );
+        final viewportHeight = constraints.maxHeight.isFinite
+            ? constraints.maxHeight
+            : 0.0;
+        final count =
+            itemCount ??
+            mangaFirstScreenSlotCount(context, contentWidth, viewportHeight);
         return GridView.builder(
           physics: const NeverScrollableScrollPhysics(),
           padding: resolvedPadding,
           gridDelegate: mangaGridDelegate(context, contentWidth),
-          itemCount: itemCount,
+          itemCount: count,
           itemBuilder: (context, index) => MangaComicCardSkeleton(index: index),
         );
       },
@@ -123,74 +61,46 @@ class MangaComicGridSkeleton extends StatelessWidget {
   }
 }
 
-/// 漫画首页骨架：精选集合横排 + 随机推荐网格，区块顺序与真实首页一致。
+/// 漫画首页骨架：精选推荐 + 随机推荐网格，区块顺序与真实首页一致。
+///
+/// 只保留一个推荐集占位（与首页首屏实际集合数一致），随机网格按视口
+/// 槽位铺满可见行，避免数据回来后少一行或多一行造成位移。
 class MangaHomeSkeleton extends StatelessWidget {
   const MangaHomeSkeleton({super.key});
 
   @override
   Widget build(BuildContext context) {
     final m = appMetrics;
-    final collectionWidth = mangaCollectionCardWidth(context);
-    final rowHeight = mangaCollectionRowHeight(context);
     return AppSkeleton(
       child: CustomScrollView(
+        key: const ValueKey('manga-home-skeleton'),
         physics: const NeverScrollableScrollPhysics(),
         slivers: [
-          _homeSectionHeader(context, showTrailing: false),
           SliverToBoxAdapter(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (var section = 0; section < 2; section++) ...[
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      m.kSpace16,
-                      m.kSpace8,
-                      m.kSpace16,
-                      m.kSpace6,
-                    ),
-                    child: SkeletonLine(
-                      width: scaleW(88),
-                      height: m.fontSize13,
-                    ),
-                  ),
-                  SizedBox(
-                    height: rowHeight,
-                    child: ListView.separated(
-                      physics: const NeverScrollableScrollPhysics(),
-                      scrollDirection: Axis.horizontal,
-                      padding: EdgeInsets.symmetric(
-                        horizontal: m.kSpace16,
-                        vertical: m.kSpace4,
-                      ),
-                      itemCount: 4,
-                      separatorBuilder: (_, _) => SizedBox(width: m.kSpace10),
-                      itemBuilder: (context, index) => SizedBox(
-                        width: collectionWidth,
-                        child: MangaComicCardSkeleton(
-                          index: section * 4 + index,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+                const MangaSectionHeader(title: '精选推荐', skeleton: true),
+                const MangaCollectionSection(title: '推荐集', skeleton: true),
+                MangaSectionHeader(
+                  title: '随机推荐',
+                  skeleton: true,
+                  onRefresh: () {},
+                ),
               ],
             ),
           ),
-          _homeSectionHeader(context, showTrailing: true),
           SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              m.kSpace16,
-              m.kSpace4,
-              m.kSpace16,
-              m.kSpace8,
-            ),
+            padding: mangaComicGridPadding(context),
             sliver: SliverLayoutBuilder(
               builder: (context, constraints) => SliverGrid(
                 delegate: SliverChildBuilderDelegate(
-                  (context, index) =>
-                      MangaComicCardSkeleton(index: index + 8),
-                  childCount: 12,
+                  (context, index) => MangaComicCardSkeleton(index: index),
+                  childCount: mangaFirstScreenSlotCount(
+                    context,
+                    constraints.crossAxisExtent,
+                    constraints.remainingPaintExtent,
+                  ),
                 ),
                 gridDelegate: mangaGridDelegate(
                   context,
@@ -201,42 +111,6 @@ class MangaHomeSkeleton extends StatelessWidget {
           ),
           SliverToBoxAdapter(child: SizedBox(height: m.kSpace24)),
         ],
-      ),
-    );
-  }
-
-  Widget _homeSectionHeader(
-    BuildContext context, {
-    required bool showTrailing,
-  }) {
-    final m = appMetrics;
-    return SliverToBoxAdapter(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          m.kSpace16,
-          m.kSpace20,
-          m.kSpace16,
-          m.kSpace4,
-        ),
-        child: Row(
-          children: [
-            SkeletonLine(
-              width: m.kSpace4,
-              height: m.kSpace20,
-              radius: m.radiusPill,
-            ),
-            SizedBox(width: m.kSpace10),
-            SkeletonLine(width: scaleW(72), height: m.fontSize15 * 0.72),
-            if (showTrailing) ...[
-              const Spacer(),
-              SkeletonLine(
-                width: scaleW(64),
-                height: m.kSpace32,
-                radius: m.radiusPill,
-              ),
-            ],
-          ],
-        ),
       ),
     );
   }
@@ -251,6 +125,7 @@ class MangaFavouritesSkeleton extends StatelessWidget {
     final m = appMetrics;
     return AppSkeleton(
       child: Column(
+        key: const ValueKey('manga-favourites-skeleton'),
         children: [
           Padding(
             padding: EdgeInsets.fromLTRB(
@@ -266,27 +141,45 @@ class MangaFavouritesSkeleton extends StatelessWidget {
                     spacing: m.kSpace8,
                     runSpacing: m.kSpace8,
                     children: [
-                      SkeletonLine(
-                        width: scaleW(68),
-                        height: m.kSpace32,
+                      SkeletonMask(
+                        placeholder: ChoiceChip(
+                          label: const Text('新到旧'),
+                          selected: false,
+                          onSelected: (_) {},
+                        ),
+                        widthFactor: 0.86,
                         radius: m.radiusPill,
                       ),
-                      SkeletonLine(
-                        width: scaleW(52),
-                        height: m.kSpace32,
+                      SkeletonMask(
+                        placeholder: ChoiceChip(
+                          label: const Text('热门'),
+                          selected: false,
+                          onSelected: (_) {},
+                        ),
+                        widthFactor: 0.86,
                         radius: m.radiusPill,
                       ),
                     ],
                   ),
                 ),
                 SizedBox(width: m.kSpace8),
-                SkeletonLine(width: m.kSpace56, height: m.fontSize11),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: m.kSpace56),
+                  child: SkeletonMask(
+                    placeholder: Text(
+                      '00 部',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.caption(context),
+                    ),
+                    widthFactor: 0.72,
+                  ),
+                ),
               ],
             ),
           ),
           Expanded(
             child: MangaComicGridSkeleton(
-              itemCount: 15,
               padding: EdgeInsets.fromLTRB(
                 m.kSpace16,
                 0,
@@ -310,61 +203,86 @@ class MangaHistorySkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppSemantic.of(context);
     final m = appMetrics;
-    final titleBarHeight = (AppTextStyles.rowTitle(context).fontSize ?? 13) * 0.64;
-    final epsBarHeight = m.fontSize12 * 0.62;
-    final timeBarHeight = m.fontSize11 * 0.6;
     return AppSkeleton(
       child: ListView.builder(
+        key: const ValueKey('manga-history-skeleton'),
         physics: const NeverScrollableScrollPhysics(),
         padding: EdgeInsets.symmetric(vertical: m.kSpace8),
         itemCount: itemCount,
-        itemBuilder: (context, index) => Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: m.kSpace16,
-            vertical: m.kSpace8,
-          ),
-          child: Row(
-            children: [
-              SkeletonLine(
-                width: scaleW(52),
-                height: scaleW(72),
-                radius: m.radius6,
-              ),
-              SizedBox(width: m.kSpace12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SkeletonLine(
+        itemBuilder: (context, index) {
+          final row = Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: m.kSpace16,
+              vertical: m.kSpace8,
+            ),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: m.radius6,
+                  child: SizedBox(
+                    width: scaleW(52),
+                    height: scaleW(72),
+                    child: const SkeletonLine(
                       width: double.infinity,
-                      height: titleBarHeight,
+                      height: double.infinity,
+                      radius: BorderRadius.zero,
                     ),
-                    if (index % 2 == 0) ...[
-                      SizedBox(height: m.kSpace3),
-                      FractionallySizedBox(
-                        widthFactor: 0.6,
-                        child: SkeletonLine(height: titleBarHeight),
+                  ),
+                ),
+                SizedBox(width: m.kSpace12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SkeletonMask(
+                        placeholder: Text(
+                          '示例漫画标题',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.rowTitle(context),
+                        ),
+                        widthFactor: index.isEven ? 0.8 : 0.62,
+                      ),
+                      SizedBox(height: m.kSpace4),
+                      SkeletonMask(
+                        placeholder: Text(
+                          '第 1 话',
+                          style: AppTextStyles.role(
+                            context,
+                            fontSize: m.fontSize12,
+                            color: s.accentText,
+                          ),
+                        ),
+                        widthFactor: 0.56,
+                      ),
+                      SizedBox(height: m.kSpace4),
+                      SkeletonMask(
+                        placeholder: Text(
+                          '刚刚',
+                          style: AppTextStyles.caption(context),
+                        ),
+                        widthFactor: 0.5,
                       ),
                     ],
-                    SizedBox(height: m.kSpace5),
-                    SkeletonLine(
-                      width: scaleW(88),
-                      height: epsBarHeight,
-                    ),
-                    SizedBox(height: m.kSpace5),
-                    SkeletonLine(
-                      width: scaleW(48),
-                      height: timeBarHeight,
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-              SizedBox(width: m.kSpace8),
-              SkeletonCircle(size: m.iconSize16),
-            ],
-          ),
-        ),
+                SkeletonSlot(
+                  placeholder: IconButton(
+                    icon: DrawIcon(
+                      StrokeIcons.close,
+                      size: m.iconSize16,
+                    ),
+                    onPressed: () {},
+                  ),
+                  child: Center(child: SkeletonCircle(size: m.iconSize16)),
+                ),
+              ],
+            ),
+          );
+          return row;
+        },
       ),
     );
   }

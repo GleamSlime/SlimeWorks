@@ -1,5 +1,7 @@
 // Manga 主页 ViewModel
 
+import 'dart:async';
+
 import 'package:get/get.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/manga_error_text.dart';
@@ -16,6 +18,10 @@ class MangaHomeViewModel extends BaseViewModel {
   /// 随机漫画
   final RxList<MangaComic> randomComics = <MangaComic>[].obs;
 
+  /// 两个区块是否已得到结果，用于部分数据到达时按区块替换骨架。
+  final RxBool collectionsLoaded = false.obs;
+  final RxBool randomLoaded = false.obs;
+
   /// 当前用户
   Rx<MangaUser?> currentUser = Rx<MangaUser?>(null);
 
@@ -29,22 +35,36 @@ class MangaHomeViewModel extends BaseViewModel {
   Future<void> onInitAsync() async {
     await super.onInitAsync();
     currentUser.value = _service.currentUser;
-    await loadHomeData();
+    if (!isLoggedIn) return;
+    // 首屏先展示骨架，两个区块各自返回后分别替换，避免整页闪现。
+    unawaited(loadHomeData());
   }
 
-  /// 加载主页数据
+  /// 加载主页数据：推荐集合与随机推荐独立回填，已加载区块先出现。
   Future<void> loadHomeData() async {
     if (!isLoggedIn) return;
     setLoading(true);
+    if (collections.isEmpty) collectionsLoaded.value = false;
+    if (randomComics.isEmpty) randomLoaded.value = false;
     try {
-      final results = await Future.wait([_service.getCollections(), _service.getRandomComics()]);
-      collections.value = results[0] as List<MangaCollection>;
-      randomComics.value = results[1] as List<MangaComic>;
+      await Future.wait<void>([
+        _service.getCollections().then<void>((value) {
+          collections.value = value;
+          collectionsLoaded.value = true;
+        }),
+        _service.getRandomComics().then<void>((value) {
+          randomComics.value = value;
+          randomLoaded.value = true;
+        }),
+      ]);
       clearError();
       _prefetchCovers();
     } catch (e) {
       setError(MangaErrorText.describe(e));
     } finally {
+      // 任一区块失败也要结束占位，剩余内容仍按已加载区块展示。
+      collectionsLoaded.value = true;
+      randomLoaded.value = true;
       setLoading(false);
     }
   }

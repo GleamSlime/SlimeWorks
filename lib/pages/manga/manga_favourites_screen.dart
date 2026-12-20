@@ -20,6 +20,7 @@ import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/glass_menu.dart';
 import 'package:slime_works/core/viewmodels/base_page.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/components/common/error_banner.dart';
@@ -148,7 +149,12 @@ class _MangaFavouritesScreenState
     return Obx(() {
       final error = viewModel.refreshError.value;
       if (viewModel.isLoading && viewModel.comics.isEmpty) {
-        return buildLoadingSkeleton(context);
+        return SkeletonSwitcher(
+          child: KeyedSubtree(
+            key: const ValueKey('manga-favourites-loading'),
+            child: buildLoadingSkeleton(context),
+          ),
+        );
       }
       if (viewModel.comics.isEmpty) {
         if (error != null) {
@@ -207,18 +213,21 @@ class _MangaFavouritesScreenState
         );
       }
 
-      return Column(
-        children: [
-          if (error != null)
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                metrics.kSpace16,
-                metrics.kSpace12,
-                metrics.kSpace16,
-                0,
-              ),
-              child: ErrorBanner(message: error, onRetry: viewModel.reload),
-            ),
+      return SkeletonSwitcher(
+        child: KeyedSubtree(
+          key: const ValueKey('manga-favourites-content'),
+          child: Column(
+            children: [
+              if (error != null)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    metrics.kSpace16,
+                    metrics.kSpace12,
+                    metrics.kSpace16,
+                    0,
+                  ),
+                  child: ErrorBanner(message: error, onRetry: viewModel.reload),
+                ),
           Expanded(
             child: AppPullRefresh(
               onRefresh: viewModel.reload,
@@ -336,7 +345,9 @@ class _MangaFavouritesScreenState
               ),
             ),
           ),
-        ],
+            ],
+          ),
+        ),
       );
     });
   }

@@ -128,6 +128,12 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>>
   Widget buildLoadingContent(BuildContext context) =>
       buildLoadingSkeleton(context);
 
+  /// 首屏 loading / error 切换到正文时是否整页交叉淡入。
+  ///
+  /// 加载态与正文共用同一页面外壳的页面应返回 false，避免交叉淡入期间
+  /// 同时存在两份相同 key 的外壳。
+  bool get animateInitTransition => true;
+
   /// 初始化失败后，已有内容是否仍可展示。默认失败页保留重试入口。
   bool get keepContentOnInitError => false;
 
@@ -401,73 +407,91 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>>
     );
   }
 
+  /// 按页面配置决定是否给首屏状态切换套整页交叉淡入。
+  Widget _withInitTransition(String key, Widget child) {
+    if (!animateInitTransition) return child;
+    return SkeletonSwitcher(
+      child: KeyedSubtree(key: ValueKey(key), child: child),
+    );
+  }
+
   /// 构建页面主体
   Widget _buildBody(BuildContext context) {
     // 显示初始化错误页面；已有旧数据时由页面内联提示承接，保留可操作性。
     if (_pageInitState == PageInitState.error &&
         showErrorPageOnInitFailed &&
         !(keepContentOnInitError && hasDisplayableContent)) {
-      return buildErrorPage(context, _initErrorMessage ?? '未知错误');
+      return _withInitTransition(
+        'base-page-error',
+        buildErrorPage(context, _initErrorMessage ?? '未知错误'),
+      );
     }
 
     // 首屏按真实内容结构展示骨架；慢请求只补充说明，不换成整页转圈。
     if (_pageInitState == PageInitState.loading &&
         !(keepContentOnInitError && hasDisplayableContent)) {
-      return Column(
-        children: [
-          Expanded(child: buildLoadingContent(context)),
-          if (_slowLoad)
-            SafeArea(
-              top: false,
-              child: Padding(
-                padding: EdgeInsets.only(bottom: AppTheme.metrics.kSpace12),
-                child: Text(
-                  '网络响应较慢，正在等待数据…',
-                  style: Theme.of(context).textTheme.bodySmall,
+      return _withInitTransition(
+        'base-page-loading',
+        Column(
+          children: [
+            Expanded(child: buildLoadingContent(context)),
+            if (_slowLoad)
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    bottom: AppTheme.metrics.kSpace12,
+                  ),
+                  child: Text(
+                    '网络响应较慢，正在等待数据…',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       );
     }
 
     // 初始化成功，显示正常内容
-    return GetBuilder<VM>(
-      tag: viewModelTag,
-      init: viewModel,
-      builder: (_) {
-        // ViewModel 的一次性错误统一进入顶部 Toast；按 VM 实例去重，
-        // 避免多个 GetBuilder 或下一帧重建重复弹出同一条错误。
-        final errorMessage = viewModel.errorMessage;
-        if (errorMessage != null) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted || viewModel.errorMessage != errorMessage) return;
-            AppFeedback.error(
-              errorMessage,
-              key: 'base-page-error-${identityHashCode(viewModel)}',
-            );
-            viewModel.clearError();
-          });
-        }
+    return _withInitTransition(
+      'base-page-content',
+      GetBuilder<VM>(
+        tag: viewModelTag,
+        init: viewModel,
+        builder: (_) {
+          // ViewModel 的一次性错误统一进入顶部 Toast；按 VM 实例去重，
+          // 避免多个 GetBuilder 或下一帧重建重复弹出同一条错误。
+          final errorMessage = viewModel.errorMessage;
+          if (errorMessage != null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted || viewModel.errorMessage != errorMessage) return;
+              AppFeedback.error(
+                errorMessage,
+                key: 'base-page-error-${identityHashCode(viewModel)}',
+              );
+              viewModel.clearError();
+            });
+          }
 
-        // 刷新时保留已有内容，顶部细进度条表示请求仍在进行，避免整页闪烁。
-        final content = buildContent(context);
-        if (viewModel.isLoading) {
+          // 刷新时保留已有内容，顶部细进度条表示请求仍在进行，避免整页闪烁。
+          // 始终保留同一 Stack 结构，loading 切换不重建内容子树，骨架才能持续淡出。
+          final content = buildContent(context);
           return Stack(
+            fit: StackFit.expand,
             children: [
-              Positioned.fill(child: content),
-              const Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: LinearProgressIndicator(minHeight: 2),
-              ),
+              content,
+              if (viewModel.isLoading)
+                const Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: LinearProgressIndicator(minHeight: 2),
+                ),
             ],
           );
-        }
-
-        return content;
-      },
+        },
+      ),
     );
   }
 }

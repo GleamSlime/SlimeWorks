@@ -6,14 +6,13 @@ import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/pages/manga/components/manga_login_dialog.dart';
-import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
-import 'package:slime_works/core/widgets/section_header.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
-
-const String _kDefaultCdnIp = '104.18.227.172';
+import 'package:slime_works/pages/settings/components/manga_settings_layout.dart';
+import 'package:slime_works/pages/settings/components/manga_settings_skeleton.dart';
 
 /// Manga 设置 Tab
 ///
@@ -44,14 +43,6 @@ class _MangaSettingsTabState extends State<MangaSettingsTab> {
   final Map<MangaChannelMode, int?> _latencyMap = {};
   bool _testingAll = false;
 
-  static const List<String> _imageServers = [
-    'storage1.picacomic.com',
-    's3.picacomic.com',
-    's2.picacomic.com',
-    'storage-b.picacomic.com',
-    'storage.diwodiwo.xyz',
-  ];
-
   @override
   void initState() {
     super.initState();
@@ -70,7 +61,7 @@ class _MangaSettingsTabState extends State<MangaSettingsTab> {
       _channel = channel;
       _customIpCtrl.text = (channel == MangaChannelMode.cdnIp && customIp.isNotEmpty)
           ? customIp
-          : _kDefaultCdnIp;
+          : kMangaDefaultCdnIp;
       _relayAddrCtrl.text = relayAddr;
       _proxyCtrl.text = proxy;
       _imageServer = imageServer.isEmpty ? 'storage1.picacomic.com' : imageServer;
@@ -88,7 +79,7 @@ class _MangaSettingsTabState extends State<MangaSettingsTab> {
 
   Future<void> _applyChannel(MangaChannelMode mode) async {
     if (mode == MangaChannelMode.cdnIp && _customIpCtrl.text.trim().isEmpty) {
-      _customIpCtrl.text = _kDefaultCdnIp;
+      _customIpCtrl.text = kMangaDefaultCdnIp;
     }
     setState(() => _channel = mode);
     final customIp = mode == MangaChannelMode.lanRelay
@@ -138,39 +129,40 @@ class _MangaSettingsTabState extends State<MangaSettingsTab> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
 
-    return ListView(
-      padding: mobileContentPadding(
-        context,
-        EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace16),
-      ),
-      children: [
+    return SkeletonSwitcher(
+      child: _loading
+          ? const KeyedSubtree(
+              key: ValueKey('manga-settings-loading'),
+              child: MangaSettingsSkeleton(),
+            )
+          : KeyedSubtree(
+              key: const ValueKey('manga-settings-content'),
+              child: ListView(
+                padding: mangaSettingsListPadding(context),
+                children: [
         // ─── 账号 ─────────────────────────────────────────────
-        SectionBadgeTitle(
+        const MangaSettingsSectionTitle(
           '账号',
           icon: StrokeIcons.personOutline,
-          padding: EdgeInsets.only(bottom: m.kSpace8),
         ),
-        _AccountCard(service: _service, onChanged: () => setState(() {})),
+        _AccountCard(
+          key: const ValueKey('manga-settings-account-card'),
+          service: _service,
+          onChanged: () => setState(() {}),
+        ),
 
         SizedBox(height: m.kSpace20),
 
         // ─── API 分流 ──────────────────────────────────────────
-        SectionBadgeTitle(
+        const MangaSettingsSectionTitle(
           'API 分流',
           icon: StrokeIcons.altRoute,
-          padding: EdgeInsets.only(bottom: m.kSpace8),
         ),
-        Card(
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: EdgeInsets.all(m.kSpace12),
+        MangaSettingsCardShell(
+            key: const ValueKey('manga-settings-api-card'),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -236,7 +228,7 @@ class _MangaSettingsTabState extends State<MangaSettingsTab> {
                                   controller: _customIpCtrl,
                                   decoration: const InputDecoration(
                                     labelText: 'CDN IP 地址',
-                                    hintText: _kDefaultCdnIp,
+                                    hintText: kMangaDefaultCdnIp,
                                     isDense: true,
                                     border: OutlineInputBorder(),
                                   ),
@@ -300,26 +292,21 @@ class _MangaSettingsTabState extends State<MangaSettingsTab> {
               ],
             ),
           ),
-        ),
 
         SizedBox(height: m.kSpace20),
 
         // ─── 代理 ──────────────────────────────────────────────
-        SectionBadgeTitle(
+        const MangaSettingsSectionTitle(
           '代理（使用分流时通常无需设置）',
           icon: StrokeIcons.vpnLock,
-          padding: EdgeInsets.only(bottom: m.kSpace8),
         ),
-        Card(
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: EdgeInsets.all(m.kSpace12),
+        MangaSettingsCardShell(
+            key: const ValueKey('manga-settings-proxy-card'),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '支持 HTTP 代理（http://host:port）或 SOCKS5 代理（socks5://host:port）。'
-                  '清空后保存以禁用代理。',
+                  kMangaProxySectionDescription,
                   style: AppTextStyles.role(
                     context,
                     fontSize: m.fontSize12,
@@ -348,25 +335,21 @@ class _MangaSettingsTabState extends State<MangaSettingsTab> {
               ],
             ),
           ),
-        ),
 
         SizedBox(height: m.kSpace20),
 
         // ─── 图片服务器 ─────────────────────────────────────────
-        SectionBadgeTitle(
+        const MangaSettingsSectionTitle(
           '图片服务器',
           icon: StrokeIcons.image,
-          padding: EdgeInsets.only(bottom: m.kSpace8),
         ),
-        Card(
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: EdgeInsets.all(m.kSpace12),
+        MangaSettingsCardShell(
+            key: const ValueKey('manga-settings-image-server-card'),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '当某个服务器访问缓慢时可以切换。通常 storage1 或 s3 速度较快。',
+                  kMangaImageServerSectionDescription,
                   style: AppTextStyles.role(
                     context,
                     fontSize: m.fontSize12,
@@ -380,7 +363,7 @@ class _MangaSettingsTabState extends State<MangaSettingsTab> {
                   onChanged: (v) => v != null ? _applyImageServer(v) : null,
                   child: Column(
                     children: [
-                      for (final server in _imageServers)
+                      for (final server in kMangaImageServers)
                         RadioListTile<String>(title: Text(server), value: server, dense: true),
                     ],
                   ),
@@ -388,10 +371,11 @@ class _MangaSettingsTabState extends State<MangaSettingsTab> {
               ],
             ),
           ),
-        ),
 
         SizedBox(height: m.kSpace20),
-      ],
+                ],
+              ),
+            ),
     );
   }
 }
@@ -402,7 +386,11 @@ class _AccountCard extends StatelessWidget {
   final MangaService service;
   final VoidCallback onChanged;
 
-  const _AccountCard({required this.service, required this.onChanged});
+  const _AccountCard({
+    super.key,
+    required this.service,
+    required this.onChanged,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -502,15 +490,6 @@ class _ChannelRadioTile extends StatelessWidget {
 
   const _ChannelRadioTile({required this.mode, this.latency});
 
-  static const _subtitles = {
-    MangaChannelMode.direct: '标准 DNS 解析，网络环境良好时使用',
-    MangaChannelMode.channel2: 'IP 直连 104.21.91.145（Cloudflare 节点，推荐）',
-    MangaChannelMode.channel3: 'IP 直连 188.114.98.153（Cloudflare 节点）',
-    MangaChannelMode.cdnIp: '自定义 CDN IP，可填入获取的节点地址',
-    MangaChannelMode.jpProxy: '反代节点 bika-api.jpacg.cc（JP）',
-    MangaChannelMode.usProxy: '反代节点 bika2-api.jpacg.cc（US）',
-  };
-
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
@@ -556,7 +535,7 @@ class _ChannelRadioTile extends StatelessWidget {
 
     return RadioListTile<MangaChannelMode>(
       title: Text(mode.label),
-      subtitle: Text(_subtitles[mode] ?? ''),
+      subtitle: Text(kMangaChannelSubtitles[mode] ?? ''),
       value: mode,
       dense: true,
       secondary: trailing,
