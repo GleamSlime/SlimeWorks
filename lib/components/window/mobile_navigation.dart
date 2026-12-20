@@ -13,6 +13,7 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/platform/native_glass.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
 
 /// 移动端四个主落点。
 ///
@@ -138,6 +139,25 @@ String mobileNavLocationForConfiguration(RouteMatchList? configuration) {
   return configuration.last.matchedLocation;
 }
 
+/// 在构建/布局阶段触发时延后到帧尾通知，避免 build 期间 setState。
+class _SafeNotify {
+  bool _pending = false;
+
+  void call(VoidCallback notify) {
+    final binding = SchedulerBinding.instance;
+    if (binding.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      if (_pending) return;
+      _pending = true;
+      binding.addPostFrameCallback((_) {
+        _pending = false;
+        notify();
+      });
+      return;
+    }
+    notify();
+  }
+}
+
 /// 记录覆盖在根页之上的普通路由，供底栏判断嵌套/根 Navigator 是否压着详情。
 class MobileNavRouteSignal extends ChangeNotifier {
   MobileNavRouteSignal._();
@@ -146,25 +166,13 @@ class MobileNavRouteSignal extends ChangeNotifier {
   static final MobileNavRouteSignal shared = MobileNavRouteSignal._();
 
   final Set<Route<dynamic>> _overlayRoutes = <Route<dynamic>>{};
-  bool _pendingNotify = false;
+  final _SafeNotify _safeNotify = _SafeNotify();
 
   bool _isOverlay(Route<dynamic> route) =>
       route is! PopupRoute && !route.isFirst;
 
   /// 构建/布局阶段触发的 Navigator 回调延后到帧尾，避免 build 期间 setState。
-  void _scheduleNotify() {
-    final binding = SchedulerBinding.instance;
-    if (binding.schedulerPhase == SchedulerPhase.persistentCallbacks) {
-      if (_pendingNotify) return;
-      _pendingNotify = true;
-      binding.addPostFrameCallback((_) {
-        _pendingNotify = false;
-        notifyListeners();
-      });
-      return;
-    }
-    notifyListeners();
-  }
+  void _scheduleNotify() => _safeNotify(notifyListeners);
 
   void _recordPush(Route<dynamic> route) {
     if (_isOverlay(route) && _overlayRoutes.add(route)) _scheduleNotify();
@@ -235,6 +243,267 @@ class MobileNavRouteObserver extends NavigatorObserver {
     if (!identical(topRoute, previousTopRoute)) {
       _signal._notifyTopChanged();
     }
+  }
+}
+
+/// 标记当前子树位于移动端外壳内，供页面判断是否交给外壳渲染 contextual nav。
+class MobileShellScope extends InheritedWidget {
+  const MobileShellScope({super.key, required super.child});
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<MobileShellScope>() != null;
+
+  @override
+  bool updateShouldNotify(MobileShellScope oldWidget) => false;
+}
+
+/// 页面声明的底部 contextual nav 配置。
+@immutable
+class MobileContextualNavConfig {
+  const MobileContextualNavConfig({
+    required this.items,
+    this.selectedIndex,
+    this.onSelected,
+    this.controller,
+  });
+
+  final List<AppTabItem> items;
+  final int? selectedIndex;
+  final ValueChanged<int>? onSelected;
+  final TabController? controller;
+
+  /// 只有底栏容量内（2–4 项）且有明确交互来源的声明才生效。
+  bool get isValid =>
+      items.length >= 2 &&
+      items.length <= 4 &&
+      (controller != null || (selectedIndex != null && onSelected != null));
+
+  bool sameAs(MobileContextualNavConfig other) {
+    if (selectedIndex != other.selectedIndex ||
+        !identical(controller, other.controller) ||
+        onSelected != other.onSelected ||
+        items.length != other.items.length) {
+      return false;
+    }
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].label != other.items[i].label ||
+          items[i].icon != other.items[i].icon ||
+          items[i].key != other.items[i].key) {
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
+class _MobileContextualNavEntry {
+  const _MobileContextualNavEntry({
+    required this.location,
+    required this.active,
+    required this.config,
+  });
+
+  final String location;
+  final bool active;
+  final MobileContextualNavConfig config;
+}
+
+/// 收集页面声明的少量页签，供移动端外壳按当前路由解析唯一的 contextual nav。
+class MobileContextualNavRegistry extends ChangeNotifier {
+  MobileContextualNavRegistry._();
+
+  /// 应用内共享的唯一注册表。
+  static final MobileContextualNavRegistry shared =
+      MobileContextualNavRegistry._();
+
+  final Map<Object, _MobileContextualNavEntry> _entries =
+      <Object, _MobileContextualNavEntry>{};
+  final _SafeNotify _safeNotify = _SafeNotify();
+
+  void update({
+    required Object token,
+    required String location,
+    required bool active,
+    required MobileContextualNavConfig config,
+  }) {
+    final existing = _entries[token];
+    if (existing != null &&
+        existing.location == location &&
+        existing.active == active &&
+        existing.config.sameAs(config)) {
+      return;
+    }
+    _entries[token] = _MobileContextualNavEntry(
+      location: location,
+      active: active,
+      config: config,
+    );
+    _safeNotify(notifyListeners);
+  }
+
+  void unregister(Object token) {
+    if (_entries.remove(token) != null) _safeNotify(notifyListeners);
+  }
+
+  /// 取指定路由当前有效的声明；后台保活分支不会抢占当前页。
+  MobileContextualNavConfig? configForLocation(String location) {
+    if (location.isEmpty) return null;
+    MobileContextualNavConfig? result;
+    for (final entry in _entries.values) {
+      if (entry.active &&
+          entry.location == location &&
+          entry.config.isValid) {
+        result = entry.config;
+      }
+    }
+    return result;
+  }
+}
+
+String _resolveContextualNavLocation(BuildContext context) {
+  final router = GoRouter.maybeOf(context);
+  final route = ModalRoute.of(context);
+  final configuration = router?.routerDelegate.currentConfiguration;
+  if (router == null || route == null || route.settings is! Page<Object?>) {
+    return configuration == null || configuration.isEmpty
+        ? ''
+        : configuration.last.matchedLocation;
+  }
+  try {
+    return GoRouterState.of(context).matchedLocation;
+  } on Object {
+    return configuration == null || configuration.isEmpty
+        ? ''
+        : configuration.last.matchedLocation;
+  }
+}
+
+/// 页面声明自己的少量 tabs：移动端外壳渲染为底部 contextual nav，顶部 tabs 由页面隐藏。
+class MobileContextualNav extends StatefulWidget {
+  const MobileContextualNav({
+    super.key,
+    required this.items,
+    this.selectedIndex,
+    this.onSelected,
+    this.controller,
+    required this.builder,
+  }) : assert(
+         controller != null || (selectedIndex != null && onSelected != null),
+         '必须提供 controller，或同时提供 selectedIndex 与 onSelected',
+       );
+
+  final List<AppTabItem> items;
+  final int? selectedIndex;
+  final ValueChanged<int>? onSelected;
+  final TabController? controller;
+
+  /// [usesContextualNav] 为 true 时页面不再绘制顶部 tabs，由外壳底部接管。
+  final Widget Function(BuildContext context, bool usesContextualNav) builder;
+
+  @override
+  State<MobileContextualNav> createState() => _MobileContextualNavState();
+}
+
+class _MobileContextualNavState extends State<MobileContextualNav> {
+  final Object _token = Object();
+  String _location = '';
+  bool _inShell = false;
+
+  bool get _eligible =>
+      _inShell &&
+      widget.items.length >= 2 &&
+      widget.items.length <= 4 &&
+      _location.isNotEmpty &&
+      !isMobileNavRootLocation(_location) &&
+      !shellFullscreenRouteForLocation(_location) &&
+      (widget.controller != null ||
+          (widget.selectedIndex != null && widget.onSelected != null));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _inShell = MobileShellScope.of(context);
+    _location = _resolveContextualNavLocation(context);
+    _syncRegistration();
+  }
+
+  @override
+  void didUpdateWidget(covariant MobileContextualNav oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncRegistration();
+  }
+
+  @override
+  void dispose() {
+    MobileContextualNavRegistry.shared.unregister(_token);
+    super.dispose();
+  }
+
+  void _syncRegistration() {
+    final registry = MobileContextualNavRegistry.shared;
+    if (!_eligible) {
+      registry.unregister(_token);
+      return;
+    }
+    registry.update(
+      token: _token,
+      location: _location,
+      active: true,
+      config: MobileContextualNavConfig(
+        items: widget.items,
+        selectedIndex: widget.selectedIndex,
+        onSelected: widget.onSelected,
+        controller: widget.controller,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _eligible);
+}
+
+/// 外壳底部渲染的 contextual nav：复用 [AppPillTabBar] 的数据与控制器。
+class MobileContextualNavBar extends StatelessWidget {
+  const MobileContextualNavBar({super.key, required this.config});
+
+  final MobileContextualNavConfig config;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    return Material(
+      color: AppTheme.mobileChromeColor(s.isDark),
+      child: SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 56),
+          child: Center(
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: m.kSpace12,
+                vertical: m.kSpace8,
+              ),
+              child: SizedBox(
+                width: double.infinity,
+                child: AppPillTabBar(
+                  key: const ValueKey('mobile-contextual-nav-tabs'),
+                  items: config.items,
+                  controller: config.controller,
+                  selectedIndex: config.controller == null
+                      ? config.selectedIndex
+                      : null,
+                  onSelected: config.controller == null
+                      ? config.onSelected
+                      : null,
+                  expand: true,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

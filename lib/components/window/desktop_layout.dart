@@ -324,7 +324,7 @@ class MobileLayout extends StatelessWidget {
                                   ? AppMotion.base
                                   : Duration.zero,
                               curve: AppMotion.decelerate,
-                              child: child,
+                              child: MobileShellScope(child: child),
                             ),
                           ),
                           // 悬浮播放条浮在全局底栏上方：Scaffold 在 extendBody 下把
@@ -411,6 +411,7 @@ class _MobileGlobalNavigationState extends State<_MobileGlobalNavigation> {
   void initState() {
     super.initState();
     MobileNavRouteSignal.shared.addListener(_handleRouteChanged);
+    MobileContextualNavRegistry.shared.addListener(_handleRouteChanged);
   }
 
   @override
@@ -427,6 +428,7 @@ class _MobileGlobalNavigationState extends State<_MobileGlobalNavigation> {
   void dispose() {
     _router?.routerDelegate.removeListener(_handleRouteChanged);
     MobileNavRouteSignal.shared.removeListener(_handleRouteChanged);
+    MobileContextualNavRegistry.shared.removeListener(_handleRouteChanged);
     super.dispose();
   }
 
@@ -456,27 +458,57 @@ class _MobileGlobalNavigationState extends State<_MobileGlobalNavigation> {
     final hasOverlayRoute =
         MobileNavRouteSignal.shared.hasOverlayRouteIn(rootNavigator) ||
         MobileNavRouteSignal.shared.hasOverlayRouteIn(shellNavigator);
-    final visible =
+    final isRootLocation = isMobileNavRootLocation(location);
+    final showMainNav =
         _router != null &&
         !hasOverlayRoute &&
         mobileBottomNavVisibleForLocation(
           location,
           extra: configuration?.extra,
         );
-    final nav = ValueListenableBuilder<bool>(
-      valueListenable: NativeGlass.enabled,
-      builder: (context, _, _) => MobileBottomNav(
-        location: location,
-        onTap: (index) => navigateMobileTab(context, index, router: _router),
-      ),
-    );
+    final contextualConfig =
+        _router != null &&
+            !hasOverlayRoute &&
+            !isRootLocation &&
+            !shellFullscreenRouteForLocation(location)
+        ? MobileContextualNavRegistry.shared.configForLocation(location)
+        : null;
+    final visible = showMainNav || contextualConfig != null;
+    final Widget? bar;
+    if (showMainNav) {
+      bar = ValueListenableBuilder<bool>(
+        valueListenable: NativeGlass.enabled,
+        builder: (context, _, _) => MobileBottomNav(
+          location: location,
+          onTap: (index) =>
+              navigateMobileTab(context, index, router: _router),
+        ),
+      );
+    } else if (contextualConfig != null) {
+      bar = MobileContextualNavBar(config: contextualConfig);
+    } else {
+      bar = null;
+    }
     final reduceMotion = MediaQuery.maybeReduceMotionOf(context) ?? false;
     if (reduceMotion) {
       // 减少动态效果时直接切换终态，不做过渡动画。
       return visible
-          ? KeyedSubtree(key: const ValueKey('mobile-bottom-nav'), child: nav)
+          ? KeyedSubtree(
+              key: const ValueKey('mobile-bottom-nav'),
+              child: bar!,
+            )
           : const SizedBox(key: ValueKey('mobile-bottom-nav-hidden'));
     }
+    final child = visible
+        ? KeyedSubtree(
+            key: ValueKey<String>(
+              showMainNav
+                  ? 'mobile-bottom-nav'
+                  : 'mobile-contextual-nav:$location',
+            ),
+            child: bar!,
+          )
+        : const SizedBox(key: ValueKey('mobile-bottom-nav-hidden'));
     return AnimatedSwitcher(
       duration: AppMotion.base,
       reverseDuration: AppMotion.fast,
@@ -494,9 +526,7 @@ class _MobileGlobalNavigationState extends State<_MobileGlobalNavigation> {
         alignment: Alignment.bottomCenter,
         child: FadeTransition(opacity: animation, child: child),
       ),
-      child: visible
-          ? KeyedSubtree(key: const ValueKey('mobile-bottom-nav'), child: nav)
-          : const SizedBox(key: ValueKey('mobile-bottom-nav-hidden')),
+      child: child,
     );
   }
 }
