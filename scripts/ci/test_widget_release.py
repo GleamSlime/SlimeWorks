@@ -349,5 +349,37 @@ class IosWidgetSwitchTest(unittest.TestCase):
                 wr.ios_widget_enabled()
 
 
+class DmgAttachRetryTest(unittest.TestCase):
+    def _result(self, code: int, stderr: str = "") -> subprocess.CompletedProcess:
+        return subprocess.CompletedProcess(args=["hdiutil"], returncode=code, stdout="", stderr=stderr)
+
+    def test_transient_attach_failure_is_retried(self) -> None:
+        results = [
+            self._result(1, "hdiutil: attach failed - Resource temporarily unavailable"),
+            self._result(1, "hdiutil: attach failed - Resource temporarily unavailable"),
+            self._result(0),
+        ]
+        with (
+            mock.patch.object(wr, "run", side_effect=results) as run,
+            mock.patch.object(wr.time, "sleep") as sleep,
+        ):
+            wr._attach_dmg(pathlib.Path("x.dmg"), pathlib.Path("mnt"))
+        self.assertEqual(run.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_attach_failure_after_retries_raises(self) -> None:
+        with (
+            mock.patch.object(
+                wr,
+                "run",
+                return_value=self._result(1, "hdiutil: attach failed"),
+            ) as run,
+            mock.patch.object(wr.time, "sleep"),
+        ):
+            with self.assertRaises(wr.ValidationError):
+                wr._attach_dmg(pathlib.Path("x.dmg"), pathlib.Path("mnt"))
+        self.assertEqual(run.call_count, 5)
+
+
 if __name__ == "__main__":
     unittest.main()

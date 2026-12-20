@@ -26,6 +26,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from typing import Iterable
 
@@ -837,6 +838,36 @@ def _find_main_app(root: pathlib.Path) -> Bundle:
     return Bundle(candidates[0], "main")
 
 
+def _attach_dmg(dmg: pathlib.Path, mount: pathlib.Path) -> None:
+    """挂载 DMG 校验；刚 create/codesign 完的镜像偶发 attach 返回
+    `Resource temporarily unavailable`，短暂退避重试后再判定失败。"""
+    attempts = 5
+    for attempt in range(1, attempts + 1):
+        result = run(
+            [
+                "hdiutil",
+                "attach",
+                dmg,
+                "-nobrowse",
+                "-readonly",
+                "-mountpoint",
+                mount,
+            ],
+            check=False,
+        )
+        if result.returncode == 0:
+            return
+        detail = (result.stderr or "").strip()[-1200:]
+        if attempt < attempts:
+            print(
+                f"⚠️ hdiutil attach 失败（第 {attempt}/{attempts} 次），稍后重试：{detail}",
+                file=sys.stderr,
+            )
+            time.sleep(2)
+            continue
+        fail(f"命令失败 ({result.returncode}): hdiutil attach {dmg}\n{detail}")
+
+
 def verify_app(args: argparse.Namespace) -> None:
     if bool(args.app) + bool(args.ipa) + bool(args.dmg) != 1:
         fail("verify-app 必须且只能指定 --app、--ipa、--dmg 之一")
@@ -861,17 +892,7 @@ def verify_app(args: argparse.Namespace) -> None:
         mount.mkdir()
         attached = False
         try:
-            run(
-                [
-                    "hdiutil",
-                    "attach",
-                    args.dmg,
-                    "-nobrowse",
-                    "-readonly",
-                    "-mountpoint",
-                    mount,
-                ]
-            )
+            _attach_dmg(pathlib.Path(args.dmg), mount)
             attached = True
             apps = sorted(mount.glob("*.app"))
             if len(apps) != 1:
