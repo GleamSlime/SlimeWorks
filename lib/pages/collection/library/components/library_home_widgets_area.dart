@@ -223,9 +223,12 @@ class _LibraryHomeWidgetsAreaState extends State<LibraryHomeWidgetsArea> {
           )
         else
           SizedBox(
-            height: scaleH(176),
+            // 上下预留投影扩散空间，避免横向视口把卡片圆角外的阴影裁成直边。
+            height: scaleH(176) + m.kSpace16 * 2,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none,
+              padding: EdgeInsets.symmetric(vertical: m.kSpace16),
               physics: const BouncingScrollPhysics(),
               itemCount: _selected.length,
               separatorBuilder: (_, _) => SizedBox(width: m.kSpace12),

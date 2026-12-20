@@ -167,13 +167,14 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
           },
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            // 与网格视图共用安全区口径：避开顶栏、悬浮底栏与底部安全区。
+            // 与网格视图共用安全区口径：避开顶栏、悬浮底栏与底部安全区；
+            // 四周留出与总览卡投影扩散匹配的空间，避免视口/顶栏裁掉阴影边缘。
             padding: mobileContentPadding(
               context,
               EdgeInsets.fromLTRB(
-                m.kSpace16,
-                m.kSpace8,
-                m.kSpace16,
+                m.kSpace24,
+                m.kSpace24,
+                m.kSpace24,
                 m.kSpace32,
               ),
             ),

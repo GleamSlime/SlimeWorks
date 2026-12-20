@@ -408,6 +408,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('最近阅读'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('阅读时间最长'),
+      200,
+      scrollable: find
+          .byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+          )
+          .first,
+    );
     expect(find.text('阅读时间最长'), findsOneWidget);
     expect(find.text('最近读的书'), findsWidgets);
     expect(find.text('读得最久的书'), findsWidgets);

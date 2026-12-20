@@ -229,8 +229,8 @@ void main() {
     final m = AppTheme.metrics;
     expect(
       titleRect.top - appBarRect.bottom,
-      closeTo(m.kSpace8 + m.kSpace20, 1.0),
-      reason: '总览卡只保留列表原有顶部留白，不能重复叠加顶栏高度',
+      closeTo(m.kSpace24 + m.kSpace20, 1.0),
+      reason: '总览卡顶部留出投影空间，不能重复叠加顶栏高度',
     );
   });
 
