@@ -76,13 +76,17 @@ class MangaHomeSkeleton extends StatelessWidget {
         key: const ValueKey('manga-home-skeleton'),
         physics: const NeverScrollableScrollPhysics(),
         slivers: [
-          const SliverToBoxAdapter(
+          SliverToBoxAdapter(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                MangaSectionHeader(title: '精选推荐', skeleton: true),
-                MangaCollectionSection(title: '推荐集', skeleton: true),
-                MangaSectionHeader(title: '随机推荐', skeleton: true),
+                const MangaSectionHeader(title: '精选推荐', skeleton: true),
+                const MangaCollectionSection(title: '推荐集', skeleton: true),
+                MangaSectionHeader(
+                  title: '随机推荐',
+                  skeleton: true,
+                  onRefresh: () {},
+                ),
               ],
             ),
           ),

@@ -7,7 +7,6 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
-import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/pages/manga/components/manga_card_skeleton.dart';
 import 'package:slime_works/pages/manga/components/manga_comic_card.dart';
@@ -32,26 +31,20 @@ class MangaSectionHeader extends StatelessWidget {
     final s = AppSemantic.of(context);
     final m = appMetrics;
     final titleStyle = AppTextStyles.sectionTitle(context);
-    final titleHeight = mangaTextLineHeight(context, titleStyle);
-    final showTrailing = onRefresh != null || skeleton;
+    final showTrailing = onRefresh != null;
     Widget? trailing;
     if (showTrailing) {
       final button = TextButton.icon(
         icon: DrawIcon(StrokeIcons.refresh, size: m.iconSize16),
         label: const Text('换一批'),
-        onPressed: onRefresh ?? () {},
+        onPressed: onRefresh!,
       );
+      // 占位直接复用真实按钮撑高，骨架块尺寸与按钮一致，避免标题行高度漂移。
       trailing = skeleton
-          ? Stack(
-              alignment: Alignment.center,
-              children: [
-                IgnorePointer(child: Opacity(opacity: 0, child: button)),
-                SkeletonLine(
-                  width: scaleW(64),
-                  height: m.kSpace32,
-                  radius: m.radiusPill,
-                ),
-              ],
+          ? SkeletonMask(
+              placeholder: button,
+              widthFactor: 0.9,
+              radius: m.radiusPill,
             )
           : button;
     }
@@ -72,7 +65,10 @@ class MangaSectionHeader extends StatelessWidget {
             child: Align(
               alignment: Alignment.centerLeft,
               child: skeleton
-                  ? SkeletonLine(width: scaleW(72), height: titleHeight)
+                  ? SkeletonMask(
+                      placeholder: Text(title, style: titleStyle),
+                      widthFactor: 0.72,
+                    )
                   : Text(title, style: titleStyle),
             ),
           ),
@@ -104,7 +100,6 @@ class MangaCollectionSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = appMetrics;
     final titleStyle = AppTextStyles.cardTitle(context);
-    final titleHeight = mangaTextLineHeight(context, titleStyle);
     final itemCount = skeleton ? skeletonItemCount : comics.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -112,7 +107,10 @@ class MangaCollectionSection extends StatelessWidget {
         Padding(
           padding: mangaCollectionTitlePadding(context),
           child: skeleton
-              ? SkeletonLine(width: scaleW(88), height: titleHeight)
+              ? SkeletonMask(
+                  placeholder: Text(title, style: titleStyle),
+                  widthFactor: 0.72,
+                )
               : Text(title, style: titleStyle),
         ),
         SizedBox(

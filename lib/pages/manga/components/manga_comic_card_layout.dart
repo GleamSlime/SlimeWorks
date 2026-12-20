@@ -107,13 +107,6 @@ EdgeInsets mangaComicGridPadding(BuildContext context) {
   );
 }
 
-/// 单行文本在给定样式与系统字号缩放下的实际行高。
-double mangaTextLineHeight(BuildContext context, TextStyle style) {
-  final fontSize = style.fontSize ?? 13;
-  final scaled = MediaQuery.textScalerOf(context).scale(fontSize);
-  return scaled * (style.height ?? 1.2);
-}
-
 /// 首屏骨架网格的占位数量：覆盖当前视口可见行数，加载完成后槽位不减少。
 int mangaFirstScreenSlotCount(
   BuildContext context,

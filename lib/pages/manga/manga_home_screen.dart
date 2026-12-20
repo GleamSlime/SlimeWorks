@@ -315,15 +315,15 @@ class _MangaHomeScreenState extends BasePageState<MangaHomeViewModel, MangaHomeS
                           ),
                         ),
                       ),
-                      SliverLayoutBuilder(
-                        builder: (context, constraints) {
-                          final delegate = mangaGridDelegate(
-                            context,
-                            constraints.crossAxisExtent,
-                          );
-                          return SliverPadding(
-                            padding: mangaComicGridPadding(context),
-                            sliver: SliverGrid(
+                      SliverPadding(
+                        padding: mangaComicGridPadding(context),
+                        sliver: SliverLayoutBuilder(
+                          builder: (context, constraints) {
+                            final delegate = mangaGridDelegate(
+                              context,
+                              constraints.crossAxisExtent,
+                            );
+                            return SliverGrid(
                               gridDelegate: delegate,
                               delegate: SliverChildBuilderDelegate(
                                 (context, index) {
@@ -356,9 +356,9 @@ class _MangaHomeScreenState extends BasePageState<MangaHomeViewModel, MangaHomeS
                                       )
                                     : randomComics.length,
                               ),
-                            ),
-                          );
-                        },
+                            );
+                          },
+                        ),
                       ),
                     ],
 
