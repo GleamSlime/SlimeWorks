@@ -163,7 +163,11 @@ class _MijiaScreenState extends State<MijiaScreen>
         PlatformUtil.isMobile || MediaQuery.of(context).size.width < 720;
     final tabs = <AppTabItem>[
       for (final tab in MijiaTab.values)
-        AppTabItem(label: tab.label, icon: tab.icon),
+        AppTabItem(
+          label: tab.label,
+          icon: tab.icon,
+          sfSymbol: tab.sfSymbol,
+        ),
     ];
 
     return MobileContextualNav(

@@ -39,8 +39,8 @@ class LibrarySearchScreen extends StatefulWidget {
 
 class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
   static const List<AppTabItem> _scopeTabs = <AppTabItem>[
-    AppTabItem(label: '书名'),
-    AppTabItem(label: '全文'),
+    AppTabItem(label: '书名', icon: StrokeIcons.book, sfSymbol: 'book'),
+    AppTabItem(label: '全文', icon: StrokeIcons.search, sfSymbol: 'doc.text'),
   ];
 
   late final NovelLibraryViewModel _viewModel =
