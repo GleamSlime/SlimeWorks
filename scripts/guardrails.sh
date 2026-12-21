@@ -47,7 +47,13 @@ run_static() {
   python3 scripts/ci/check_page_imports.py
 
   echo "== 新增内容私密信息检查 =="
-  python3 scripts/ci/check_private_strings.py --base "${GUARDRAILS_PRIVATE_BASE:-HEAD}"
+  private_base="${GUARDRAILS_PRIVATE_BASE:-HEAD}"
+  # 强推/历史重写后 event.before 可能已不在远端对象库，退回与上一提交比较。
+  if ! git cat-file -e "${private_base}^{commit}" 2>/dev/null; then
+    echo "基线 ${private_base} 不存在，改用 HEAD~1"
+    private_base="HEAD~1"
+  fi
+  python3 scripts/ci/check_private_strings.py --base "$private_base"
 
   if [ "${GUARDRAILS_FRB_CODEGEN:-0}" = "1" ]; then
     echo "== FRB 重新生成一致性 =="
