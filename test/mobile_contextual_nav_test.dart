@@ -100,6 +100,19 @@ void main() {
       expect(find.byType(MobileContextualNavBar), findsNothing);
     });
 
+    testWidgets('经 push 进入的 contextual 页面不被自身 overlay 状态隐藏底栏', (tester) async {
+      final router = await _pumpShell(tester);
+      final push = router.push('/controller-tabs');
+      await tester.pumpAndSettle();
+      expect(find.byType(MobileBottomNav), findsNothing);
+      expect(find.byType(MobileContextualNavBar), findsOneWidget);
+      expect(find.byKey(const ValueKey('top-tabs-controller')), findsNothing);
+      expect(find.byKey(const ValueKey('controller-body-0')), findsOneWidget);
+      router.pop();
+      await tester.pumpAndSettle();
+      await push;
+    });
+
     testWidgets('详情与侧栏页面隐藏底栏，返回 contextual 页面恢复', (tester) async {
       final router = await _pumpShell(tester, initialLocation: '/controller-tabs');
       expect(find.byType(MobileContextualNavBar), findsOneWidget);

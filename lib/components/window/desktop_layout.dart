@@ -466,9 +466,10 @@ class _MobileGlobalNavigationState extends State<_MobileGlobalNavigation> {
           location,
           extra: configuration?.extra,
         );
+    // 当前页面自身经 router.push 进入时也会被记为 overlay route；contextual nav
+    // 由当前页按自己的 matchedLocation 声明，不能再被自身 overlay 状态挡掉。
     final contextualConfig =
         _router != null &&
-            !hasOverlayRoute &&
             !isRootLocation &&
             !shellFullscreenRouteForLocation(location)
         ? MobileContextualNavRegistry.shared.configForLocation(location)
