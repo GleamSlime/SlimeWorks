@@ -486,7 +486,11 @@ class _MobileGlobalNavigationState extends State<_MobileGlobalNavigation> {
         ),
       );
     } else if (contextualConfig != null) {
-      bar = MobileContextualNavBar(config: contextualConfig);
+      bar = ValueListenableBuilder<bool>(
+        valueListenable: NativeGlass.enabled,
+        builder: (context, _, _) =>
+            MobileContextualNavBar(config: contextualConfig),
+      );
     } else {
       bar = null;
     }

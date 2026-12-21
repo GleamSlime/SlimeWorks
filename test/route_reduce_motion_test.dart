@@ -149,9 +149,11 @@ void main() {
     expect(pages.last, isA<NoTransitionPage<dynamic>>());
   });
 
-  test('移动导航图标与标签对齐全局移动端尺寸', () {
-    expect(NativeGlass.tabBarIconSize, AppTheme.metrics.iconSize20);
-    expect(NativeGlass.tabBarLabelFontSize, AppTheme.metrics.fontSize12);
+  test('液态玻璃导航保持原生紧凑尺寸，不回退到降级字号', () {
+    expect(NativeGlass.tabBarIconSize, 10);
+    expect(NativeGlass.tabBarLabelFontSize, 9);
+    expect(NativeGlass.tabBarIconSize, lessThan(AppTheme.metrics.iconSize20));
+    expect(NativeGlass.tabBarLabelFontSize, lessThan(AppTheme.metrics.fontSize12));
   });
 
   test('fadeUp 退场使用 slow 的相邻低档 base', () {

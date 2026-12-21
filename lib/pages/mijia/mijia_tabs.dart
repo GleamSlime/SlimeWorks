@@ -5,15 +5,16 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 
 /// 米家单页页签；id 同时兼容旧路由与 `?tab=` 参数。
 enum MijiaTab {
-  devices('devices', '设备', StrokeIcons.devices),
-  stats('stats', '统计', StrokeIcons.chartPie),
-  logs('logs', '日志', StrokeIcons.history);
+  devices('devices', '设备', StrokeIcons.devices, 'house'),
+  stats('stats', '统计', StrokeIcons.chartPie, 'chart.pie'),
+  logs('logs', '日志', StrokeIcons.history, 'list.bullet.rectangle');
 
-  const MijiaTab(this.id, this.label, this.icon);
+  const MijiaTab(this.id, this.label, this.icon, this.sfSymbol);
 
   final String id;
   final String label;
   final StrokeIcon icon;
+  final String sfSymbol;
 
   /// 按 id 查找页签，空值或未知值回落到设备页。
   static MijiaTab fromId(String? id) {

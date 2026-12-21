@@ -54,8 +54,12 @@ class SentryLogScreen extends StatefulWidget {
 class _SentryLogScreenState extends State<SentryLogScreen>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   static const List<AppTabItem> _contextualTabs = <AppTabItem>[
-    AppTabItem(label: '日志列表', icon: StrokeIcons.listAlt),
-    AppTabItem(label: '统计', icon: StrokeIcons.insights),
+    AppTabItem(
+      label: '日志列表',
+      icon: StrokeIcons.listAlt,
+      sfSymbol: 'list.bullet.rectangle',
+    ),
+    AppTabItem(label: '统计', icon: StrokeIcons.insights, sfSymbol: 'chart.bar'),
   ];
 
   SentryLogViewModel? _viewModel;

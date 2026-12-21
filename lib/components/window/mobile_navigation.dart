@@ -288,7 +288,8 @@ class MobileContextualNavConfig {
     for (var i = 0; i < items.length; i++) {
       if (items[i].label != other.items[i].label ||
           items[i].icon != other.items[i].icon ||
-          items[i].key != other.items[i].key) {
+          items[i].key != other.items[i].key ||
+          items[i].sfSymbol != other.items[i].sfSymbol) {
         return false;
       }
     }
@@ -462,46 +463,92 @@ class _MobileContextualNavState extends State<MobileContextualNav> {
   Widget build(BuildContext context) => widget.builder(context, _eligible);
 }
 
-/// 外壳底部渲染的 contextual nav：复用 [AppPillTabBar] 的数据与控制器。
-class MobileContextualNavBar extends StatelessWidget {
+/// 外壳底部渲染的 contextual nav：复用主 nav 的原生液态玻璃与 Flutter 降级样式。
+class MobileContextualNavBar extends StatefulWidget {
   const MobileContextualNavBar({super.key, required this.config});
 
   final MobileContextualNavConfig config;
 
   @override
+  State<MobileContextualNavBar> createState() => _MobileContextualNavBarState();
+}
+
+class _MobileContextualNavBarState extends State<MobileContextualNavBar> {
+  TabController? _controller;
+  int? _localIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _attachController();
+  }
+
+  @override
+  void didUpdateWidget(covariant MobileContextualNavBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextController = widget.config.controller;
+    if (!identical(_controller, nextController)) {
+      _detachController();
+      _attachController();
+    }
+    if (oldWidget.config.selectedIndex != widget.config.selectedIndex) {
+      _localIndex = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _detachController();
+    super.dispose();
+  }
+
+  void _attachController() {
+    _controller = widget.config.controller;
+    _controller?.addListener(_handleControllerChanged);
+  }
+
+  void _detachController() {
+    _controller?.removeListener(_handleControllerChanged);
+    _controller = null;
+  }
+
+  void _handleControllerChanged() {
+    if (mounted) setState(() {});
+  }
+
+  int get _selectedIndex {
+    final controller = widget.config.controller;
+    if (controller != null) return controller.index;
+    return _localIndex ?? widget.config.selectedIndex ?? 0;
+  }
+
+  void _handleTap(int index) {
+    final controller = widget.config.controller;
+    if (controller != null) {
+      if (controller.index != index) controller.animateTo(index);
+      widget.config.onSelected?.call(index);
+      return;
+    }
+    setState(() => _localIndex = index);
+    widget.config.onSelected?.call(index);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Material(
-      color: AppTheme.mobileChromeColor(s.isDark),
-      child: SafeArea(
-        top: false,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 56),
-          child: Center(
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: m.kSpace12,
-                vertical: m.kSpace8,
-              ),
-              child: SizedBox(
-                width: double.infinity,
-                child: AppPillTabBar(
-                  key: const ValueKey('mobile-contextual-nav-tabs'),
-                  items: config.items,
-                  controller: config.controller,
-                  selectedIndex: config.controller == null
-                      ? config.selectedIndex
-                      : null,
-                  onSelected: config.controller == null
-                      ? config.onSelected
-                      : null,
-                  expand: true,
-                ),
-              ),
+    return KeyedSubtree(
+      key: const ValueKey('mobile-contextual-nav-tabs'),
+      child: _MobileNavBar(
+        entries: [
+          for (final item in widget.config.items)
+            _MobileTabEntry(
+              label: item.label,
+              icon: item.icon,
+              sfSymbol: item.sfSymbol,
+              itemKey: item.key,
             ),
-          ),
-        ),
+        ],
+        selectedIndex: _selectedIndex,
+        onTap: _handleTap,
       ),
     );
   }
@@ -549,32 +596,51 @@ int? mobileTabIndexForLocation(String location) {
   return null;
 }
 
-/// 平台能力层：Flutter 回退导航。
+/// 主导航与 contextual nav 共用的底部导航条目。
+class _MobileTabEntry {
+  const _MobileTabEntry({
+    required this.label,
+    this.icon,
+    this.sfSymbol,
+    this.itemKey,
+  });
+
+  final String label;
+  final StrokeIcon? icon;
+  final String? sfSymbol;
+  final Key? itemKey;
+}
+
+const String _defaultGlassSymbol = 'circle';
+
+/// 主导航与 contextual nav 共用的玻璃 / 降级渲染入口。
 ///
-/// iOS 26+ 的原生 `UITabBar` 由 `native_glass.dart` 在探测成功后替换，
-/// 页面和外壳只认这一个入口，不直接 import 三方插件。
-class MobileBottomNav extends StatelessWidget {
-  const MobileBottomNav({
-    super.key,
-    required this.location,
+/// iOS 26+ 复用 [NativeGlass.buildTabBar] 的原生 `UITabBar`，其余平台复用同一套
+/// Flutter 回退布局与尺寸，保证高度、圆角、置底位置和字号完全一致。
+class _MobileNavBar extends StatelessWidget {
+  const _MobileNavBar({
+    required this.entries,
+    required this.selectedIndex,
     required this.onTap,
   });
 
-  final String location;
+  final List<_MobileTabEntry> entries;
+  final int selectedIndex;
   final ValueChanged<int> onTap;
 
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
-    // 外壳只在有主 tab 归属时渲染本组件；保留 0 作为防御性默认值。
-    final selectedIndex = mobileTabIndexForLocation(location) ?? 0;
     final native = NativeGlass.buildTabBar(
       currentIndex: selectedIndex,
       onTap: onTap,
       tint: s.accent,
       items: [
-        for (final d in kMobileNavDestinations)
-          NativeGlassTabItem(label: d.label, sfSymbol: d.sfSymbol),
+        for (final entry in entries)
+          NativeGlassTabItem(
+            label: entry.label,
+            sfSymbol: entry.sfSymbol ?? _defaultGlassSymbol,
+          ),
       ],
     );
     if (native != null) {
@@ -606,11 +672,12 @@ class MobileBottomNav extends StatelessWidget {
             constraints: const BoxConstraints(minHeight: 56),
             child: Row(
               children: [
-                for (var i = 0; i < kMobileNavDestinations.length; i++)
+                for (var i = 0; i < entries.length; i++)
                   Expanded(
                     child: _NavItem(
-                      destination: kMobileNavDestinations[i],
-                      selected: i == mobileTabIndexForLocation(location),
+                      key: entries[i].itemKey,
+                      entry: entries[i],
+                      selected: i == selectedIndex,
                       onTap: () => onTap(i),
                     ),
                   ),
@@ -623,14 +690,48 @@ class MobileBottomNav extends StatelessWidget {
   }
 }
 
+/// 平台能力层：Flutter 回退导航。
+///
+/// iOS 26+ 的原生 `UITabBar` 由 `native_glass.dart` 在探测成功后替换，
+/// 页面和外壳只认这一个入口，不直接 import 三方插件。
+class MobileBottomNav extends StatelessWidget {
+  const MobileBottomNav({
+    super.key,
+    required this.location,
+    required this.onTap,
+  });
+
+  final String location;
+  final ValueChanged<int> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    // 外壳只在有主 tab 归属时渲染本组件；保留 0 作为防御性默认值。
+    final selectedIndex = mobileTabIndexForLocation(location) ?? 0;
+    return _MobileNavBar(
+      entries: [
+        for (final d in kMobileNavDestinations)
+          _MobileTabEntry(
+            label: d.label,
+            icon: d.icon,
+            sfSymbol: d.sfSymbol,
+          ),
+      ],
+      selectedIndex: selectedIndex,
+      onTap: onTap,
+    );
+  }
+}
+
 class _NavItem extends StatelessWidget {
   const _NavItem({
-    required this.destination,
+    super.key,
+    required this.entry,
     required this.selected,
     required this.onTap,
   });
 
-  final MobileNavDestination destination;
+  final _MobileTabEntry entry;
   final bool selected;
   final VoidCallback onTap;
 
@@ -647,14 +748,12 @@ class _NavItem extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            DrawIcon(
-              destination.icon,
-              size: m.iconSize20,
-              color: color,
-            ),
-            SizedBox(height: m.kSpace2),
+            if (entry.icon != null) ...[
+              DrawIcon(entry.icon!, size: m.iconSize20, color: color),
+              SizedBox(height: m.kSpace2),
+            ],
             Text(
-              destination.label,
+              entry.label,
               maxLines: 1,
               style: AppTextStyles.caption(context).copyWith(
                 fontSize: m.fontSize12,
