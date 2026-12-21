@@ -268,11 +268,8 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
           .getOffsetToReveal(render, 0.2)
           .offset
           .clamp(0.0, _catalogScroll.position.maxScrollExtent);
-      _catalogScroll.animateTo(
-        offset,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOutCubic,
-      );
+      // 首次展开直接定位到当前章节，不与面板滑入动画抢帧。
+      _catalogScroll.jumpTo(offset);
     });
   }
 

@@ -214,83 +214,89 @@ class ReaderPanelHostState extends State<ReaderPanelHost>
         MediaQuery.sizeOf(context).height * _dragCloseFactor;
     final isSearch = panel == ReaderPanelKind.search;
     final sheet = _buildSheet(panel, context, semantic);
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Positioned(
-          left: 0,
-          right: 0,
-          top: 0,
-          bottom: bottomBarHeight,
-          child: ClipRect(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Positioned.fill(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: close,
-                    child: AnimatedBuilder(
-                      animation: Listenable.merge([
-                        _backdropAnimation,
-                        _dragOffset,
-                      ]),
-                      builder: (context, _) {
-                        final opacity =
-                            (_backdropAnimation.value *
-                                    _dragOpacity(
-                                      closeThreshold,
-                                      _dragOffset.value,
-                                    ))
-                                .clamp(0.0, 1.0);
-                        return Opacity(
-                          opacity: opacity,
+    // 面板滑入/拖拽独立成重绘边界，避免每帧连带重绘整页正文导致动画卡顿。
+    return RepaintBoundary(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            bottom: bottomBarHeight,
+            child: ClipRect(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Positioned.fill(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: close,
+                      child: AnimatedBuilder(
+                        animation: Listenable.merge([
+                          _backdropAnimation,
+                          _dragOffset,
+                        ]),
+                        builder: (context, _) {
+                          final opacity =
+                              (_backdropAnimation.value *
+                                      _dragOpacity(
+                                        closeThreshold,
+                                        _dragOffset.value,
+                                      ))
+                                  .clamp(0.0, 1.0);
                           // 搜索浮层是从正文直接铺开的整页，底板用纸张本身而不是半透明遮罩，
                           // 否则正文会从上面透出来，看起来像毛玻璃弹窗。
-                          child: ColoredBox(
-                            color: isSearch
-                                ? widget.paperColor
-                                : semantic.scrim.withValues(alpha: 0.35),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ),
-                Positioned.fill(
-                  child: Align(
-                    alignment: Alignment.bottomCenter,
-                    child: AnimatedBuilder(
-                      animation: _slideAnimation,
-                      child: ValueListenableBuilder<double>(
-                        valueListenable: _dragOffset,
-                        child: SizedBox(
-                          width: double.infinity,
-                          child: sheet,
-                        ),
-                        builder: (context, offset, child) {
-                          final opacity = _dragOpacity(
-                            closeThreshold,
-                            offset,
-                          ).clamp(0.5, 1.0);
-                          return Transform.translate(
-                            offset: Offset(0, offset),
-                            child: Opacity(opacity: opacity, child: child),
+                          // 直接用带透明度的底色，避免整屏 Opacity 每帧开离屏图层。
+                          final base = isSearch
+                              ? widget.paperColor
+                              : semantic.scrim.withValues(alpha: 0.35);
+                          return ColoredBox(
+                            color: base.withValues(
+                              alpha: base.a * opacity,
+                            ),
                           );
                         },
                       ),
-                      builder: (context, child) => SlideTransition(
-                        position: _slideAnimation,
-                        child: child,
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: AnimatedBuilder(
+                        animation: _slideAnimation,
+                        child: RepaintBoundary(
+                          child: ValueListenableBuilder<double>(
+                            valueListenable: _dragOffset,
+                            child: SizedBox(
+                              width: double.infinity,
+                              child: sheet,
+                            ),
+                            builder: (context, offset, child) {
+                              final opacity = _dragOpacity(
+                                closeThreshold,
+                                offset,
+                              ).clamp(0.5, 1.0);
+                              return Transform.translate(
+                                offset: Offset(0, offset),
+                                child: Opacity(opacity: opacity, child: child),
+                              );
+                            },
+                          ),
+                        ),
+                        builder: (context, child) => SlideTransition(
+                          position: _slideAnimation,
+                          child: child,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
