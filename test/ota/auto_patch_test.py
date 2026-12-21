@@ -118,9 +118,10 @@ class PatchDecisionTest(unittest.TestCase):
         self.assertFalse(result["should_publish"])
         self.assertEqual(result["skip_reason"], "full_release_required")
 
-    def test_non_ancestor_commit_is_an_error(self) -> None:
-        with self.assertRaises(auto.DecisionError):
-            self.decide([], ancestor=False)
+    def test_non_ancestor_commit_skips_patch(self) -> None:
+        result = self.decide([("M", "lib/main.dart")], ancestor=False)
+        self.assertFalse(result["should_publish"])
+        self.assertEqual(result["skip_reason"], "host_not_ancestor")
 
     def test_parse_git_name_status_text(self) -> None:
         # 防止把 splitlines() 后的数组再次传给只接受文本的解析器。

@@ -87,10 +87,13 @@ def decide(
     if not host_commit:
         raise DecisionError("宿主 context 缺少 source_commit")
     if not ancestor:
-        raise DecisionError(
-            f"宿主 commit {host_commit} 不是当前修复 commit {fix_commit} 的祖先；"
-            "无法安全确定补丁差异"
-        )
+        # 历史重写或宿主基线失效时无法安全计算累计差异；跳过补丁即可，
+        # 不影响本轮完整包与新宿主归档。
+        return {
+            "should_publish": False,
+            "skip_reason": "host_not_ancestor",
+            "host_commit": host_commit,
+        }
     if (
         prior_audit
         and prior_audit.get("fix_commit") == fix_commit
@@ -168,20 +171,29 @@ def _run_select(args: argparse.Namespace) -> int:
 
 def _run_decide(args: argparse.Namespace) -> int:
     root = pathlib.Path(args.repo_root).resolve()
-    ancestor_result = _git(
-        root, "merge-base", "--is-ancestor", args.host_commit, args.fix_commit
-    )
-    if ancestor_result.returncode not in {0, 1}:
-        raise DecisionError(
-            "git merge-base 执行失败（可能是浅克隆或对象缺失）: "
-            + ancestor_result.stderr.strip()
+    host_exists = _git(
+        root, "cat-file", "-e", f"{args.host_commit}^{{commit}}"
+    ).returncode == 0
+    ancestor = False
+    if host_exists:
+        ancestor_result = _git(
+            root, "merge-base", "--is-ancestor", args.host_commit, args.fix_commit
         )
-    diff = _git(root, "diff", "--name-status", args.host_commit, args.fix_commit, "--", ".")
-    if diff.returncode != 0:
-        raise DecisionError("读取宿主到修复提交的差异失败: " + diff.stderr.strip())
+        if ancestor_result.returncode not in {0, 1}:
+            raise DecisionError(
+                "git merge-base 执行失败（可能是浅克隆或对象缺失）: "
+                + ancestor_result.stderr.strip()
+            )
+        ancestor = ancestor_result.returncode == 0
+    if ancestor:
+        diff = _git(root, "diff", "--name-status", args.host_commit, args.fix_commit, "--", ".")
+        if diff.returncode != 0:
+            raise DecisionError("读取宿主到修复提交的差异失败: " + diff.stderr.strip())
+        changes = parse_name_status(diff.stdout)
+    else:
+        changes = []
     pubspec = (root / "pubspec.yaml").read_text(encoding="utf-8")
     assets = registered_assets_from_pubspec(pubspec)
-    changes = parse_name_status(diff.stdout)
     prior_audit = _read_prior_audit(
         pathlib.Path(args.prior_audit) if args.prior_audit else None
     )
@@ -190,7 +202,7 @@ def _run_decide(args: argparse.Namespace) -> int:
         assets,
         host_commit=args.host_commit,
         fix_commit=args.fix_commit,
-        ancestor=ancestor_result.returncode == 0,
+        ancestor=ancestor,
         prior_audit=prior_audit,
     )
     outputs = {
@@ -208,6 +220,8 @@ def _run_decide(args: argparse.Namespace) -> int:
     elif result["skip_reason"] == "full_release_required":
         summary.append("本轮完整差异包含不可热更输入，跳过补丁，仅发布完整包与新宿主：")
         summary.extend(f"- `{path}`" for path in result.get("blocked", []))
+    elif result["skip_reason"] == "host_not_ancestor":
+        summary.append("宿主 commit 不在当前历史中（可能历史重写），跳过补丁，仅发布完整包与新宿主。")
     elif result["skip_reason"] == "already_published":
         summary.append("当前修复 commit 的补丁已发布，跳过重复发布。")
     else:
