@@ -11,11 +11,19 @@ import 'package:slime_works/core/widgets/app_card.dart';
 
 /// 单个页签项：文字 + 可选图标。
 class AppTabItem {
-  const AppTabItem({required this.label, this.icon, this.key});
+  const AppTabItem({
+    required this.label,
+    this.icon,
+    this.key,
+    this.sfSymbol,
+  });
 
   final String label;
   final StrokeIcon? icon;
   final Key? key;
+
+  /// 原生液态玻璃底栏使用的 SF Symbol 名；null 时由外壳使用通用占位符号。
+  final String? sfSymbol;
 }
 
 /// 全局统一胶囊页签条。

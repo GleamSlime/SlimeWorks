@@ -45,11 +45,13 @@ class _MarkdownLibraryScreenState
       label: '文档',
       icon: StrokeIcons.description,
       key: ValueKey('markdown-tab-documents'),
+      sfSymbol: 'doc.text',
     ),
     AppTabItem(
       label: '目录',
       icon: StrokeIcons.folder,
       key: ValueKey('markdown-tab-directory'),
+      sfSymbol: 'folder',
     ),
   ];
 
