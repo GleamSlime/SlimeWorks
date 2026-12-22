@@ -14,7 +14,7 @@ use novel_reader::api::NovelSearchResult;
 use serde_json::{json, Map, Value};
 
 use super::handlers::{
-    build_novel_list_json, get_app_data_path, novels_with_cover, require_id,
+    build_novel_list_json, get_app_data_path, novel_folder_json, novels_with_cover, require_id,
     save_chapter_count_map,
 };
 use novel_reader::api as novel_api;
@@ -79,12 +79,27 @@ pub fn parse_novel_page(params: &Value) -> NovelPage {
 }
 
 /// list_novels 的阻塞实现（由 handler 放进 spawn_blocking）。
+///
+/// 传 `folder_id` 时只返回该文件夹直属书籍（空串表示根目录直属书籍），
+/// 避免客户端首屏把整个书库全部书籍元数据一次拉走；缺省保持旧客户端全量语义。
 pub fn list_novels_blocking(params: Value) -> Result<Value, String> {
     let page = parse_novel_page(&params);
-    let novels = match page.limit {
-        Some(limit) => novel_api::get_novels_page(page.offset, limit)
+    let folder_filter = params
+        .get("folder_id")
+        .and_then(Value::as_str)
+        .map(|value| value.trim().to_string());
+    let novels = match (folder_filter.as_deref(), page.limit) {
+        (Some(folder), Some(limit)) => {
+            novel_api::get_novels_page_filtered(page.offset, limit, Some(folder))
+                .map_err(|e| format!("获取小说列表失败: {}", e))?
+        }
+        (Some(folder), None) => {
+            novel_api::get_novels_page_filtered(0, usize::MAX, Some(folder))
+                .map_err(|e| format!("获取小说列表失败: {}", e))?
+        }
+        (None, Some(limit)) => novel_api::get_novels_page(page.offset, limit)
             .map_err(|e| format!("获取小说列表失败: {}", e))?,
-        None => novel_api::get_all_novels()
+        (None, None) => novel_api::get_all_novels()
             .map_err(|e| format!("获取小说列表失败: {}", e))?,
     };
     let folders =
@@ -96,6 +111,46 @@ pub fn list_novels_blocking(params: Value) -> Result<Value, String> {
     let chapter_counts = load_chapter_count_map_shared();
     let result = build_novel_list_json(novels, &folder_map, &chapter_counts, &params);
     Ok(json!(result))
+}
+
+/// list_novel_folders 的阻塞实现：附带各文件夹子树书籍数，供客户端懒加载时仍能显示数量。
+pub fn list_novel_folders_blocking() -> Result<Value, String> {
+    let folders =
+        novel_api::get_all_folders().map_err(|e| format!("获取小说文件夹失败: {}", e))?;
+    let novels =
+        novel_api::get_all_novels().map_err(|e| format!("获取小说列表失败: {}", e))?;
+    let parent_by_id: HashMap<String, Option<String>> = folders
+        .iter()
+        .map(|f| (f.id.clone(), f.parent_id.clone()))
+        .collect();
+    let mut totals: HashMap<String, usize> = HashMap::new();
+    for novel in &novels {
+        let Some(folder_id) = novel.folder_id.as_deref().filter(|id| !id.is_empty()) else {
+            continue;
+        };
+        let mut current = Some(folder_id.to_string());
+        let mut guard = 0usize;
+        while let Some(id) = current {
+            if guard > 1024 {
+                break;
+            }
+            guard += 1;
+            *totals.entry(id.clone()).or_insert(0) += 1;
+            current = parent_by_id.get(&id).cloned().flatten();
+        }
+    }
+    let rows = folders
+        .into_iter()
+        .map(|folder| {
+            let count = totals.get(&folder.id).copied().unwrap_or(0);
+            let mut value = novel_folder_json(folder);
+            if let Value::Object(ref mut map) = value {
+                map.insert("novel_count".to_string(), json!(count));
+            }
+            value
+        })
+        .collect::<Vec<_>>();
+    Ok(json!(rows))
 }
 
 /// 全量章节数已覆盖时的快速路径缓存。

@@ -1537,13 +1537,19 @@ class NodeSettingsService extends GetxService
     }
   }
 
-  Future<List<Map<String, dynamic>>> fetchNodeNovels(NodeEndpoint node) async {
+  Future<List<Map<String, dynamic>>> fetchNodeNovels(
+    NodeEndpoint node, {
+    String? folderId,
+  }) async {
     // with_cover=false：列表只取元数据，跳过节点侧逐本封面读盘 + base64
     //（500 本 ≈ 20~40MB JSON 是远程书架首屏卡顿主因）。封面改由
     // buildNodeNovelCoverUrl 按需流式取。旧节点不认识该参数会忽略之，
     // 仍回内嵌 base64——客户端两条来源都兼容。
+    // folderId 传入时按当前文件夹懒加载（'' 表示根目录直属书籍）；
+    // 旧节点忽略该参数仍返回全量，客户端按历史全量路径兜底。
     return fetchPagedNodeNovels(
       (action, params) => _callNode(node: node, action: action, params: params),
+      folderId: folderId,
     );
   }
 
@@ -2801,7 +2807,9 @@ class NodeSettingsService extends GetxService
             _clearAuthorizationAlert(node.id);
             await _persistResolvedNodeBaseUrl(node, _baseUrlFromNodeCallUrl(url));
           }
-          trace.end(note: 'bytes=$rxBytes');
+          trace.end(
+        note: 'bytes=${(rxBytes / 1024).toStringAsFixed(1)}KB',
+      );
           try {
             debugActionSink?.call(
               action: action,

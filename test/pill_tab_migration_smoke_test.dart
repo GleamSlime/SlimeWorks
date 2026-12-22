@@ -28,7 +28,10 @@ class _RemoteNovelNodeService extends NodeSettingsService {
   ];
 
   @override
-  Future<List<Map<String, dynamic>>> fetchNodeNovels(NodeEndpoint node) async {
+  Future<List<Map<String, dynamic>>> fetchNodeNovels(
+    NodeEndpoint node, {
+    String? folderId,
+  }) async {
     return <Map<String, dynamic>>[
       <String, dynamic>{
         'id': 'n1',

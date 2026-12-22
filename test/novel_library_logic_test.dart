@@ -30,7 +30,10 @@ class _StubNodeSettingsService extends NodeSettingsService {
   bool throwOnFetch = false;
 
   @override
-  Future<List<Map<String, dynamic>>> fetchNodeNovels(NodeEndpoint node) async {
+  Future<List<Map<String, dynamic>>> fetchNodeNovels(
+    NodeEndpoint node, {
+    String? folderId,
+  }) async {
     if (throwOnFetch) throw Exception('节点离线');
     return novelsPayload;
   }

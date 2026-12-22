@@ -447,7 +447,7 @@ fn ensure_novel_folder_exists(folder_id: &str, what: &str) -> Result<(), String>
 
 /// 小说文件夹 → 节点 JSON。
 /// 字段风格与 `list_media_folders` 对齐：created_at 用 Unix 秒（本地 FFI 也是秒）。
-fn novel_folder_json(folder: novel_reader::types::NovelFolder) -> Value {
+pub(super) fn novel_folder_json(folder: novel_reader::types::NovelFolder) -> Value {
     json!({
         "id": folder.id,
         "name": folder.name,
@@ -1712,13 +1712,9 @@ async fn dispatch_action_inner(
         // 客户端在远程模式下把文件夹操作分流到这里；合成 id
         // `remote-folder:<nodeId>:<rawFolderId>` 的 rawId 就是这里的 folder_id。
         "list_novel_folders" => {
-            let folders =
-                novel_api::get_all_folders().map_err(|e| format!("获取小说文件夹失败: {}", e))?;
-            // get_all_folders 已按 order 排好；逐项转 JSON 保持与 list_media_folders 同形
-            Ok(json!(folders
-                .into_iter()
-                .map(novel_folder_json)
-                .collect::<Vec<_>>()))
+            tokio::task::spawn_blocking(super::novel_read::list_novel_folders_blocking)
+                .await
+                .map_err(|e| format!("获取小说文件夹任务失败: {}", e))?
         }
 
         // 缓存缺失时客户端按需触发补生成（批量一次请求，不按书逐本发）。

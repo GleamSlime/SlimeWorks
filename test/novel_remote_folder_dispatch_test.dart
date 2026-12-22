@@ -42,7 +42,10 @@ class _RecordingNodeService extends NodeSettingsService {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> fetchNodeNovels(NodeEndpoint node) async =>
+  Future<List<Map<String, dynamic>>> fetchNodeNovels(
+    NodeEndpoint node, {
+    String? folderId,
+  }) async =>
       <Map<String, dynamic>>[];
 
   @override

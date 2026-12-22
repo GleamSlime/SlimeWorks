@@ -46,7 +46,10 @@ class _StubNodeSettingsService extends NodeSettingsService {
   ];
 
   @override
-  Future<List<Map<String, dynamic>>> fetchNodeNovels(NodeEndpoint node) async =>
+  Future<List<Map<String, dynamic>>> fetchNodeNovels(
+    NodeEndpoint node, {
+    String? folderId,
+  }) async =>
       novelsPayload;
 
   @override
@@ -71,9 +74,12 @@ class _FlakyNodeSettingsService extends _StubNodeSettingsService {
   bool failFetches = false;
 
   @override
-  Future<List<Map<String, dynamic>>> fetchNodeNovels(NodeEndpoint node) async {
+  Future<List<Map<String, dynamic>>> fetchNodeNovels(
+    NodeEndpoint node, {
+    String? folderId,
+  }) async {
     if (failFetches) throw StateError('节点离线');
-    return super.fetchNodeNovels(node);
+    return super.fetchNodeNovels(node, folderId: folderId);
   }
 
   @override
@@ -347,8 +353,10 @@ class _RecentFirstNodeService extends _StubNodeSettingsService {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> fetchNodeNovels(NodeEndpoint node) =>
-      _full.future;
+  Future<List<Map<String, dynamic>>> fetchNodeNovels(
+    NodeEndpoint node, {
+    String? folderId,
+  }) => _full.future;
 
   @override
   Future<List<Map<String, dynamic>>> fetchNodeRecentNovels(
@@ -378,7 +386,10 @@ class _FavoriteNodeSettingsService extends _StubNodeSettingsService {
   int favoriteWrites = 0;
 
   @override
-  Future<List<Map<String, dynamic>>> fetchNodeNovels(NodeEndpoint node) async {
+  Future<List<Map<String, dynamic>>> fetchNodeNovels(
+    NodeEndpoint node, {
+    String? folderId,
+  }) async {
     return <Map<String, dynamic>>[
       <String, dynamic>{
         'id': 'n1',

@@ -30,11 +30,7 @@ export 'package:slime_works/pages/collection/library/components/library_home_com
 ///
 /// 复用公共胶囊页签的跟手指示层；无 PageView 时点击按 [AppMotion.base] 平滑移动。
 class LibraryRootTabs extends StatelessWidget {
-  const LibraryRootTabs({
-    super.key,
-    required this.index,
-    required this.onChanged,
-  });
+  const LibraryRootTabs({super.key, required this.index, required this.onChanged});
 
   final int index;
   final ValueChanged<int> onChanged;
@@ -47,9 +43,9 @@ class LibraryRootTabs extends StatelessWidget {
       key: const ValueKey('library-root-tabs-capsule'),
       padding: EdgeInsets.all(m.kSpace4),
       decoration: BoxDecoration(
-        color: s.surfaceRaised.withValues(alpha: 0.72),
+        color: s.surfaceRaised.withValues(alpha: 0.42),
         borderRadius: m.radiusPill,
-        border: Border.all(color: s.border.withValues(alpha: 0.6)),
+        border: Border.all(color: s.border.withValues(alpha: 0.1)),
       ),
       child: AppPillTabBar(
         framed: false,
@@ -84,14 +80,64 @@ class LibraryHomeView extends StatefulWidget {
 
 class _LibraryHomeViewState extends State<LibraryHomeView> {
   late NovelRecommendationController _recommendController;
+  int _cachedLibraryRevision = -1;
+  int _cachedStatsRevision = -1;
+  int _totalBooks = 0;
+  int _readCount = 0;
+  int _totalSeconds = 0;
+  Map<String, NovelMetadata> _booksById = const <String, NovelMetadata>{};
+  List<NovelMetadata> _favorites = const <NovelMetadata>[];
+  List<NovelMetadata> _recent = const <NovelMetadata>[];
+  List<NovelMetadata> _topRead = const <NovelMetadata>[];
+
+  void _refreshDerived(NovelLibraryViewModel viewModel, NovelReadingStatsService? stats) {
+    final libraryRevision = viewModel.libraryHomeRevision.value;
+    final statsRevision = stats?.revision.value ?? 0;
+    if (libraryRevision == _cachedLibraryRevision && statsRevision == _cachedStatsRevision) {
+      return;
+    }
+    if (libraryRevision != _cachedLibraryRevision) {
+      final allBooks = <NovelMetadata>[...viewModel.novels, ...viewModel.remoteNovels];
+      _totalBooks = allBooks.length;
+      var readCount = 0;
+      final byId = <String, NovelMetadata>{};
+      for (final book in allBooks) {
+        byId[book.id] = book;
+        if (book.progress > 0) readCount++;
+      }
+      _booksById = byId;
+      _readCount = readCount;
+      _favorites = viewModel.favoriteNovels.take(8).toList(growable: false);
+      _recent = viewModel.readingHistory.take(8).toList(growable: false);
+      _cachedLibraryRevision = libraryRevision;
+    }
+    final plainSeconds = stats?.plainSeconds;
+    if (plainSeconds == null || plainSeconds.isEmpty) {
+      _topRead = const <NovelMetadata>[];
+      _totalSeconds = 0;
+    } else {
+      final entries =
+          plainSeconds.entries
+              .where((entry) => entry.value > 0 && _booksById.containsKey(entry.key))
+              .toList()
+            ..sort((a, b) => b.value.compareTo(a.value));
+      _topRead = <NovelMetadata>[for (final entry in entries.take(8)) _booksById[entry.key]!];
+      var totalSeconds = 0;
+      for (final entry in plainSeconds.entries) {
+        if (entry.value > 0 && _booksById.containsKey(entry.key)) {
+          totalSeconds += entry.value;
+        }
+      }
+      _totalSeconds = totalSeconds;
+    }
+    _cachedStatsRevision = statsRevision;
+  }
 
   @override
   void initState() {
     super.initState();
     unawaited(bookCacheService.ensureLoaded());
-    _recommendController = NovelRecommendationController(
-      viewModel: widget.viewModel,
-    )..start();
+    _recommendController = NovelRecommendationController(viewModel: widget.viewModel)..start();
   }
 
   @override
@@ -99,9 +145,7 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.viewModel != widget.viewModel) {
       _recommendController.dispose();
-      _recommendController = NovelRecommendationController(
-        viewModel: widget.viewModel,
-      )..start();
+      _recommendController = NovelRecommendationController(viewModel: widget.viewModel)..start();
     }
   }
 
@@ -113,16 +157,13 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
 
   /// 打开对应区块的完整列表页。
   void _openCollection(BuildContext context, LibraryHomeCollectionKind kind) {
-    CollectionLibraryHomeCollectionRoute(
-      kind: kind.routeValue,
-    ).push<void>(context);
+    CollectionLibraryHomeCollectionRoute(kind: kind.routeValue).push<void>(context);
   }
 
   bool _handleScrollNotification(ScrollNotification notification) {
     if (notification.metrics.axis != Axis.vertical) return false;
     final metrics = notification.metrics;
-    if (metrics.maxScrollExtent > 0 &&
-        metrics.pixels >= metrics.maxScrollExtent - 160) {
+    if (metrics.maxScrollExtent > 0 && metrics.pixels >= metrics.maxScrollExtent - 160) {
       unawaited(_recommendController.loadMore());
     }
     return false;
@@ -137,25 +178,14 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
         : null;
     final cache = bookCacheService;
     return Obx(() {
-      final allBooks = <NovelMetadata>[
-        ...viewModel.novels,
-        ...viewModel.remoteNovels,
-      ];
-      final favorites = viewModel.favoriteNovels
-          .take(8)
-          .toList(growable: false);
-      final recent = viewModel.readingHistory.take(8).toList(growable: false);
       final recentLoading = viewModel.recentReadingLoading.value;
-      int secondsFor(String id) => stats?.secondsOf(id) ?? 0;
-      final mostRead = libraryMostReadBooks(allBooks, secondsFor);
-      final topRead = mostRead.take(8).toList(growable: false);
-      final readCount = allBooks
-          .where((book) => book.progress > 0)
-          .length;
-      var totalSeconds = 0;
-      for (final book in allBooks) {
-        totalSeconds += secondsFor(book.id);
-      }
+      _refreshDerived(viewModel, stats);
+      final favorites = _favorites;
+      final recent = _recent;
+      final topRead = _topRead;
+      final readCount = _readCount;
+      final totalSeconds = _totalSeconds;
+      final hasAnyBooks = _totalBooks > 0;
       final m = AppTheme.metrics;
       return NotificationListener<ScrollNotification>(
         onNotification: _handleScrollNotification,
@@ -172,22 +202,21 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
             padding: mobileContentPadding(
               context,
               EdgeInsets.fromLTRB(
+                m.pageHorizontalPadding,
                 m.kSpace24,
-                m.kSpace24,
-                m.kSpace24,
+                m.pageHorizontalPadding,
                 m.kSpace32,
               ),
             ),
             children: [
               _HomeOverviewCard(
-                totalBooks: allBooks.length,
+                totalBooks: _totalBooks,
                 readBooks: readCount,
                 totalDuration: formatReadingDuration(totalSeconds),
                 cachedCount: cache.cachedBooks.length,
                 cachedSize: formatFileSize(BigInt.from(cache.totalBytes)),
                 onBrowseAll: onBrowseAll,
-                onOpenCached: () =>
-                    CollectionLibraryCachedRoute().push<void>(context),
+                onOpenCached: () => CollectionLibraryCachedRoute().push<void>(context),
               ),
               SizedBox(height: m.kSpace24),
               LibraryHomeWidgetsArea(onOpenLibrary: onBrowseAll),
@@ -196,10 +225,7 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
                 title: '我的收藏',
                 subtitle: favorites.isEmpty ? null : '标记喜欢的书都在这里',
                 icon: StrokeIcons.favorite,
-                onMore: () => _openCollection(
-                  context,
-                  LibraryHomeCollectionKind.favorites,
-                ),
+                onMore: () => _openCollection(context, LibraryHomeCollectionKind.favorites),
                 child: favorites.isEmpty
                     ? LibraryHomeEmptyHint(
                         icon: StrokeIcons.favoriteBorder,
@@ -210,10 +236,7 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
                           for (final novel in favorites)
                             LibraryHomeBookCard(
                               novel: novel,
-                              onTap: () => openLibraryBookDetail(
-                                context,
-                                novel,
-                              ),
+                              onTap: () => openLibraryBookDetail(context, novel),
                             ),
                         ],
                       ),
@@ -223,20 +246,15 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
                 title: '最近阅读',
                 subtitle: recent.isEmpty ? null : '继续上次停下的章节',
                 icon: StrokeIcons.history,
-                onMore: () => _openCollection(
-                  context,
-                  LibraryHomeCollectionKind.recent,
-                ),
+                onMore: () => _openCollection(context, LibraryHomeCollectionKind.recent),
                 child: recent.isEmpty && recentLoading
                     ? const LibraryRecentReadingSkeleton()
                     : recent.isEmpty
                     ? LibraryHomeEmptyHint(
                         icon: StrokeIcons.autoStories,
-                        text: allBooks.isEmpty
-                            ? '书库还是空的，先去导入几本书吧'
-                            : '还没有阅读记录，打开一本书开始阅读吧',
-                        actionLabel: allBooks.isEmpty ? '前往全部书籍' : null,
-                        onAction: allBooks.isEmpty ? onBrowseAll : null,
+                        text: !hasAnyBooks ? '书库还是空的，先去导入几本书吧' : '还没有阅读记录，打开一本书开始阅读吧',
+                        actionLabel: !hasAnyBooks ? '前往全部书籍' : null,
+                        onAction: !hasAnyBooks ? onBrowseAll : null,
                       )
                     : LibraryHomeBookStrip(
                         children: [
@@ -244,10 +262,7 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
                             LibraryHomeBookCard(
                               novel: recent[i],
                               rank: null,
-                              onTap: () => openLibraryBookDetail(
-                                context,
-                                recent[i],
-                              ),
+                              onTap: () => openLibraryBookDetail(context, recent[i]),
                             ),
                         ],
                       ),
@@ -257,16 +272,11 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
                 title: '阅读时间最长',
                 subtitle: topRead.isEmpty ? null : '陪伴你最多的故事',
                 icon: StrokeIcons.schedule,
-                onMore: () => _openCollection(
-                  context,
-                  LibraryHomeCollectionKind.mostRead,
-                ),
+                onMore: () => _openCollection(context, LibraryHomeCollectionKind.mostRead),
                 child: topRead.isEmpty
                     ? LibraryHomeEmptyHint(
                         icon: StrokeIcons.timer,
-                        text: allBooks.isEmpty
-                            ? '导入书籍后这里会记录你的阅读时长'
-                            : '开始阅读后，这里会按累计阅读时长为你排名',
+                        text: !hasAnyBooks ? '导入书籍后这里会记录你的阅读时长' : '开始阅读后，这里会按累计阅读时长为你排名',
                       )
                     : LibraryHomeBookStrip(
                         children: [
@@ -274,11 +284,8 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
                             LibraryHomeBookCard(
                               novel: topRead[i],
                               rank: i + 1,
-                              readingSeconds: secondsFor(topRead[i].id),
-                              onTap: () => openLibraryBookDetail(
-                                context,
-                                topRead[i],
-                              ),
+                              readingSeconds: stats?.secondsOfUntracked(topRead[i].id) ?? 0,
+                              onTap: () => openLibraryBookDetail(context, topRead[i]),
                             ),
                         ],
                       ),
@@ -286,7 +293,7 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
               SizedBox(height: m.kSpace24),
               LibraryHomeRecommendSection(
                 controller: _recommendController,
-                hasAnyBooks: allBooks.isNotEmpty,
+                hasAnyBooks: hasAnyBooks,
               ),
             ],
           ),
@@ -408,19 +415,10 @@ class _HomeOverviewCard extends StatelessWidget {
                     onPressed: onBrowseAll,
                     style: OutlinedButton.styleFrom(
                       foregroundColor: Colors.white,
-                      side: BorderSide(
-                        color: Colors.white.withValues(alpha: 0.42),
-                      ),
-                      padding: EdgeInsets.symmetric(
-                        horizontal: m.kSpace12,
-                        vertical: m.kSpace8,
-                      ),
+                      side: BorderSide(color: Colors.white.withValues(alpha: 0.42)),
+                      padding: EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace8),
                     ),
-                    icon: DrawIcon(
-                      StrokeIcons.libraryBooks,
-                      size: m.kSpace16,
-                      color: Colors.white,
-                    ),
+                    icon: DrawIcon(StrokeIcons.libraryBooks, size: m.kSpace16, color: Colors.white),
                     label: const Text('全部书籍'),
                   ),
                   OutlinedButton.icon(
@@ -428,19 +426,10 @@ class _HomeOverviewCard extends StatelessWidget {
                     onPressed: onOpenCached,
                     style: OutlinedButton.styleFrom(
                       foregroundColor: Colors.white,
-                      side: BorderSide(
-                        color: Colors.white.withValues(alpha: 0.42),
-                      ),
-                      padding: EdgeInsets.symmetric(
-                        horizontal: m.kSpace12,
-                        vertical: m.kSpace8,
-                      ),
+                      side: BorderSide(color: Colors.white.withValues(alpha: 0.42)),
+                      padding: EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace8),
                     ),
-                    icon: DrawIcon(
-                      StrokeIcons.storage,
-                      size: m.kSpace16,
-                      color: Colors.white,
-                    ),
+                    icon: DrawIcon(StrokeIcons.storage, size: m.kSpace16, color: Colors.white),
                     label: const Text('已缓存书籍'),
                   ),
                 ],
@@ -477,10 +466,7 @@ class _OverviewStat extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = AppTheme.metrics;
     return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: m.kSpace12,
-        vertical: m.kSpace8,
-      ),
+      padding: EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace8),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.14),
         borderRadius: m.radius12,

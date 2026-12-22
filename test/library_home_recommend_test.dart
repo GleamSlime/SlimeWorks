@@ -124,8 +124,8 @@ void main() {
     final recBook = _book('rec', '推荐之书', progress: 0.4);
     vm.novels.assignAll([recentBook, longBook, recBook]);
     final stats = NovelReadingStatsService();
-    stats.readingSeconds[recentBook.id] = 600;
-    stats.readingSeconds[longBook.id] = 7200;
+    await stats.recordSession(novel: recentBook, seconds: 600, localOnly: true);
+    await stats.recordSession(novel: longBook, seconds: 7200, localOnly: true);
     getIt.registerSingleton<NovelReadingStatsService>(stats);
 
     final pending = Completer<NovelRecommendationPage>();

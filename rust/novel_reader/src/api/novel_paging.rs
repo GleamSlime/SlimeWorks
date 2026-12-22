@@ -15,15 +15,45 @@ pub fn get_novel_count() -> Result<usize, String> {
 /// `limit == 0` 或 `offset` 越界返回空数组；兼容旧客户端“不传 limit 即全量”的路径
 /// 仍由 `get_all_novels` 承担。
 pub fn get_novels_page(offset: usize, limit: usize) -> Result<Vec<NovelMetadata>, String> {
+    get_novels_page_filtered(offset, limit, None)
+}
+
+/// 按文件夹范围分页取书籍：`folder_id` 为 `Some("")` 时只取根目录直属书籍，
+/// `Some(id)` 只取该文件夹直属书籍；`None` 维持历史全库分页语义。
+pub fn get_novels_page_filtered(
+    offset: usize,
+    limit: usize,
+    folder_id: Option<&str>,
+) -> Result<Vec<NovelMetadata>, String> {
     if limit == 0 {
         return Ok(Vec::new());
     }
     let library = get_library().lock().map_err(|e| e.to_string())?;
-    if offset >= library.len() {
-        return Ok(Vec::new());
+    if folder_id.is_none() {
+        if offset >= library.len() {
+            return Ok(Vec::new());
+        }
+        let end = offset.saturating_add(limit).min(library.len());
+        return Ok(library[offset..end].to_vec());
     }
-    let end = offset.saturating_add(limit).min(library.len());
-    Ok(library[offset..end].to_vec())
+    let wanted = folder_id.unwrap_or("");
+    let mut skipped = 0usize;
+    let mut picked = Vec::new();
+    for novel in library.iter() {
+        let current = novel.folder_id.as_deref().unwrap_or("");
+        if current != wanted {
+            continue;
+        }
+        if skipped < offset {
+            skipped += 1;
+            continue;
+        }
+        picked.push(novel.clone());
+        if picked.len() >= limit {
+            break;
+        }
+    }
+    Ok(picked)
 }
 
 /// 取当前未命中 `is_known` 的前 `limit` 本，并返回未命中总数。

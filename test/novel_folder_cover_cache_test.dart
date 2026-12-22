@@ -28,7 +28,10 @@ final Uint8List _tinyPng = base64Decode(
 
 class _StubNodeSettingsService extends NodeSettingsService {
   @override
-  Future<List<Map<String, dynamic>>> fetchNodeNovels(NodeEndpoint node) async =>
+  Future<List<Map<String, dynamic>>> fetchNodeNovels(
+    NodeEndpoint node, {
+    String? folderId,
+  }) async =>
       <Map<String, dynamic>>[];
 
   @override

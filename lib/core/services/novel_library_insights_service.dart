@@ -170,7 +170,24 @@ class NovelReadingStatsService extends GetxService {
   final RxMap<String, int> readingSeconds = <String, int>{}.obs;
   final RxBool isLoading = false.obs;
 
+  /// 阅读时长版本号：供列表只在统计真正变化时重算派生数据。
+  final RxInt revision = 0.obs;
+  final Map<String, int> _plainSeconds = <String, int>{};
+
   int secondsOf(String novelId) => readingSeconds[novelId] ?? 0;
+
+  /// 不建立 Obx 依赖的只读访问，避免大列表因一次统计写入整页重建。
+  int secondsOfUntracked(String novelId) => _plainSeconds[novelId] ?? 0;
+
+  Map<String, int> get plainSeconds => _plainSeconds;
+
+  void _commitReadingSeconds(Map<String, int> result) {
+    _plainSeconds
+      ..clear()
+      ..addAll(result);
+    readingSeconds.assignAll(result);
+    revision.value++;
+  }
 
   /// 书籍列表刷新后同步本机与各远程节点的阅读时长。
   Future<void> refreshFromLibrary(List<rust.NovelMetadata> books) async {
@@ -195,7 +212,7 @@ class NovelReadingStatsService extends GetxService {
             : 600 + (book.progress * 7200).round();
         result[book.id] = previous[book.id] ?? base;
       }
-      readingSeconds.assignAll(result);
+      _commitReadingSeconds(result);
       return;
     }
     isLoading.value = true;
@@ -245,7 +262,7 @@ class NovelReadingStatsService extends GetxService {
         }
       }
       await Future.wait(futures);
-      readingSeconds.assignAll(result);
+      _commitReadingSeconds(result);
     } finally {
       isLoading.value = false;
     }
@@ -261,6 +278,8 @@ class NovelReadingStatsService extends GetxService {
     if (seconds <= 0) return;
     final optimistic = (readingSeconds[novel.id] ?? 0) + seconds;
     readingSeconds[novel.id] = optimistic;
+    _plainSeconds[novel.id] = optimistic;
+    revision.value++;
     if (localOnly) return;
     final remote = parseRemoteNovelId(novel.id);
     if (MockMode.enabled) return;
@@ -275,13 +294,20 @@ class NovelReadingStatsService extends GetxService {
           novelId: remote.rawId,
           seconds: seconds,
         );
-        if (total > 0) readingSeconds[novel.id] = total;
+        if (total > 0) {
+          readingSeconds[novel.id] = total;
+          _plainSeconds[novel.id] = total;
+          revision.value++;
+        }
       } else {
         final total = await rust.addNovelReadingSeconds(
           novelId: novel.id,
           seconds: BigInt.from(seconds),
         );
-        readingSeconds[novel.id] = total.toInt();
+        final normalized = total.toInt();
+        readingSeconds[novel.id] = normalized;
+        _plainSeconds[novel.id] = normalized;
+        revision.value++;
       }
     } catch (_) {
       // 统计失败不影响阅读，保留乐观值。

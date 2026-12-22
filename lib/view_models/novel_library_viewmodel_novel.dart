@@ -98,6 +98,10 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     exitSelection();
     resetPagination();
     unawaited(ensureChapterCounts());
+    // 远程文件夹按需加载子列表：未进入前只保留根目录直属书籍。
+    if (isRemoteFolderId(folderId)) {
+      unawaited(_ensureRemoteNovelFolderLoaded(folderId));
+    }
   }
 
   void exitFolder() {
@@ -107,10 +111,14 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
         : isRemoteFolderId(folderId)
         ? _buildRemoteVirtualFolders().firstWhereOrNull((f) => f.id == folderId)
         : folders.firstWhereOrNull((f) => f.id == folderId);
-    currentFolderId.value = folder?.parentId;
+    final parentId = folder?.parentId;
+    currentFolderId.value = parentId;
     exitSelection();
     resetPagination();
     unawaited(ensureChapterCounts());
+    if (parentId != null && isRemoteFolderId(parentId)) {
+      unawaited(_ensureRemoteNovelFolderLoaded(parentId));
+    }
   }
 
   // ─────────────────────────────────────────

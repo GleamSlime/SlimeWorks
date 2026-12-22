@@ -25,6 +25,7 @@ class AppTheme {
     final canvas = isDark ? AppSurfaces.darkCanvas : AppSurfaces.lightCanvas;
     return Color.lerp(canvas, Colors.white, isDark ? 0.06 : 0.12)!;
   }
+
   AppTheme._();
 
   static ThemeMode themeMode = ThemeMode.system;
@@ -86,19 +87,15 @@ class AppTheme {
       );
       themeModeObs.value = ThemeMode.values[modeIdx];
       fontScaleObs.value = (prefs.getDouble(_fontScaleKey) ?? 1.0).clamp(0.5, 2.0);
-      accentPresetObs.value = AppAccentPreset.byId(
-        prefs.getString(accentPresetKey),
-      );
+      accentPresetObs.value = AppAccentPreset.byId(prefs.getString(accentPresetKey));
     } catch (_) {}
   }
 
   /// 按当前字号缩放构建亮色主题（须在度量就绪后调用）。
-  static ThemeData buildCustomLight(double fontScale) =>
-      _applyCustomization(lightTheme, fontScale);
+  static ThemeData buildCustomLight(double fontScale) => _applyCustomization(lightTheme, fontScale);
 
   /// 按当前字号缩放构建暗色主题（须在度量就绪后调用）。
-  static ThemeData buildCustomDark(double fontScale) =>
-      _applyCustomization(darkTheme, fontScale);
+  static ThemeData buildCustomDark(double fontScale) => _applyCustomization(darkTheme, fontScale);
 
   /// 把用户字号缩放套回基础主题。
   ///
@@ -161,8 +158,7 @@ class AppTheme {
   /// 组件主题（按钮/对话框/菜单/列表项…）的 textStyle 是整条替换而不是叠加，
   /// 裸 TextStyle 拿不到主题字阶里的回退清单，中文会静默落到引擎兜底字上
   /// ——出图环境里就是豆腐块。
-  static TextStyle _font(TextStyle t) =>
-      t.apply(fontFamilyFallback: _fontFamilyFallback);
+  static TextStyle _font(TextStyle t) => t.apply(fontFamilyFallback: _fontFamilyFallback);
 
   /// 输入框正文的字号档：控件档 13、行高 1.4。
   ///
@@ -174,13 +170,8 @@ class AppTheme {
   /// 字号必须走 metrics.fontSize*（含用户字号）而不是 scaleS：bodyLarge 已经被
   /// _scaleTextTheme 乘过用户字号，scaleS 没有——字号滑杆一拉，打进去的字跟着变大、
   /// 占位符原地不动。行高压到 1.4 是为了让 contentPadding 反推出的框高与同排按钮齐平。
-  static TextStyle get fieldTextStyle => _font(
-    TextStyle(
-      fontSize: metrics.fontSize13,
-      height: 1.4,
-      fontWeight: FontWeight.w400,
-    ),
-  );
+  static TextStyle get fieldTextStyle =>
+      _font(TextStyle(fontSize: metrics.fontSize13, height: 1.4, fontWeight: FontWeight.w400));
 
   /// 输入框的占位/标签样式：与 [fieldTextStyle] 同档，只换颜色。
   static TextStyle _fieldLabelStyle(AppSemantic s, Color color) =>
@@ -190,10 +181,7 @@ class AppTheme {
     backgroundColor: fill,
     foregroundColor: on,
     elevation: 0,
-    padding: EdgeInsets.symmetric(
-      horizontal: metrics.kSpace18,
-      vertical: metrics.kSpace10,
-    ),
+    padding: EdgeInsets.symmetric(horizontal: metrics.kSpace18, vertical: metrics.kSpace10),
     minimumSize: Size(scaleW(0), metrics.kSpace44),
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     shape: RoundedRectangleBorder(borderRadius: metrics.radiusControl),
@@ -204,10 +192,7 @@ class AppTheme {
     backgroundColor: fill,
     foregroundColor: on,
     elevation: 0,
-    padding: EdgeInsets.symmetric(
-      horizontal: metrics.kSpace18,
-      vertical: metrics.kSpace10,
-    ),
+    padding: EdgeInsets.symmetric(horizontal: metrics.kSpace18, vertical: metrics.kSpace10),
     minimumSize: Size(scaleW(0), metrics.kSpace44),
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     shape: RoundedRectangleBorder(borderRadius: metrics.radiusControl),
@@ -217,10 +202,7 @@ class AppTheme {
   static ButtonStyle _textButton(Color accentText) => TextButton.styleFrom(
     foregroundColor: accentText,
     // 注意：文字按钮不应带描边，历史上这里加了 side 导致 134 处看起来像线框按钮。
-    padding: EdgeInsets.symmetric(
-      horizontal: metrics.kSpace12,
-      vertical: metrics.kSpace8,
-    ),
+    padding: EdgeInsets.symmetric(horizontal: metrics.kSpace12, vertical: metrics.kSpace8),
     minimumSize: Size(scaleW(0), metrics.kSpace44),
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     shape: RoundedRectangleBorder(borderRadius: metrics.radiusControl),
@@ -231,10 +213,7 @@ class AppTheme {
       OutlinedButton.styleFrom(
         foregroundColor: accentText,
         side: BorderSide(color: borderColor, width: metrics.strokeHairline),
-        padding: EdgeInsets.symmetric(
-          horizontal: metrics.kSpace18,
-          vertical: metrics.kSpace10,
-        ),
+        padding: EdgeInsets.symmetric(horizontal: metrics.kSpace18, vertical: metrics.kSpace10),
         minimumSize: Size(scaleW(0), metrics.kSpace44),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         shape: RoundedRectangleBorder(borderRadius: metrics.radiusControl),
@@ -274,9 +253,7 @@ class AppTheme {
     final m = metrics;
     final preset = accentPresetObs.value;
     final s = preset.resolveSemantic(baseSemantic);
-    final atmosphere = preset.resolveAtmosphere(
-      AppAtmosphere.forBrightness(s.isDark),
-    );
+    final atmosphere = preset.resolveAtmosphere(AppAtmosphere.forBrightness(s.isDark));
     final accent = s.accent;
     final onAccent = s.accentOn;
     final solidButton = preset.buttonFor(s.isDark);
@@ -348,12 +325,14 @@ class AppTheme {
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         centerTitle: false,
-        titleTextStyle: _font(TextStyle(
-          fontSize: scaleS(16),
-          fontWeight: FontWeight.w600,
-          color: s.textPrimary,
-          height: 1.4,
-        )),
+        titleTextStyle: _font(
+          TextStyle(
+            fontSize: scaleS(16),
+            fontWeight: FontWeight.w600,
+            color: s.textPrimary,
+            height: 1.4,
+          ),
+        ),
         iconTheme: IconThemeData(color: s.textSecondary, size: m.iconSize20),
       ),
 
@@ -381,13 +360,9 @@ class AppTheme {
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: _elevatedButton(solidButton, onSolidButton),
       ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: _filledButton(solidButton, onSolidButton),
-      ),
+      filledButtonTheme: FilledButtonThemeData(style: _filledButton(solidButton, onSolidButton)),
       textButtonTheme: TextButtonThemeData(style: _textButton(s.accentText)),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: _outlinedButton(s.accentText, s.border),
-      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(style: _outlinedButton(s.accentText, s.border)),
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(
           foregroundColor: s.textSecondary,
@@ -407,9 +382,7 @@ class AppTheme {
         labelStyle: _fieldLabelStyle(s, s.textSecondary),
         // 浮起的标签会被 Flutter 再乘一档 0.75 缩放矩阵，所以这里给 16：
         // 落到边框上的实际字号才是基准的 12 一档（配 scaleS(12) 会缩成 9）。
-        floatingLabelStyle: _fieldLabelStyle(s, s.accentText).copyWith(
-          fontSize: m.fontSize16,
-        ),
+        floatingLabelStyle: _fieldLabelStyle(s, s.accentText).copyWith(fontSize: m.fontSize16),
         border: OutlineInputBorder(
           borderRadius: m.radiusField,
           borderSide: BorderSide(color: s.border, width: m.strokeHairline),
@@ -433,10 +406,7 @@ class AppTheme {
         // 浮动标签占据边框上缘，顶部必须给正文留出独立空间；用户字阶放大后
         // 标签和正文会同时长高，kSpace8 会让两者重叠。垂直 kSpace12 在 100%
         // 字阶下约 37px，130% 字阶会自然增高，不靠固定高度裁切文字。
-        contentPadding: EdgeInsets.symmetric(
-          horizontal: m.kSpace12,
-          vertical: m.kSpace12,
-        ),
+        contentPadding: EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace12),
       ),
 
       // ── 图标 ──
@@ -463,16 +433,12 @@ class AppTheme {
           borderRadius: m.radiusOverlay,
           side: BorderSide(color: s.glassBorder, width: m.strokeHairline),
         ),
-        titleTextStyle: _font(TextStyle(
-          fontSize: scaleS(16),
-          fontWeight: FontWeight.w600,
-          color: s.textPrimary,
-        )),
-        contentTextStyle: _font(TextStyle(
-          fontSize: scaleS(13),
-          height: 1.6,
-          color: s.textSecondary,
-        )),
+        titleTextStyle: _font(
+          TextStyle(fontSize: scaleS(16), fontWeight: FontWeight.w600, color: s.textPrimary),
+        ),
+        contentTextStyle: _font(
+          TextStyle(fontSize: scaleS(13), height: 1.6, color: s.textSecondary),
+        ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: s.surfaceRaised.withAlpha(WindowGlass.overlayAlpha),
@@ -480,9 +446,7 @@ class AppTheme {
         elevation: scaleW(10),
         shadowColor: s.shadowKey,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(
-            top: Radius.circular(m.radiusOverlay.topLeft.x),
-          ),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(m.radiusOverlay.topLeft.x)),
           side: BorderSide(color: s.glassBorder, width: m.strokeHairline),
         ),
       ),
@@ -500,26 +464,20 @@ class AppTheme {
         // 字号必须走 metrics 而不是裸 scaleS：右键菜单挂在资源卡上，卡片标题是
         // metrics.fontSize13（含用户字号），这里用 scaleS(13) 的话字号滑杆一拉，
         // 菜单文字就比它服务的那张卡小一圈。行高同理是下限，不会挤。
-        textStyle: _font(TextStyle(
-          fontSize: m.fontSize13,
-          color: s.textPrimary,
-        )),
+        textStyle: _font(TextStyle(fontSize: m.fontSize13, color: s.textPrimary)),
         labelTextStyle: WidgetStateProperty.resolveWith(
-          (states) => _font(TextStyle(
-            fontSize: m.fontSize13,
-            fontWeight: FontWeight.w500,
-            height: 1.25,
-            color: states.contains(WidgetState.disabled)
-                ? s.textDisabled
-                : s.textPrimary,
-          )),
+          (states) => _font(
+            TextStyle(
+              fontSize: m.fontSize13,
+              fontWeight: FontWeight.w500,
+              height: 1.25,
+              color: states.contains(WidgetState.disabled) ? s.textDisabled : s.textPrimary,
+            ),
+          ),
         ),
         // 默认只有 vertical:8，高亮条会一路顶到圆角边缘。四周留一圈，菜单立刻
         // 像"卡片里装着条目"而不是"一块色皮"。
-        menuPadding: EdgeInsets.symmetric(
-          horizontal: m.kSpace4,
-          vertical: m.kSpace4,
-        ),
+        menuPadding: EdgeInsets.symmetric(horizontal: m.kSpace4, vertical: m.kSpace4),
         iconColor: s.textSecondary,
         iconSize: m.iconSize16,
         // 桌面端菜单项一律手型指针；原来是个别调用点自己裹 MouseRegion，漏一处就不一致。
@@ -530,10 +488,12 @@ class AppTheme {
           color: s.isDark ? AppSurfaces.darkSurfaceRaised : AppSurfaces.lightTextPrimary,
           borderRadius: m.radius6,
         ),
-        textStyle: _font(TextStyle(
-          fontSize: scaleS(11),
-          color: s.isDark ? AppSurfaces.darkTextPrimary : Colors.white,
-        )),
+        textStyle: _font(
+          TextStyle(
+            fontSize: scaleS(11),
+            color: s.isDark ? AppSurfaces.darkTextPrimary : Colors.white,
+          ),
+        ),
         padding: EdgeInsets.symmetric(horizontal: m.kSpace8, vertical: m.kSpace4),
         waitDuration: const Duration(milliseconds: 500),
       ),
@@ -544,11 +504,9 @@ class AppTheme {
         indicatorColor: s.accentContainer,
         selectedIconTheme: IconThemeData(color: s.accent),
         unselectedIconTheme: IconThemeData(color: s.textTertiary),
-        selectedLabelTextStyle: _font(TextStyle(
-          fontSize: scaleS(12),
-          fontWeight: FontWeight.w600,
-          color: s.accentText,
-        )),
+        selectedLabelTextStyle: _font(
+          TextStyle(fontSize: scaleS(12), fontWeight: FontWeight.w600, color: s.accentText),
+        ),
         unselectedLabelTextStyle: _font(TextStyle(fontSize: scaleS(12), color: s.textTertiary)),
       ),
       navigationBarTheme: NavigationBarThemeData(
@@ -558,13 +516,13 @@ class AppTheme {
         elevation: 0,
         height: m.kSpace56,
         labelTextStyle: WidgetStateProperty.resolveWith(
-          (states) => _font(TextStyle(
-            fontSize: scaleS(11),
-            fontWeight: states.contains(WidgetState.selected)
-                ? FontWeight.w600
-                : FontWeight.w500,
-            color: states.contains(WidgetState.selected) ? s.accentText : s.textTertiary,
-          )),
+          (states) => _font(
+            TextStyle(
+              fontSize: scaleS(11),
+              fontWeight: states.contains(WidgetState.selected) ? FontWeight.w600 : FontWeight.w500,
+              color: states.contains(WidgetState.selected) ? s.accentText : s.textTertiary,
+            ),
+          ),
         ),
       ),
       tabBarTheme: TabBarThemeData(
@@ -585,11 +543,9 @@ class AppTheme {
       listTileTheme: ListTileThemeData(
         iconColor: s.textSecondary,
         textColor: s.textPrimary,
-        titleTextStyle: _font(TextStyle(
-          fontSize: scaleS(13),
-          fontWeight: FontWeight.w500,
-          color: s.textPrimary,
-        )),
+        titleTextStyle: _font(
+          TextStyle(fontSize: scaleS(13), fontWeight: FontWeight.w500, color: s.textPrimary),
+        ),
         subtitleTextStyle: _font(TextStyle(fontSize: scaleS(12), color: s.textSecondary)),
         shape: RoundedRectangleBorder(borderRadius: m.radiusControl),
         contentPadding: EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace4),
@@ -599,19 +555,13 @@ class AppTheme {
       switchTheme: SwitchThemeData(
         // 开关只表达开关状态，不再让业务页把滑块染成黄色/棕色。
         thumbColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected)
-              ? Colors.white
-              : s.textTertiary,
+          (states) => states.contains(WidgetState.selected) ? Colors.white : s.textTertiary,
         ),
         trackColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected)
-              ? accent
-              : s.surfaceSunken,
+          (states) => states.contains(WidgetState.selected) ? accent : s.surfaceSunken,
         ),
         trackOutlineColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected)
-              ? Colors.transparent
-              : s.border,
+          (states) => states.contains(WidgetState.selected) ? Colors.transparent : s.border,
         ),
         trackOutlineWidth: const WidgetStatePropertyAll(2),
         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -645,11 +595,9 @@ class AppTheme {
         selectedColor: s.accentContainer,
         side: BorderSide(color: s.hairline, width: m.strokeHairline),
         shape: RoundedRectangleBorder(borderRadius: m.radiusPill),
-        labelStyle: _font(TextStyle(
-          fontSize: scaleS(12),
-          fontWeight: FontWeight.w500,
-          color: s.textSecondary,
-        )),
+        labelStyle: _font(
+          TextStyle(fontSize: scaleS(12), fontWeight: FontWeight.w500, color: s.textSecondary),
+        ),
         padding: EdgeInsets.symmetric(horizontal: m.kSpace10, vertical: m.kSpace4),
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
@@ -670,25 +618,23 @@ class AppTheme {
       // ── 其它 ──
       snackBarTheme: SnackBarThemeData(
         backgroundColor: s.isDark ? AppSurfaces.darkSurfaceRaised : AppSurfaces.lightTextPrimary,
-        contentTextStyle: _font(TextStyle(
-          fontSize: scaleS(13),
-          color: s.isDark ? s.textPrimary : Colors.white,
-        )),
+        contentTextStyle: _font(
+          TextStyle(fontSize: scaleS(13), color: s.isDark ? s.textPrimary : Colors.white),
+        ),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: m.radiusControl),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
           backgroundColor: WidgetStateColor.resolveWith(
-            (states) => states.contains(WidgetState.selected) ? s.accentContainer : Colors.transparent,
+            (states) =>
+                states.contains(WidgetState.selected) ? s.accentContainer : Colors.transparent,
           ),
           foregroundColor: WidgetStateColor.resolveWith(
             (states) => states.contains(WidgetState.selected) ? s.accentText : s.textSecondary,
           ),
           side: WidgetStatePropertyAll(BorderSide(color: s.hairline, width: m.strokeHairline)),
-          shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(borderRadius: m.radiusControl),
-          ),
+          shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: m.radiusControl)),
           textStyle: WidgetStatePropertyAll(
             _font(TextStyle(fontSize: scaleS(12), fontWeight: FontWeight.w500)),
           ),
@@ -831,8 +777,7 @@ class AppTextStyles {
   AppTextStyles._();
 
   /// 页面主标题
-  static TextStyle pageTitle(BuildContext context) =>
-      Theme.of(context).textTheme.headlineMedium!;
+  static TextStyle pageTitle(BuildContext context) => Theme.of(context).textTheme.headlineMedium!;
 
   /// 所有手写样式的统一出口。
   ///
@@ -1004,6 +949,9 @@ class ThemeMetrics {
   /// 卡片 / 列表项
   final BorderRadius radiusCard;
 
+  /// 页面水平内边距
+  final double pageHorizontalPadding;
+
   /// 面板 / 分栏容器
   final BorderRadius radiusPanel;
 
@@ -1103,10 +1051,12 @@ class ThemeMetrics {
     : // Native 圆角族：卡片 24、面板 26、浮层 28，控件与输入框走 pill。
       // 圆角小了玻璃卡会露出"贴了块不透明板子"的边界，柔彩底也托不住；
       // 明确禁止 12~16 这一段中间档。
-      radiusCard = BorderRadius.all(Radius.circular(scaleR(24))),
+      radiusCard = BorderRadius.all(Radius.circular(scaleR(16))),
       radiusPanel = BorderRadius.all(Radius.circular(scaleR(26))),
       radiusOverlay = BorderRadius.all(Radius.circular(scaleR(28))),
       radiusPill = BorderRadius.all(Radius.circular(scaleR(999))),
+
+      pageHorizontalPadding = scaleW(16),
 
       iconSize12 = scaleSWithUserFont(12),
       iconSize13 = scaleSWithUserFont(13),

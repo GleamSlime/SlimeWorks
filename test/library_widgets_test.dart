@@ -42,7 +42,10 @@ class _StubNodeSettingsService extends NodeSettingsService {
   bool? lastFavoriteValue;
 
   @override
-  Future<List<Map<String, dynamic>>> fetchNodeNovels(NodeEndpoint node) async {
+  Future<List<Map<String, dynamic>>> fetchNodeNovels(
+    NodeEndpoint node, {
+    String? folderId,
+  }) async {
     return <Map<String, dynamic>>[
       <String, dynamic>{
         'id': 'remote-book',
