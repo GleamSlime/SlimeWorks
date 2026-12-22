@@ -542,7 +542,8 @@ jobs:
 
   build-ios:
     needs: [detect-version]
-    runs-on: macos-15
+    # 与桌面版一致：macos-15 arm64 在高峰期多次无法分配 runner，改用 macos-26 arm64。
+    runs-on: macos-26
     permissions:
       # 上传 OTA baseline/context 到私有 Draft Release。
       contents: write
@@ -818,7 +819,7 @@ jobs:
       # 一旦切到 16.4 就会 exit 65。原先为对齐本地 27.x 的手动切换步骤已删除。
       # audio_session 的 "module not found" 已由本 job 的 FLUTTER_SWIFT_PACKAGE_MANAGER=false 解决，无需再降/换 Xcode。
 
-      # 与 build-client-macos 保持一致：GitHub macos-15 runner 预装的 cocoapods 会加载失败
+      # 与 build-client-macos 保持一致：GitHub macOS runner 预装的 cocoapods 会加载失败
       - name: 修复 CocoaPods 环境
         run: |
           brew uninstall cocoapods 2>/dev/null || true
