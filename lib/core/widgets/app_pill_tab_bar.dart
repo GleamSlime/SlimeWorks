@@ -11,12 +11,7 @@ import 'package:slime_works/core/widgets/app_card.dart';
 
 /// 单个页签项：文字 + 可选图标。
 class AppTabItem {
-  const AppTabItem({
-    required this.label,
-    this.icon,
-    this.key,
-    this.sfSymbol,
-  });
+  const AppTabItem({required this.label, this.icon, this.key, this.sfSymbol});
 
   final String label;
   final StrokeIcon? icon;
@@ -86,16 +81,11 @@ class AppPillTabBar extends StatefulWidget {
   final Key indicatorKey;
 
   /// 计算不裁字的推荐容器高度，供顶栏/工具栏预留空间。
-  static double preferredHeight(
-    BuildContext context, {
-    bool dense = false,
-    bool framed = true,
-  }) {
+  static double preferredHeight(BuildContext context, {bool dense = false, bool framed = true}) {
     final m = AppTheme.metrics;
     final double baseFont = dense ? m.fontSize11 : m.fontSize13;
     final double lineHeight = dense ? 1.2 : 1.3;
-    final double scaledFont =
-        MediaQuery.maybeTextScalerOf(context)?.scale(baseFont) ?? baseFont;
+    final double scaledFont = MediaQuery.maybeTextScalerOf(context)?.scale(baseFont) ?? baseFont;
     final double barPadding = framed ? (dense ? m.kSpace2 * 2 : m.kSpace4 * 2) : 0;
     final double itemPadding = dense ? m.kSpace6 * 2 : m.kSpace8 * 2;
     return barPadding + itemPadding + scaledFont * lineHeight + m.strokeHairline * 2 + 2;
@@ -105,8 +95,7 @@ class AppPillTabBar extends StatefulWidget {
   State<AppPillTabBar> createState() => _AppPillTabBarState();
 }
 
-class _AppPillTabBarState extends State<AppPillTabBar>
-    with SingleTickerProviderStateMixin {
+class _AppPillTabBarState extends State<AppPillTabBar> with SingleTickerProviderStateMixin {
   late final AnimationController _indicator;
   bool _reduceMotion = false;
 
@@ -144,11 +133,7 @@ class _AppPillTabBarState extends State<AppPillTabBar>
       _indicator.stop();
       _indicator.value = target;
     } else if ((_indicator.value - target).abs() > 0.0001) {
-      _indicator.animateTo(
-        target,
-        duration: AppMotion.base,
-        curve: AppMotion.standard,
-      );
+      _indicator.animateTo(target, duration: AppMotion.base, curve: AppMotion.standard);
     }
   }
 
@@ -203,9 +188,7 @@ class _AppPillTabBarState extends State<AppPillTabBar>
   double? _readPage(PageController controller) {
     if (!controller.hasClients || controller.positions.length != 1) return null;
     final ScrollPosition position = controller.positions.single;
-    if (!position.hasPixels ||
-        !position.hasViewportDimension ||
-        !position.hasContentDimensions) {
+    if (!position.hasPixels || !position.hasViewportDimension || !position.hasContentDimensions) {
       return null;
     }
     return controller.page;
@@ -228,17 +211,12 @@ class _AppPillTabBarState extends State<AppPillTabBar>
     final PageController? pageController = widget.pageController;
     if (pageController == null) return;
     if (!pageController.hasClients || pageController.positions.length != 1) return;
-    final double current =
-        _readPage(pageController) ?? pageController.initialPage.toDouble();
+    final double current = _readPage(pageController) ?? pageController.initialPage.toDouble();
     if ((current - index).abs() < 0.001) return;
     if (_reduceMotion) {
       pageController.jumpToPage(index);
     } else {
-      pageController.animateToPage(
-        index,
-        duration: AppMotion.base,
-        curve: AppMotion.standard,
-      );
+      pageController.animateToPage(index, duration: AppMotion.base, curve: AppMotion.standard);
     }
   }
 
@@ -329,8 +307,7 @@ class _AppPillTabBarState extends State<AppPillTabBar>
       color: s.textSecondary,
       height: lineHeight,
     ).copyWith(decoration: TextDecoration.none);
-    final TextScaler scaler =
-        MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling;
+    final TextScaler scaler = MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling;
     final TextDirection direction = Directionality.of(context);
     final double iconSize = widget.dense ? m.iconSize14 : m.iconSize16;
     final double horizontalPadding = widget.dense ? m.kSpace10 * 2 : m.kSpace14 * 2;
@@ -391,9 +368,7 @@ class _AppPillTabBarState extends State<AppPillTabBar>
         onTap: () => _handleTap(i),
       );
       children.add(
-        widget.expand
-            ? Expanded(child: button)
-            : SizedBox(width: metrics.widths[i], child: button),
+        widget.expand ? Expanded(child: button) : SizedBox(width: metrics.widths[i], child: button),
       );
     }
     final Widget row = Row(
@@ -416,10 +391,7 @@ class _AppPillTabBarState extends State<AppPillTabBar>
                 decoration: BoxDecoration(
                   color: s.accentContainer,
                   borderRadius: m.radiusPill,
-                  border: Border.all(
-                    color: s.accentContainerBorder,
-                    width: m.strokeHairline,
-                  ),
+                  border: Border.all(color: s.accentContainerBorder, width: m.strokeHairline),
                 ),
               ),
             ),
@@ -428,10 +400,7 @@ class _AppPillTabBarState extends State<AppPillTabBar>
       ],
     );
     if (widget.expand) return stack;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: stack,
-    );
+    return SingleChildScrollView(scrollDirection: Axis.horizontal, child: stack);
   }
 }
 
@@ -449,10 +418,12 @@ class _PillMetrics {
     final int lower = clamped.floor();
     final int upper = clamped.ceil();
     final double t = clamped - lower;
-    final double left =
-        lower == upper ? lefts[lower] : lefts[lower] + (lefts[upper] - lefts[lower]) * t;
-    final double width =
-        lower == upper ? widths[lower] : widths[lower] + (widths[upper] - widths[lower]) * t;
+    final double left = lower == upper
+        ? lefts[lower]
+        : lefts[lower] + (lefts[upper] - lefts[lower]) * t;
+    final double width = lower == upper
+        ? widths[lower]
+        : widths[lower] + (widths[upper] - widths[lower]) * t;
     return _IndicatorRect(left: left, width: width);
   }
 }
@@ -555,22 +526,14 @@ class _AppPillTabButtonState extends State<_AppPillTabButton> {
             decoration: BoxDecoration(
               color: background,
               borderRadius: m.radiusPill,
-              border: Border.all(
-                color: Colors.transparent,
-                width: m.strokeHairline,
-              ),
+              border: Border.all(color: Colors.transparent, width: m.strokeHairline),
             ),
             child: Row(
               mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
-              mainAxisAlignment:
-                  widget.expand ? MainAxisAlignment.center : MainAxisAlignment.start,
+              mainAxisAlignment: widget.expand ? MainAxisAlignment.center : MainAxisAlignment.start,
               children: <Widget>[
                 if (widget.item.icon != null) ...<Widget>[
-                  DrawIcon(
-                    widget.item.icon!,
-                    size: iconSize,
-                    color: foreground,
-                  ),
+                  DrawIcon(widget.item.icon!, size: iconSize, color: foreground),
                   SizedBox(width: m.kSpace6),
                 ],
                 if (widget.expand) Flexible(child: label) else label,

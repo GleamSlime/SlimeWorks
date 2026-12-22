@@ -78,10 +78,7 @@ class LibraryHomeSection extends StatelessWidget {
                 key: ValueKey('library-home-more-$title'),
                 onPressed: onMore,
                 style: TextButton.styleFrom(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: m.kSpace8,
-                    vertical: m.kSpace4,
-                  ),
+                  padding: EdgeInsets.fromLTRB(m.kSpace8, m.kSpace4, 0, m.kSpace4),
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
@@ -97,11 +94,7 @@ class LibraryHomeSection extends StatelessWidget {
                         color: s.accent,
                       ),
                     ),
-                    DrawIcon(
-                      StrokeIcons.chevronRight,
-                      size: m.kSpace14,
-                      color: s.accent,
-                    ),
+                    DrawIcon(StrokeIcons.chevronRight, size: m.kSpace14, color: s.accent),
                   ],
                 ),
               ),
@@ -142,10 +135,7 @@ class LibraryHomeEmptyHint extends StatelessWidget {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
     return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: m.kSpace16,
-        vertical: m.kSpace24,
-      ),
+      padding: EdgeInsets.symmetric(horizontal: m.kSpace16, vertical: m.kSpace24),
       decoration: BoxDecoration(
         color: s.surface,
         borderRadius: m.radius16,
@@ -158,18 +148,11 @@ class LibraryHomeEmptyHint extends StatelessWidget {
           Text(
             text,
             textAlign: TextAlign.center,
-            style: AppTextStyles.role(
-              context,
-              fontSize: m.fontSize13,
-              color: s.textSecondary,
-            ),
+            style: AppTextStyles.role(context, fontSize: m.fontSize13, color: s.textSecondary),
           ),
           if (actionLabel != null && onAction != null) ...[
             SizedBox(height: m.kSpace12),
-            OutlinedButton(
-              onPressed: onAction,
-              child: Text(actionLabel!),
-            ),
+            OutlinedButton(onPressed: onAction, child: Text(actionLabel!)),
           ],
         ],
       ),
@@ -179,11 +162,7 @@ class LibraryHomeEmptyHint extends StatelessWidget {
 
 /// 首页与详情页共用封面：统一走缩略图磁盘缓存 + 固定档位解码。
 class LibraryHomeCover extends StatelessWidget {
-  const LibraryHomeCover({
-    super.key,
-    required this.novel,
-    this.coverWidth = kNovelCoverListWidth,
-  });
+  const LibraryHomeCover({super.key, required this.novel, this.coverWidth = kNovelCoverListWidth});
 
   final NovelMetadata novel;
   final int coverWidth;
@@ -207,8 +186,7 @@ class _HomeBookCover extends StatelessWidget {
       coverWidth: coverWidth,
       fit: BoxFit.cover,
       gaplessPlayback: true,
-      fallbackBuilder: (context) =>
-          NovelTextCover(title: novel.title, fontSize: scaleW(30)),
+      fallbackBuilder: (context) => NovelTextCover(title: novel.title, fontSize: scaleW(30)),
     );
   }
 }
