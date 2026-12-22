@@ -1720,8 +1720,8 @@ jobs:
       - name: 提交 appcast.xml 到 main 分支
         run: |
           set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.name "GleamSlime"
+          git config user.email "gleamslime@163.com"
           python3 scripts/ci/appcast_update.py publish \
             --repo . \
             --candidate "$RUNNER_TEMP/appcast-candidate.xml" \
