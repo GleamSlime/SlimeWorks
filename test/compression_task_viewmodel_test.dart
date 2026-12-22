@@ -108,8 +108,15 @@ void main() {
         .where((params) => params.containsKey('limit'))
         .length;
     status.status.value = CompressionStatus.fromJson({
-      'dirs': const <Object?>[],
-      'totals': const <String, dynamic>{},
+      'dirs': [
+        {
+          'id': 'dir-active',
+          'rootPath': '/media/a',
+          'total': 1,
+          'running': 1,
+        },
+      ],
+      'totals': const <String, dynamic>{'running': 1},
       'dataVersion': 42,
     });
     await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -128,8 +135,15 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     status.status.value = CompressionStatus.fromJson({
-      'dirs': const <Object?>[],
-      'totals': const <String, dynamic>{},
+      'dirs': [
+        {
+          'id': 'dir-active',
+          'rootPath': '/media/a',
+          'total': 1,
+          'running': 1,
+        },
+      ],
+      'totals': const <String, dynamic>{'running': 1},
       'dataVersion': 43,
     });
     await Future<void>.delayed(Duration.zero);

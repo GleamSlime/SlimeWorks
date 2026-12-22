@@ -36,13 +36,7 @@ extension RemoteNodeOperationsExt on MediaLibraryViewModel {
       if (remoteThumbProgress.value != null) {
         remoteThumbProgress.value = null;
       }
-      // 一个启用节点都没有：停表（与旧行为一致，启用节点由 UI 操作触发
-      // refreshAll 重新拉起）。有启用节点但全离线：维持 15s 心跳，
-      // 节点恢复连接后（checkNodeConnectivity 只写 nodeConnectivity）
-      // 下一轮能自动纳入，不必等用户再进一次页面
-      if (nodeSettingsService.dataRemoteNodes.isNotEmpty) {
-        _scheduleRemoteThumbPoll(const Duration(seconds: 15));
-      }
+      // 没有在线节点时停表，等扫描/刷新或节点恢复后由动作重新触发。
       return;
     }
     _remoteThumbPolling = true;
@@ -79,7 +73,7 @@ extension RemoteNodeOperationsExt on MediaLibraryViewModel {
         remoteThumbProgress.value = (completed, total);
         _scheduleRemoteThumbPoll(const Duration(seconds: 2));
       } else if (total > 0 && completed >= total) {
-        // 100% 完成时短暂显示再清空，给用户视觉反馈
+        // 100% 完成时短暂显示再清空，给用户视觉反馈；无进行中任务后不再轮询
         remoteThumbProgress.value = (completed, total);
         _remoteThumbCompleteTimer?.cancel();
         _remoteThumbCompleteTimer = Timer(const Duration(seconds: 2), () {
@@ -88,10 +82,11 @@ extension RemoteNodeOperationsExt on MediaLibraryViewModel {
             remoteThumbProgress.value = null;
           }
         });
-        _scheduleRemoteThumbPoll(const Duration(seconds: 15));
       } else {
+        // 返回没有进行中的缩略图任务：清空进度并销毁轮询，等下一次触发。
         remoteThumbProgress.value = null;
-        _scheduleRemoteThumbPoll(const Duration(seconds: 15));
+        _remoteThumbPollTimer?.cancel();
+        _remoteThumbPollTimer = null;
       }
     } finally {
       trace.end(slowOnlyMs: 1000);

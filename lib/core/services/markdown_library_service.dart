@@ -577,9 +577,17 @@ class MarkdownLibraryService implements MarkdownBackupApi {
     MarkdownBackupStatus.fromJson,
   );
 
+  /// 备份配置保存后的外部通知（应用级调度器据此重新武装，避免靠轮询发现配置变化）。
+  void Function()? onBackupConfigSaved;
+
   @override
-  Future<MarkdownBackupConfig> saveBackupConfig(MarkdownBackupConfig config) =>
-      _backupRun(MarkdownBackupActions.saveConfig, config.toSaveJson(), (data) {
+  Future<MarkdownBackupConfig> saveBackupConfig(
+    MarkdownBackupConfig config,
+  ) async {
+    final saved = await _backupRun(
+      MarkdownBackupActions.saveConfig,
+      config.toSaveJson(),
+      (data) {
         // 旧实现可能只回 saved:true；此时保留刚提交的非敏感表单，不把界面清空。
         if (data.containsKey('daily_time') ||
             data.containsKey('config') ||
@@ -587,7 +595,11 @@ class MarkdownLibraryService implements MarkdownBackupApi {
           return MarkdownBackupConfig.fromJson(data);
         }
         return config;
-      });
+      },
+    );
+    onBackupConfigSaved?.call();
+    return saved;
+  }
 
   void _ensureSecretTransportAllowed() {
     if (!isRemote) return;

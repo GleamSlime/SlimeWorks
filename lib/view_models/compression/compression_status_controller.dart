@@ -15,8 +15,8 @@ const Loggers _logger = Loggers(name: '压缩状态');
 /// 压缩任务状态的唯一轮询源。
 ///
 /// 工具页卡片、任务页、右下角悬浮入口和 iOS 只读页共用同一份状态，避免每个
-/// 组件各自定时拉取。活跃任务 1 秒刷新，空闲时 10 秒（用于感知远程节点新任务），
-/// 应用进入后台立即停止，恢复前台再拉一次，不伪造持续进度。
+/// 组件各自定时拉取。仅在存在进行中任务时 1 秒刷新，空闲时不轮询（进入页面、
+/// 节点切换、应用回前台或用户操作时触发查询），应用进入后台立即停止。
 class CompressionStatusController extends GetxController
     with WidgetsBindingObserver {
   CompressionStatusController(this.service);
@@ -214,10 +214,12 @@ class CompressionStatusController extends GetxController
   void _scheduleNext() {
     _timer?.cancel();
     _timer = null;
+    // 没有进行中的任务就不定时查询进度，避免空闲持续请求 compression_get_status。
     if (_holders <= 0 || paused.value || !service.hasAvailableBackend) return;
-    final interval = isActive
-        ? const Duration(seconds: 1)
-        : const Duration(seconds: 10);
-    _timer = Timer(interval, () => unawaited(refresh(showLoading: false)));
+    if (!isActive) return;
+    _timer = Timer(
+      const Duration(seconds: 1),
+      () => unawaited(refresh(showLoading: false)),
+    );
   }
 }

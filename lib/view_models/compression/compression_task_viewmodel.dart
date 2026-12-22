@@ -74,6 +74,7 @@ class CompressionTaskViewModel extends BaseViewModel {
   String _jobScope = '';
   Worker? _statusWorker;
   _StatusJobsSignature? _lastStatusSignature;
+  bool _lastStatusActive = false;
   bool _autoRefreshQueued = false;
 
   bool get hasMoreJobs => nextCursor.value.isNotEmpty;
@@ -85,6 +86,7 @@ class CompressionTaskViewModel extends BaseViewModel {
     statusController.acquire();
     _jobScope = service.scopeKey;
     _lastStatusSignature = _StatusJobsSignature.from(status);
+    _lastStatusActive = status?.isActive ?? false;
     _statusWorker = ever<CompressionStatus?>(
       statusController.status,
       _onStatusChanged,
@@ -106,9 +108,14 @@ class CompressionTaskViewModel extends BaseViewModel {
   /// 否则停留在页面时会一直看到旧状态，甚至把已完成任务当成仍在处理。
   void _onStatusChanged(CompressionStatus? next) {
     if (isClosed || next == null) return;
+    final active = next.isActive;
+    final justFinished = _lastStatusActive && !active;
+    _lastStatusActive = active;
     final signature = _StatusJobsSignature.from(next);
     if (signature == _lastStatusSignature) return;
     _lastStatusSignature = signature;
+    // 没有进行中的任务时不自动拉取文件进度；仅活跃时更新，或刚结束时补一次终态。
+    if (!active && !justFinished) return;
     if (loadingJobs.value) {
       _autoRefreshQueued = true;
       return;

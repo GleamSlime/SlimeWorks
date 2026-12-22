@@ -497,7 +497,10 @@ class _MyAppState extends State<MyApp>
         api: markdownService,
         nodes: getIt<NodeSettingsService>(),
         resetNodeGeneration: markdownService.resetGeneration,
-      )..start();
+      );
+      markdownService.onBackupConfigSaved =
+          () => _markdownBackupScheduler?.onConfigChanged();
+      _markdownBackupScheduler!.start();
     }
     // 桌面端自动更新要靠「窗口是否聚焦」判断人是否在旁边（lifecycle 恒 resumed）
     if (_autoUpdateOnDesktop) {
@@ -534,6 +537,9 @@ class _MyAppState extends State<MyApp>
       getIt<SystemNotificationService>().onOpenRoute = null;
     }
     _markdownBackupScheduler?.dispose();
+    if (getIt.isRegistered<MarkdownLibraryService>()) {
+      getIt<MarkdownLibraryService>().onBackupConfigSaved = null;
+    }
     WidgetsBinding.instance.removeObserver(this);
     if (_autoUpdateOnDesktop) {
       HardwareKeyboard.instance.removeHandler(_onKeyEvent);

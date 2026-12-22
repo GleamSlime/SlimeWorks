@@ -235,10 +235,10 @@ void main() {
     final oldCheck = scheduler.checkNow();
     await Future<void>.delayed(Duration.zero);
 
+    api.configCompleter = null;
     nodes.activeNodeId.value = 'b';
     await Future<void>.delayed(Duration.zero);
     expect(generationResets, 1);
-    api.configCompleter = null;
     await scheduler.checkNow(force: true);
 
     oldCompleter.complete(const MarkdownBackupConfig(enabled: true));
@@ -250,20 +250,26 @@ void main() {
     scheduler.dispose();
   });
 
-  test('45 秒周期轮询在到点时自动执行，dispose 后不再请求', () {
+  test('空闲不轮询状态，只在计划时点触发一次，dispose 后不再请求', () {
     fakeAsync((async) {
       final start = DateTime(2026, 12, 14, 19, 59, 20);
       now = start;
       final scheduler = createScheduler();
       scheduler.start();
       async.elapse(Duration.zero);
+      expect(api.statusReads, 1, reason: '启动只查询一次');
+
+      now = start.add(const Duration(seconds: 20));
+      async.elapse(const Duration(seconds: 20));
+      expect(api.statusReads, 1, reason: '计划前空闲不轮询 markdown_backup_status');
+      expect(api.runs, isEmpty);
 
       now = start.add(const Duration(seconds: 45));
-      async.elapse(const Duration(seconds: 45));
+      async.elapse(const Duration(seconds: 25));
       expect(api.runs, ['2026-12-14']);
+      final calls = api.statusReads;
 
       scheduler.dispose();
-      final calls = api.statusReads;
       now = start.add(const Duration(minutes: 3));
       async.elapse(const Duration(minutes: 3));
       expect(api.statusReads, calls);

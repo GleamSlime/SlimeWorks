@@ -774,8 +774,7 @@ class MediaLibraryViewModel extends BaseViewModel with _MediaLibraryLoadErrors {
       // 给整个库排上万条 SMB 任务（实测卡死转圈的元凶之一）。
       prewarmLocalCollectionCovers();
     });
-    // 启动远程节点缩略图进度自适应轮询
-    _scheduleRemoteThumbPoll();
+    // 不在启动时无条件轮询远程缩略图进度：只有扫描/刷新等动作触发后才拉进度。
   }
 
   @override
