@@ -7,27 +7,27 @@
     <item>
       <title>1.0.0</title>
       <description>
-        <![CDATA[Auto build v1.0.0+20261221.9b185de]]>
+        <![CDATA[Auto build v1.0.0+20261222.378f1fd]]>
       </description>
-      <pubDate>Mon, 21 Dec 2026 09:07:05 +0000</pubDate>
-      <sparkle:version>632</sparkle:version>
+      <pubDate>Tue, 22 Dec 2026 08:46:17 +0000</pubDate>
+      <sparkle:version>634</sparkle:version>
       <sparkle:shortVersionString>1.0.0</sparkle:shortVersionString>
       <enclosure
-        url="https://github.com/GleamSlime/SlimeWorks/releases/download/v1.0.0+20261221.9b185de/slime_works-1.0.0+632-macos.dmg"
+        url="https://github.com/GleamSlime/SlimeWorks/releases/download/v1.0.0+20261222.378f1fd/slime_works-1.0.0+634-macos.dmg"
         sparkle:os="macos"
-        sparkle:edSignature="dtkwIhdslNSqtlRf/K7IyBc78nBOWTuMQ1GbJY5qz+w/PaA4w0mqUnZpqTJF0TGy+jt7Gnl2mLBnkZP48mYiBQ=="
-        length="111381472"
+        sparkle:edSignature="S5HFSfdvo/5yUtEavDZ7Szl95tY9A4VL1n3nQSF+TqYBdxHJXP5+SN+r+UK3Ioh6/sQIqxSPdG0YZrjXcWm5Aw=="
+        length="111120890"
         type="application/octet-stream" />
     </item>
     <item>
       <title>1.0.0</title>
-      <pubDate>Mon, 21 Dec 2026 09:07:05 +0000</pubDate>
+      <pubDate>Tue, 22 Dec 2026 08:46:17 +0000</pubDate>
       <enclosure
-        url="https://github.com/GleamSlime/SlimeWorks/releases/download/v1.0.0+20261221.9b185de/史莱姆工坊_1.0.0+632_windows_x64.exe"
+        url="https://github.com/GleamSlime/SlimeWorks/releases/download/v1.0.0+20261222.378f1fd/史莱姆工坊_1.0.0+634_windows_x64.exe"
         sparkle:os="windows"
-        sparkle:version="1.0.0.632"
+        sparkle:version="1.0.0.634"
         sparkle:shortVersionString="1.0.0"
-        length="40703516"
+        length="40707829"
         type="application/octet-stream" />
     </item>
   </channel>
