@@ -31,6 +31,9 @@ const IMAGE_COMPRESS_MAX_EDGE: u32 = 2048;
 const IMAGE_COMPRESS_JPEG_QUALITY: u8 = 82;
 
 static EXTRACT_IN_FLIGHT: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+/// 解压失败过的缓存 key 与失败时间：避免坏 EPUB 在每次切章时重复全量解压。
+static EXTRACT_FAILED: OnceLock<Mutex<HashMap<String, std::time::Instant>>> =
+    OnceLock::new();
 static KEY_LOCKS: OnceLock<Vec<Mutex<()>>> = OnceLock::new();
 static LAST_CLEANUP: OnceLock<Mutex<Option<std::time::Instant>>> = OnceLock::new();
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -177,6 +180,35 @@ pub(crate) fn read_content_meta(path: &Path) -> Option<crate::types::NovelConten
     let dir = ready_cache_dir(path)?;
     let text = fs::read_to_string(dir.join(CONTENT_META_FILE)).ok()?;
     serde_json::from_str(&text).ok()
+}
+
+/// 解析阶段先落盘 spine 路径映射：完整解压未就绪/失败时，按章读取仍可直接按路径取条目。
+pub(crate) fn write_spine_paths(path: &Path, spine_paths: &[(usize, String)]) {
+    let Some(dir) = cache_dir_for_path(path) else {
+        return;
+    };
+    let mut spine_tsv = String::new();
+    for (index, resource_path) in spine_paths {
+        spine_tsv.push_str(&format!("{}\t{}\n", index, resource_path));
+    }
+    let tmp = dir.join(format!(
+        ".spine_paths.{}.{}.tmp",
+        std::process::id(),
+        TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    if fs::write(&tmp, spine_tsv).is_ok() {
+        if fs::rename(&tmp, dir.join("spine_paths.tsv")).is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+    } else {
+        let _ = fs::remove_file(&tmp);
+    }
+}
+
+/// 即使完整解压缓存尚未完成，也允许按已落盘的 spine 映射快速取单章。
+pub(crate) fn read_spine_paths_for_path(path: &Path) -> Option<HashMap<usize, String>> {
+    let dir = cache_dir_for_path(path)?;
+    read_spine_paths(&dir)
 }
 
 /// 读取 spine 下标 → epub 内部资源路径映射。
@@ -356,6 +388,17 @@ pub(crate) fn prewarm_epub_cache_async(file_path: &str) {
         return;
     }
     {
+        let failed = EXTRACT_FAILED.get_or_init(|| Mutex::new(HashMap::new()));
+        if failed
+            .lock()
+            .ok()
+            .and_then(|map| map.get(&key).copied())
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(300))
+        {
+            return;
+        }
+    }
+    {
         let mut guard = in_flight().lock().unwrap_or_else(|e| e.into_inner());
         if !guard.insert(key.clone()) {
             return;
@@ -366,7 +409,18 @@ pub(crate) fn prewarm_epub_cache_async(file_path: &str) {
     let spawned = std::thread::Builder::new()
         .name("novel-cache-extract".to_string())
         .spawn(move || {
-            let _ = build_epub_cache(&owned_path);
+            let result = build_epub_cache(&owned_path);
+            if result.is_ok() {
+                if let Ok(mut failed) =
+                    EXTRACT_FAILED.get_or_init(|| Mutex::new(HashMap::new())).lock()
+                {
+                    failed.remove(&thread_key);
+                }
+            } else if let Ok(mut failed) =
+                EXTRACT_FAILED.get_or_init(|| Mutex::new(HashMap::new())).lock()
+            {
+                failed.insert(thread_key.clone(), std::time::Instant::now());
+            }
             let mut guard = in_flight().lock().unwrap_or_else(|e| e.into_inner());
             guard.remove(&thread_key);
         });

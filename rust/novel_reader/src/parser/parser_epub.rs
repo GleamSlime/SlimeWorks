@@ -62,6 +62,7 @@ impl EpubParser {
 
         // ── 2. 遍历 spine，直接构建章节列表（不加载内容） ──
         let mut chapters = Vec::new();
+        let mut spine_paths: Vec<(usize, String)> = Vec::new();
         for (index, spine_item) in doc.spine.iter().enumerate() {
             let resource_id = &spine_item.idref;
 
@@ -79,6 +80,9 @@ impl EpubParser {
 
             let resource_path = resource.path.to_string_lossy().to_string();
             let normalized_path = normalize_epub_path(&resource_path);
+            if !normalized_path.is_empty() {
+                spine_paths.push((index, normalized_path.clone()));
+            }
             let file_name = normalized_path
                 .rsplit('/')
                 .next()
@@ -148,6 +152,7 @@ impl EpubParser {
             "EpubParser: Parsed {} chapters from spine (no content loaded)",
             chapters.len()
         );
+        crate::book_disk_cache::write_spine_paths(path, &spine_paths);
         Ok(NovelContent { novel_id, chapters })
     }
 
@@ -499,9 +504,6 @@ impl EpubParser {
                 return Ok(cached);
             }
         }
-        let mut doc = epub::doc::EpubDoc::new(path)
-            .map_err(|e| anyhow::anyhow!("Failed to open epub: {:?}", e))?;
-
         let novel_id = format!("{:x}", md5::compute(path.to_string_lossy().as_bytes()));
 
         // CSS目录（使用应用数据目录而非临时目录）
@@ -509,6 +511,45 @@ impl EpubParser {
             .join("epub_css")
             .join(&novel_id);
         let _ = fs::create_dir_all(&css_dir);
+
+        // 快路径：直接按已落盘 spine 映射取本章，避免每章重开 EpubDoc 与全量扫描 CSS。
+        if let Some(spine_paths) = crate::book_disk_cache::read_spine_paths_for_path(path) {
+            if let Some(chapter_path) = spine_paths.get(&chapter_index) {
+                let file = File::open(path)?;
+                let mut archive = ZipArchive::new(file)?;
+                let mut raw_bytes = Vec::new();
+                {
+                    let mut entry = archive
+                        .by_name(chapter_path)
+                        .map_err(|e| anyhow::anyhow!("Chapter {} not found: {:?}", chapter_index, e))?;
+                    entry.read_to_end(&mut raw_bytes)?;
+                }
+                let mut content = Self::decode_chapter_bytes(&raw_bytes);
+                let cache_key = epub_cache_key(path);
+                if embed_images {
+                    content = Self::embed_images_as_base64(
+                        &mut archive,
+                        &cache_key,
+                        Some(Path::new(chapter_path)),
+                        &content,
+                    )?;
+                } else {
+                    content = Self::rewrite_images_to_resource_paths(
+                        &mut archive,
+                        Some(Path::new(chapter_path)),
+                        &content,
+                    )?;
+                }
+                let css_content = Self::load_or_extract_css(&mut archive, &css_dir, path);
+                if !css_content.is_empty() {
+                    content = Self::inline_css_styles(&content, &css_content);
+                }
+                return Ok(content);
+            }
+        }
+
+        let mut doc = epub::doc::EpubDoc::new(path)
+            .map_err(|e| anyhow::anyhow!("Failed to open epub: {:?}", e))?;
 
         // 越界防护：epub crate 的 set_current_chapter 对非法索引仅返回 false，
         // 不会改变 current，会导致静默返回第 0 章内容。这里显式校验 spine 边界并报错。
@@ -553,14 +594,7 @@ impl EpubParser {
             )?;
         }
 
-        // 提取CSS（如果还没有）
-        let css_content = match Self::extract_css(&mut archive, &css_dir) {
-            Ok(css) => {
-                println!("EpubParser: CSS loaded, {} bytes", css.len());
-                css
-            }
-            Err(_) => String::new(),
-        };
+        let css_content = Self::load_or_extract_css(&mut archive, &css_dir, path);
 
         // 应用CSS样式
         if !css_content.is_empty() {
@@ -723,6 +757,46 @@ impl EpubParser {
     // ─── 图片资源查找（含跨章缓存）──────────────────────────────────────
 
     // ─── CSS 相关 ──────────────────────────────────────────────────────
+
+    /// 按 EPUB 版本缓存合并后的 CSS；命中时不再遍历 zip 与重写 CSS 文件。
+    fn load_or_extract_css(
+        archive: &mut ZipArchive<File>,
+        css_dir: &Path,
+        book_path: &Path,
+    ) -> String {
+        let stamp = fs::metadata(book_path)
+            .ok()
+            .map(|meta| {
+                let modified = meta
+                    .modified()
+                    .ok()
+                    .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|duration| duration.as_millis())
+                    .unwrap_or(0);
+                format!("{}:{}", modified, meta.len())
+            })
+            .unwrap_or_default();
+        let combined = css_dir.join("_combined.css");
+        let meta_file = css_dir.join("_combined.meta");
+        if let (Ok(cached), Ok(meta)) = (
+            fs::read_to_string(&combined),
+            fs::read_to_string(&meta_file),
+        ) {
+            if meta == stamp {
+                return cached;
+            }
+        }
+        let css = match Self::extract_css(archive, css_dir) {
+            Ok(css) => {
+                println!("EpubParser: CSS loaded, {} bytes", css.len());
+                css
+            }
+            Err(_) => String::new(),
+        };
+        let _ = fs::write(&combined, &css);
+        let _ = fs::write(&meta_file, stamp);
+        css
+    }
 
     /// 从EPUB中提取所有CSS文件并合并。
     ///
