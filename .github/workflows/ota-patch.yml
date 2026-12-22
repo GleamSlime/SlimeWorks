@@ -233,8 +233,8 @@ jobs:
       - name: 提交并推送 Pages 补丁
         if: ${{ !inputs.dry_run }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "GleamSlime"
+          git config user.email "gleamslime@163.com"
           test -n "${OTA_PATCH_FILE:-}"
           test -f "$OTA_PATCH_FILE"
           AUDIT="$PWD/docs/ota/ios/$OTA_VERSION_CODE-release.json"
