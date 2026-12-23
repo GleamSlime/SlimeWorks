@@ -56,7 +56,7 @@ void main() {
     return MaterialApp(theme: ThemeData(useMaterial3: true), home: portal);
   }
 
-  testWidgets('全局 Message 在安全可用区域垂直居中，且不改变内容顶部位置', (tester) async {
+  testWidgets('全局 Message 顶部显示在安全可用区域上方，且不改变内容顶部位置', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1200, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(buildApp());
@@ -84,7 +84,7 @@ void main() {
     final messageRect = tester.getRect(
       find.byKey(const ValueKey('global-message-node-offline')),
     );
-    expect(messageRect.center.dy, closeTo(400, 1));
+    expect(messageRect.top, closeTo(scaleW(8), 1));
     expect(messageRect.center.dx, closeTo(600, 1));
     expect(messageRect.height, greaterThan(0));
 
@@ -96,11 +96,11 @@ void main() {
     );
   });
 
-  testWidgets('全局 Message 与 Toast 在键盘、安全区和导航栏占用后仍垂直居中', (tester) async {
+  testWidgets('全局 Message 与 Toast 在键盘、安全区和导航栏占用后仍固定在顶部', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1200, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    final cases = <({String name, MediaQueryData media, double expectedY})>[
+    final cases = <({String name, MediaQueryData media, double expectedTop})>[
       (
         name: 'top-safe',
         media: const MediaQueryData(
@@ -108,7 +108,7 @@ void main() {
           padding: EdgeInsets.only(top: 24, bottom: 34),
           viewPadding: EdgeInsets.only(top: 24, bottom: 34),
         ),
-        expectedY: 24 + (800 - 24 - 34) / 2,
+        expectedTop: 24,
       ),
       (
         name: 'keyboard',
@@ -118,7 +118,7 @@ void main() {
           viewPadding: EdgeInsets.only(top: 24, bottom: 34),
           viewInsets: EdgeInsets.only(bottom: 300),
         ),
-        expectedY: 24 + (800 - 24 - 300) / 2,
+        expectedTop: 24,
       ),
       (
         name: 'system-nav',
@@ -127,7 +127,7 @@ void main() {
           padding: EdgeInsets.only(top: 24, bottom: 48),
           viewPadding: EdgeInsets.only(top: 24, bottom: 48),
         ),
-        expectedY: 24 + (800 - 24 - 48) / 2,
+        expectedTop: 24,
       ),
     ];
 
@@ -143,9 +143,9 @@ void main() {
         find.byKey(ValueKey('global-message-${item.name}')),
       );
       expect(
-        messageRect.center.dy,
-        closeTo(item.expectedY, 1),
-        reason: '${item.name} 垂直中心应避开键盘与底部占用',
+        messageRect.top,
+        closeTo(item.expectedTop + scaleW(8), 1),
+        reason: '${item.name} 顶部位置应避开顶部安全区',
       );
 
       AppFeedback.success('提示 ${item.name}', key: 'toast-${item.name}');
@@ -155,12 +155,12 @@ void main() {
         find.byKey(ValueKey('toast-card-$toastId')),
       );
       expect(toastRect.center.dx, closeTo(600, 1));
-      // 消息 + Toast 作为同一叠加列，整体中心仍在可用区域中心。
+      // 消息 + Toast 作为同一叠加列，整体仍从顶部安全区下方开始排列。
       final stackedMessageRect = tester.getRect(
         find.byKey(ValueKey('global-message-${item.name}')),
       );
-      final stackCenter = (stackedMessageRect.top + toastRect.bottom) / 2;
-      expect(stackCenter, closeTo(item.expectedY, 1));
+      expect(stackedMessageRect.top, closeTo(item.expectedTop + scaleW(8), 1));
+      expect(toastRect.top, greaterThanOrEqualTo(stackedMessageRect.bottom));
 
       AppFeedback.clearMessage(item.name);
       center.dismissToast(toastId);
@@ -233,7 +233,7 @@ void main() {
     final windowWidth = tester.getSize(find.byType(MaterialApp)).width;
     final contentCenter = (scaleW(16) + windowWidth - scaleW(16)) / 2;
     expect(firstRectBefore.center.dx, closeTo(contentCenter, 1));
-    expect(firstRectBefore.center.dy, closeTo(400, 1));
+    expect(firstRectBefore.top, closeTo(scaleW(8), 1));
 
     AppFeedback.success('第二条', key: 'second');
     final secondId = center.toasts.first.id;
@@ -252,7 +252,7 @@ void main() {
     expect(tester.getRect(secondCard).center.dx, closeTo(contentCenter, 1));
   });
 
-  testWidgets('删除中间 Toast 时，剩余条目随高度收缩平滑上移并保持居中', (tester) async {
+  testWidgets('删除中间 Toast 时，剩余条目随高度收缩平滑上移并保持顶部对齐', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1200, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(buildApp());
@@ -279,14 +279,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(middleCard, findsNothing);
     final bottomAfter = tester.getTopLeft(bottomCard).dy;
-    // 居中容器高度收缩后整体重新居中，底部条目上移删除高度的一半。
-    expect(
-      bottomAfter,
-      closeTo(bottomBefore - (middleHeight + scaleW(8)) / 2, 1),
-    );
+    // 顶部对齐的列表收缩后，下方条目整体上移被删除条目的高度与间距。
+    expect(bottomAfter, closeTo(bottomBefore - (middleHeight + scaleW(8)), 1));
   });
 
-  testWidgets('删除顶部 Toast 时，剩余条目居中并平滑上移', (tester) async {
+  testWidgets('删除顶部 Toast 时，剩余条目顶部对齐并平滑上移', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1200, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(buildApp());
@@ -299,7 +296,6 @@ void main() {
     final nextId = center.toasts[1].id;
     final topCard = find.byKey(ValueKey('toast-card-$topId'));
     final nextCard = find.byKey(ValueKey('toast-card-$nextId'));
-    final topHeight = tester.getSize(topCard).height;
     final topBefore = tester.getTopLeft(topCard).dy;
     final nextBefore = tester.getTopLeft(nextCard).dy;
 
@@ -312,10 +308,8 @@ void main() {
 
     await tester.pumpAndSettle();
     expect(topCard, findsNothing);
-    expect(
-      tester.getTopLeft(nextCard).dy,
-      closeTo(topBefore + (topHeight + scaleW(8)) / 2, 1),
-    );
+    // 顶部条目移除后，下一条回到列表顶部起始位置。
+    expect(tester.getTopLeft(nextCard).dy, closeTo(topBefore, 1));
   });
 
   testWidgets('Message 入场、退场与状态切换均播放动画', (tester) async {

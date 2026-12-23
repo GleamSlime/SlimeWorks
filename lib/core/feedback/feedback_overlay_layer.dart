@@ -38,7 +38,7 @@ String feedbackToastRevision(FeedbackToast toast) {
 /// 全局 Message / Toast 的唯一浮层容器。
 ///
 /// 在扣除顶部安全区、底部安全区（含系统导航栏）与键盘占用后的可用区域内
-/// 垂直居中；内容超出可用高度时可滚动，不会顶出屏幕或压到键盘下方。
+/// 顶部居中排列；内容超出可用高度时可滚动，不会顶出屏幕或压到键盘下方。
 class GlobalFeedbackOverlay extends StatelessWidget {
   const GlobalFeedbackOverlay({super.key, required this.center});
 
@@ -111,9 +111,9 @@ class GlobalFeedbackOverlay extends StatelessWidget {
           left: leftInset,
           right: rightInset,
         ),
-        child: Center(
+        child: Align(
+          alignment: Alignment.topCenter,
           child: SingleChildScrollView(
-            // 顶部补一份与末项相同的间距，抵消列表末项底部间距对视觉中心的偏移。
             padding: EdgeInsets.only(top: spacing),
             child: ConstrainedBox(
               constraints: BoxConstraints(

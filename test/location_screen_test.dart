@@ -244,6 +244,11 @@ void main() {
     expect(find.textContaining('应用不会自动安装该组件'), findsWidgets);
     expect(find.text('节点尚未安装 iOS 设备组件，请先点击“安装组件”。'), findsNothing);
 
+    // 顶部 Toast 浮层可能覆盖顶部“重新检测”按钮，先关闭提示再刷新能力。
+    while (find.byTooltip('关闭提示').evaluate().isNotEmpty) {
+      await tester.tap(find.byTooltip('关闭提示').first);
+      await tester.pumpAndSettle();
+    }
     transport.wirelessReady = true;
     await tester.tap(find.byTooltip('重新检测'));
     await tester.pump();
