@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -44,6 +46,27 @@ class _DownloadFakeService extends MarkdownLibraryService {
     pending.completeError(
       const MarkdownException('已取消传输', code: 'markdown_transfer_cancelled'),
     );
+  }
+}
+
+class _CopyImageFakeService extends MarkdownLibraryService {
+  _CopyImageFakeService(this.bytes) : super(nodeSettings: NodeSettingsService());
+
+  final List<int> bytes;
+
+  @override
+  Future<T> withImageFile<T>({
+    required String documentId,
+    required String ref,
+    required Future<T> Function(File file) read,
+  }) async {
+    final dir = Directory.systemTemp.createTempSync('markdown-copy-image');
+    final file = File('${dir.path}/image.png')..writeAsBytesSync(bytes);
+    try {
+      return await read(file);
+    } finally {
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    }
   }
 }
 
@@ -104,6 +127,55 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('markdown-download-dialog')), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('渲染图片长按弹出复制图片并写入系统剪贴板', (tester) async {
+    final bytes = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2n5sAAAAASUVORK5CYII=',
+    );
+    const channel = MethodChannel('pasteboard');
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          return null;
+        });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 200,
+            height: 200,
+            child: MarkdownDocumentImage(
+              documentId: 'd1',
+              ref: 'a1.png',
+              service: _CopyImageFakeService(bytes),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.longPress(find.byType(MarkdownDocumentImage));
+    await tester.pumpAndSettle();
+    expect(find.text('复制图片'), findsOneWidget);
+    await tester.tap(find.text('复制图片'));
+    await tester.pump();
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    final writeCalls = calls.where((call) => call.method == 'writeImage');
+    expect(writeCalls, isNotEmpty);
+    final sent = writeCalls.last.arguments as Uint8List;
+    expect(sent, bytes);
   });
 
   testWidgets('渲染标题、列表、任务、引用、表格和代码块', (tester) async {

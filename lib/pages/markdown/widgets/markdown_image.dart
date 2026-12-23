@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:pasteboard/pasteboard.dart';
 
+import '../../../core/feedback/app_feedback.dart';
 import '../../../core/services/markdown_library_service.dart';
 import '../../../core/theme/app_semantics.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/glass_menu.dart';
 import '../../../core/widgets/page_container.dart';
 import '../../../core/utils/size_utils.dart';
 import '../../../components/icons/draw_icon.dart';
@@ -93,7 +97,7 @@ class MarkdownAssetImageProvider
   int get hashCode => Object.hash(documentId, ref, maxWidth, scope);
 }
 
-class MarkdownDocumentImage extends StatelessWidget {
+class MarkdownDocumentImage extends StatefulWidget {
   const MarkdownDocumentImage({
     super.key,
     required this.documentId,
@@ -106,45 +110,109 @@ class MarkdownDocumentImage extends StatelessWidget {
   final MarkdownLibraryService service;
 
   @override
+  State<MarkdownDocumentImage> createState() => _MarkdownDocumentImageState();
+}
+
+class _MarkdownDocumentImageState extends State<MarkdownDocumentImage> {
+  /// 复制当前图片原始字节到系统剪贴板，便于粘贴到聊天或其他应用。
+  Future<void> _copyImage() async {
+    try {
+      if (Platform.isLinux) {
+        throw UnsupportedError('当前平台暂不支持复制图片');
+      }
+      await widget.service.withImageFile(
+        documentId: widget.documentId,
+        ref: widget.ref,
+        read: (file) async {
+          final bytes = await file.readAsBytes();
+          if (bytes.isEmpty) throw StateError('图片为空');
+          await Pasteboard.writeImage(bytes);
+        },
+      );
+      if (!mounted) return;
+      AppFeedback.success('图片已复制');
+    } catch (e) {
+      if (!mounted) return;
+      AppFeedback.error('复制图片失败：$e');
+    }
+  }
+
+  Future<void> _showContextMenu(
+    BuildContext context,
+    Offset globalPosition,
+  ) async {
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (overlay == null) return;
+    final local = overlay.globalToLocal(globalPosition);
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+        local.dx,
+        local.dy,
+        overlay.size.width - local.dx,
+        overlay.size.height - local.dy,
+      ),
+      items: <PopupMenuEntry<String>>[
+        GlassMenuItem<String>(
+          value: 'copy-image',
+          label: '复制图片',
+          icon: StrokeIcons.copy,
+        ),
+      ],
+    );
+    if (action != 'copy-image' || !mounted) return;
+    await _copyImage();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: ContentWidth.medium.rawMaxWidth),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(
-          AppTheme.metrics.radiusCard.topLeft.x,
-        ),
-        child: Image(
-          image: MarkdownAssetImageProvider(
-            service: service,
-            documentId: documentId,
-            ref: ref,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        // 桌面右键与移动端长按都弹出复制菜单，对齐微信等聊天窗口的图片复制体验。
+        onSecondaryTapDown: (details) =>
+            _showContextMenu(context, details.globalPosition),
+        onLongPressStart: (details) =>
+            _showContextMenu(context, details.globalPosition),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(
+            AppTheme.metrics.radiusCard.topLeft.x,
           ),
-          fit: BoxFit.contain,
-          loadingBuilder: (context, child, progress) {
-            if (progress == null) return child;
-            return Container(
-              height: scaleW(140),
+          child: Image(
+            image: MarkdownAssetImageProvider(
+              service: widget.service,
+              documentId: widget.documentId,
+              ref: widget.ref,
+            ),
+            fit: BoxFit.contain,
+            loadingBuilder: (context, child, progress) {
+              if (progress == null) return child;
+              return Container(
+                height: scaleW(140),
+                color: s.surfaceSunken,
+                child: const Center(child: CircularProgressIndicator()),
+              );
+            },
+            errorBuilder: (context, error, stackTrace) => Container(
+              height: scaleW(96),
               color: s.surfaceSunken,
-              child: const Center(child: CircularProgressIndicator()),
-            );
-          },
-          errorBuilder: (context, error, stackTrace) => Container(
-            height: scaleW(96),
-            color: s.surfaceSunken,
-            padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DrawIcon(StrokeIcons.imageNotSupported, color: s.textTertiary),
-                SizedBox(width: AppTheme.metrics.kSpace8),
-                Flexible(
-                  child: Text(
-                    '图片无法加载：$ref',
-                    style: TextStyle(color: s.textSecondary),
+              padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DrawIcon(StrokeIcons.imageNotSupported, color: s.textTertiary),
+                  SizedBox(width: AppTheme.metrics.kSpace8),
+                  Flexible(
+                    child: Text(
+                      '图片无法加载：${widget.ref}',
+                      style: TextStyle(color: s.textSecondary),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
