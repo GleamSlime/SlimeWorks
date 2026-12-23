@@ -540,7 +540,8 @@ impl EpubParser {
                         &content,
                     )?;
                 }
-                let css_content = Self::load_or_extract_css(&mut archive, &css_dir, path);
+                let css_content =
+                    super::parser_epub_css::load_or_extract_css(&mut archive, &css_dir, path);
                 if !css_content.is_empty() {
                     content = Self::inline_css_styles(&content, &css_content);
                 }
@@ -594,7 +595,8 @@ impl EpubParser {
             )?;
         }
 
-        let css_content = Self::load_or_extract_css(&mut archive, &css_dir, path);
+        let css_content =
+            super::parser_epub_css::load_or_extract_css(&mut archive, &css_dir, path);
 
         // 应用CSS样式
         if !css_content.is_empty() {
@@ -758,51 +760,14 @@ impl EpubParser {
 
     // ─── CSS 相关 ──────────────────────────────────────────────────────
 
-    /// 按 EPUB 版本缓存合并后的 CSS；命中时不再遍历 zip 与重写 CSS 文件。
-    fn load_or_extract_css(
-        archive: &mut ZipArchive<File>,
-        css_dir: &Path,
-        book_path: &Path,
-    ) -> String {
-        let stamp = fs::metadata(book_path)
-            .ok()
-            .map(|meta| {
-                let modified = meta
-                    .modified()
-                    .ok()
-                    .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|duration| duration.as_millis())
-                    .unwrap_or(0);
-                format!("{}:{}", modified, meta.len())
-            })
-            .unwrap_or_default();
-        let combined = css_dir.join("_combined.css");
-        let meta_file = css_dir.join("_combined.meta");
-        if let (Ok(cached), Ok(meta)) = (
-            fs::read_to_string(&combined),
-            fs::read_to_string(&meta_file),
-        ) {
-            if meta == stamp {
-                return cached;
-            }
-        }
-        let css = match Self::extract_css(archive, css_dir) {
-            Ok(css) => {
-                println!("EpubParser: CSS loaded, {} bytes", css.len());
-                css
-            }
-            Err(_) => String::new(),
-        };
-        let _ = fs::write(&combined, &css);
-        let _ = fs::write(&meta_file, stamp);
-        css
-    }
-
     /// 从EPUB中提取所有CSS文件并合并。
     ///
     /// archive 由调用方复用：同一章既要取图又要取 CSS，各开一次 zip 等于把中央目录
     /// 解析三遍（EpubDoc 自己还有一次）。
-    fn extract_css(archive: &mut ZipArchive<File>, output_dir: &Path) -> Result<String> {
+    pub(super) fn extract_css(
+        archive: &mut ZipArchive<File>,
+        output_dir: &Path,
+    ) -> Result<String> {
         let mut all_css = String::new();
 
         // 先收名字再逐个读：ZipArchive 同一时刻只能借用出一个条目，不能边遍历边嵌套打开

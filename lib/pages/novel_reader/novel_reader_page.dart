@@ -533,7 +533,6 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
       children: [reader, _buildMobileSidebarOverlay()],
     );
   }
-
   Widget _buildContent(BuildContext context, bool isNarrow) {
     if (isNarrow) {
       // 移动端布局：Stack 覆盖层管理 AppBar / BottomBar，支持沉浸模式动画
@@ -541,8 +540,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
         return ReaderImmersiveSystemUi(
           immersive: _isImmersive.value,
           child: Scaffold(
-            // 写想法等弹层弹出键盘时不压缩正文高度，避免重新分页导致页码跳动。
-            resizeToAvoidBottomInset: false,
+            resizeToAvoidBottomInset: false, // 写想法等弹层弹出键盘时不压缩正文高度，避免重新分页导致页码跳动。
             body: GestureDetector(
               behavior: HitTestBehavior.translucent,
               onTap: _scheduleImmersiveMode,
