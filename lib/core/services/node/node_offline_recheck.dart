@@ -14,3 +14,20 @@ mixin _OfflineNodeRecheck {
   Future<void> recheckOfflineNodes() =>
       _offlineRecheck.run(_recheckOfflineNodes);
 }
+
+extension NodeSettingsBaseStatus on NodeSettingsService {
+  /// 节点当前实际使用的 base 地址；已禁用节点不参与请求，返回 null。
+  String? activeBaseUrlFor(NodeEndpoint node) {
+    if (!node.enabled) return null;
+    return _baseUrlFor(node);
+  }
+
+  /// 判断节点配置的某条地址是否就是当前正在使用的一路（忽略末尾斜杠）。
+  bool isNodeBaseActive(NodeEndpoint node, String baseUrl) {
+    final active = activeBaseUrlFor(node);
+    final target = baseUrl.trim();
+    if (active == null || target.isEmpty) return false;
+    String strip(String value) => value.trim().replaceFirst(RegExp(r'/+$'), '');
+    return strip(active) == strip(target);
+  }
+}

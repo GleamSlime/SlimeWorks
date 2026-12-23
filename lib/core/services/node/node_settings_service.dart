@@ -249,21 +249,6 @@ class NodeSettingsService extends GetxService
   String _baseUrlFor(NodeEndpoint node) =>
       _nodeAnsweredBase[node.id] ?? node.effectiveApiBaseUrl;
 
-  /// 节点当前实际使用的 base 地址；已禁用节点不参与请求，返回 null。
-  String? activeBaseUrlFor(NodeEndpoint node) {
-    if (!node.enabled) return null;
-    return _baseUrlFor(node);
-  }
-
-  /// 判断节点配置的某条地址是否就是当前正在使用的一路（忽略末尾斜杠）。
-  bool isNodeBaseActive(NodeEndpoint node, String baseUrl) {
-    final active = activeBaseUrlFor(node);
-    final target = baseUrl.trim();
-    if (active == null || target.isEmpty) return false;
-    String strip(String value) => value.trim().replaceFirst(RegExp(r'/+$'), '');
-    return strip(active) == strip(target);
-  }
-
   /// 调用候选地址：先应答过的那一路，再 LAN、再 WAN（去重保序）。
   /// 只给一个地址时，`_shouldTryFallbackUrl` 想回退也没有下一个地址可换。
   List<String> _nodeCallCandidateUrls(NodeEndpoint node) {
