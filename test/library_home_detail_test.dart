@@ -141,9 +141,9 @@ void main() {
     await pumpAppPage(tester, LibraryBookDetailScreen(novel: novel));
     await tester.pumpAndSettle();
 
-    // 背景图走应用全局机制，页面内不再自绘一张只覆盖正文的模糊背景。
-    expect(getIt<DesktopScreenProvider>().globalBackgroundPath.value, _pixelPng);
-    expect(find.byType(ImageFiltered), findsNothing);
+    // 详情页自绘封面高斯模糊背景，不再改写全局背景触发外壳重建。
+    expect(getIt<DesktopScreenProvider>().globalBackgroundPath.value, isEmpty);
+    expect(find.byType(ImageFiltered), findsOneWidget);
     expect(
       tester.widget<Scaffold>(find.byType(Scaffold).first).backgroundColor,
       Colors.transparent,

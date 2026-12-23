@@ -17,6 +17,7 @@ class LibraryHomeBookStrip extends StatelessWidget {
     return SizedBox(
       height: scaleH(250),
       child: ListView.separated(
+        clipBehavior: Clip.none,
         scrollDirection: Axis.horizontal,
         physics: const BouncingScrollPhysics(),
         itemCount: children.length,
@@ -50,9 +51,7 @@ class LibraryHomeBookCard extends StatelessWidget {
     final subtitle = rank != null
         ? formatReadingDuration(readingSeconds ?? 0)
         : (novel.lastReadAt != null
-              ? _relativeTime(
-                  libraryEpochMillis(novel.lastReadAt!.toInt()),
-                )
+              ? _relativeTime(libraryEpochMillis(novel.lastReadAt!.toInt()))
               : readingStatusLabel(novel.progress));
     final progress = novel.progress.clamp(0.0, 1.0);
     return SizedBox(
@@ -68,7 +67,12 @@ class LibraryHomeBookCard extends StatelessWidget {
               Stack(
                 children: [
                   ClipRRect(
-                    borderRadius: m.radius12,
+                    borderRadius: BorderRadius.only(
+                      topLeft: Radius.circular(m.kSpace12),
+                      topRight: Radius.circular(m.kSpace12),
+                      bottomLeft: Radius.circular(m.kSpace4),
+                      bottomRight: Radius.circular(m.kSpace4),
+                    ),
                     child: AspectRatio(
                       aspectRatio: 2 / 3,
                       child: LibraryHomeCover(novel: novel),
@@ -79,10 +83,7 @@ class LibraryHomeBookCard extends StatelessWidget {
                       left: m.kSpace6,
                       top: m.kSpace6,
                       child: Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: m.kSpace8,
-                          vertical: m.kSpace2,
-                        ),
+                        padding: EdgeInsets.symmetric(horizontal: m.kSpace8, vertical: m.kSpace2),
                         decoration: BoxDecoration(
                           color: Colors.black.withValues(alpha: 0.62),
                           borderRadius: m.radiusPill,
@@ -104,9 +105,7 @@ class LibraryHomeBookCard extends StatelessWidget {
                       right: 0,
                       bottom: 0,
                       child: ClipRRect(
-                        borderRadius: BorderRadius.vertical(
-                          bottom: Radius.circular(m.kSpace12),
-                        ),
+                        borderRadius: BorderRadius.vertical(bottom: Radius.circular(m.kSpace12)),
                         child: LinearProgressIndicator(
                           value: progress,
                           minHeight: 4,

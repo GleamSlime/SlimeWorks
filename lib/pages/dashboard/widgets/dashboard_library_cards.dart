@@ -65,9 +65,7 @@ class _DashboardLibraryCardState extends State<DashboardLibraryCard>
 
   @override
   Widget build(BuildContext context) {
-    final category = LibraryWidgetCategory.fromDashboardWidgetId(
-      widget.widgetId,
-    );
+    final category = LibraryWidgetCategory.fromDashboardWidgetId(widget.widgetId);
     if (category == null) return const SizedBox.shrink();
     final service = _service;
     final m = AppTheme.metrics;

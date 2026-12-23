@@ -16,6 +16,16 @@ struct SlimeWidgetRoot: View {
     private var model: WidgetTimelineEntry { entry.model }
     private var isMedium: Bool { (familyOverride ?? family) == .systemMedium }
 
+    /// 组件自身边距；配置侧已关闭系统默认内容边距，避免两层 padding 叠加。
+    private var contentPadding: EdgeInsets {
+        if isMedium {
+            // 大组件上下留白稍大，避免标题和底部署名贴边。
+            return EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)
+        }
+        // 小组件收窄左右留白，给两列指标留出更多宽度，避免数值截断。
+        return EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12)
+    }
+
     var body: some View {
         Group {
             if model.isPrivacyHidden {
@@ -31,7 +41,7 @@ struct SlimeWidgetRoot: View {
             }
         }
         .environment(\.colorScheme, colorSchemeOverride ?? colorScheme)
-        .padding(isMedium ? 14 : 12)
+        .padding(contentPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .widgetBackground(background)
         .widgetURL(model.deepLink)
@@ -42,6 +52,8 @@ struct SlimeWidgetRoot: View {
         WidgetSurfaceBackground(dark: (colorSchemeOverride ?? colorScheme) == .dark)
     }
 }
+
+
 
 private struct WidgetSurfaceBackground: View {
     let dark: Bool
@@ -98,15 +110,19 @@ private struct Metric: View {
     let value: String
     var prominent: Bool = false
     var tint: Color = .primary
+    var labelSize: CGFloat = 10
+    var valueSize: CGFloat? = nil
+
+    private var resolvedValueSize: CGFloat { valueSize ?? (prominent ? 25 : 16) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 1) {
             Text(label)
-                .font(.system(size: 10))
+                .font(.system(size: labelSize))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Text(value)
-                .font(.system(size: prominent ? 25 : 16, weight: prominent ? .bold : .semibold, design: .rounded))
+                .font(.system(size: resolvedValueSize, weight: prominent ? .bold : .semibold, design: .rounded))
                 .foregroundStyle(tint)
                 .minimumScaleFactor(0.62)
                 .lineLimit(1)
@@ -214,7 +230,7 @@ private struct PowerWidgetView: View {
         if let message = entry.model.blockingMessage, data.currentYuan == nil && data.dayConsumptionKWH == nil {
             StateView(entry: entry, message: message)
         } else {
-            VStack(alignment: .leading, spacing: medium ? 8 : 7) {
+            VStack(alignment: .leading, spacing: medium ? 4 : 5) {
                 WidgetHeader(
                     title: "电力",
                     symbol: "bolt.fill"
@@ -224,15 +240,25 @@ private struct PowerWidgetView: View {
                         metrics
                             .frame(maxWidth: .infinity)
                         EnergyBars(values: data.buckets.suffix(24).map(\.consumptionKWH), tint: .green)
-                            .frame(width: 142, height: 70)
+                            .frame(width: 142, height: 58)
                     }
                 } else {
                     HStack(alignment: .top, spacing: 8) {
-                        Metric(label: "余额", value: WidgetFormat.currency(data.currentYuan), prominent: true, tint: balanceColor)
-                        Metric(label: "24小时用电", value: WidgetFormat.energy(data.dayConsumptionKWH, digits: 1))
+                        Metric(
+                            label: "余额",
+                            value: WidgetFormat.currency(data.currentYuan),
+                            prominent: true,
+                            tint: balanceColor,
+                            valueSize: 22
+                        )
+                        Metric(
+                            label: "24小时用电",
+                            value: WidgetFormat.energy(data.dayConsumptionKWH, digits: 1),
+                            valueSize: 15
+                        )
                     }
                     EnergyBars(values: data.buckets.suffix(24).map(\.consumptionKWH), tint: .green, caption: "近24小时", unit: "kWh")
-                        .frame(height: 52)
+                        .frame(height: 46)
                 }
                 Spacer(minLength: 0)
                 WidgetFooter(entry: entry)
@@ -241,13 +267,39 @@ private struct PowerWidgetView: View {
     }
 
     private var metrics: some View {
-        VStack(alignment: .leading, spacing: medium ? 7 : 5) {
-            Metric(label: "余额", value: WidgetFormat.currency(data.currentYuan), prominent: true, tint: balanceColor)
+        VStack(alignment: .leading, spacing: 3) {
+            Metric(
+                label: "余额",
+                value: WidgetFormat.currency(data.currentYuan),
+                prominent: true,
+                tint: balanceColor,
+                labelSize: 9,
+                valueSize: 21
+            )
             HStack(spacing: 8) {
-                Metric(label: "24小时用电", value: WidgetFormat.energy(data.dayConsumptionKWH, digits: 1))
-                Metric(label: "24小时电费", value: WidgetFormat.currency(data.dayCostYuan))
+                Metric(
+                    label: "24小时用电",
+                    value: WidgetFormat.energy(data.dayConsumptionKWH, digits: 1),
+                    labelSize: 9,
+                    valueSize: 13
+                )
+                Metric(
+                    label: "24小时电费",
+                    value: WidgetFormat.currency(data.dayCostYuan),
+                    labelSize: 9,
+                    valueSize: 13
+                )
             }
-            Metric(label: "预计可用", value: WidgetFormat.daysLeft(data.daysLeft))
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("预计可用")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Text(WidgetFormat.daysLeft(data.daysLeft))
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
         }
     }
 
@@ -267,7 +319,7 @@ private struct MijiaOverviewWidgetView: View {
         if let message = entry.model.blockingMessage, currentPower == nil && data.todayKWH == nil {
             StateView(entry: entry, message: message)
         } else {
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: medium ? 4 : 5) {
                 WidgetHeader(
                     title: "米家总览",
                     symbol: "plug.fill",
@@ -278,19 +330,29 @@ private struct MijiaOverviewWidgetView: View {
                         label: entry.model.isCurrentPowerComplete() ? "总功率" : "已知功率",
                         value: WidgetFormat.power(currentPower),
                         prominent: true,
-                        tint: .cyan
+                        tint: .cyan,
+                        valueSize: medium ? 21 : 25
                     )
-                    Metric(label: "今日用电", value: WidgetFormat.energy(data.todayKWH, digits: 1))
+                    Metric(
+                        label: "今日用电",
+                        value: WidgetFormat.energy(data.todayKWH, digits: 1),
+                        valueSize: medium ? 13 : 16
+                    )
                 }
                 if medium {
                     HStack(alignment: .bottom, spacing: 10) {
-                        Metric(label: "今日开启", value: WidgetFormat.duration(data.todayOnSeconds))
+                        Metric(
+                            label: "今日开启",
+                            value: WidgetFormat.duration(data.todayOnSeconds),
+                            labelSize: 9,
+                            valueSize: 13
+                        )
                         DeviceEnergyBars(devices: Array(data.topDevicesByTodayEnergy().prefix(5)))
-                            .frame(height: 62)
+                            .frame(height: 46)
                     }
                 } else {
                     DeviceEnergyBars(devices: Array(data.topDevicesByTodayEnergy().prefix(5)))
-                        .frame(height: 52)
+                        .frame(height: 46)
                 }
                 Spacer(minLength: 0)
                 WidgetFooter(entry: entry)
@@ -309,26 +371,36 @@ private struct MijiaDeviceWidgetView: View {
         if let message = entry.model.blockingMessage, device == nil {
             StateView(entry: entry, message: message)
         } else if let device {
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: medium ? 4 : 5) {
                 WidgetHeader(title: device.displayName, symbol: "powerplug.fill")
                 HStack(spacing: 8) {
                     Metric(
                         label: entry.model.isPowerStale(device) ? "功率已过期" : "当前功率",
                         value: entry.model.isPowerStale(device) ? "—" : WidgetFormat.power(device.currentPowerW),
                         prominent: true,
-                        tint: .cyan
+                        tint: .cyan,
+                        valueSize: medium ? 21 : 25
                     )
-                    Metric(label: "今日用电", value: WidgetFormat.energy(device.todayKWH, digits: 1))
+                    Metric(
+                        label: "今日用电",
+                        value: WidgetFormat.energy(device.todayKWH, digits: 1),
+                        valueSize: medium ? 13 : 16
+                    )
                 }
                 if medium {
                     HStack(alignment: .bottom, spacing: 10) {
-                        Metric(label: "今日开启", value: WidgetFormat.duration(device.todayOnSeconds))
+                        Metric(
+                            label: "今日开启",
+                            value: WidgetFormat.duration(device.todayOnSeconds),
+                            labelSize: 9,
+                            valueSize: 13
+                        )
                         PowerBars(points: Array(entry.model.trend.suffix(24)))
-                            .frame(height: 62)
+                            .frame(height: 46)
                     }
                 } else {
                     PowerBars(points: Array(entry.model.trend.suffix(24)))
-                        .frame(height: 52)
+                        .frame(height: 46)
                 }
                 Spacer(minLength: 0)
                 WidgetFooter(entry: entry)
@@ -453,6 +525,7 @@ public struct PowerWidget: Widget {
         .configurationDisplayName("电力状态")
         .description("余额、近 24 小时用电与电费。")
         .supportedFamilies([.systemSmall, .systemMedium])
+        .contentMarginsDisabled()
     }
 }
 
@@ -467,6 +540,7 @@ public struct MijiaOverviewWidget: Widget {
         .configurationDisplayName("米家总览")
         .description("全部设备功率、今日用电和设备时长。")
         .supportedFamilies([.systemSmall, .systemMedium])
+        .contentMarginsDisabled()
     }
 }
 
@@ -482,6 +556,7 @@ public struct MijiaDeviceWidget: Widget {
         .configurationDisplayName("米家设备")
         .description("指定设备的功率、今日统计与 24 小时功率。")
         .supportedFamilies([.systemSmall, .systemMedium])
+        .contentMarginsDisabled()
     }
 }
 

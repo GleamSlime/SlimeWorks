@@ -61,7 +61,6 @@ class WidgetSnapshotCoordinator {
     required WidgetSnapshotFetcher fetcher,
     DateTime Function()? clock,
     bool? isIOS,
-    this.pollInterval = const Duration(seconds: 30),
     this.reloadThrottle = const Duration(minutes: 1),
   }) : _nodes = nodes,
        _power = power,
@@ -82,7 +81,6 @@ class WidgetSnapshotCoordinator {
   final WidgetSnapshotFetcher _fetcher;
   final DateTime Function() _clock;
   final bool _isIOS;
-  final Duration pollInterval;
   final Duration reloadThrottle;
 
   final Map<String, Map<String, dynamic>> _snapshots = {};
@@ -93,13 +91,14 @@ class WidgetSnapshotCoordinator {
   final Map<String, String> _lastNodeByKind = {};
   final Set<String> _knownNodeIds = <String>{};
   final Set<String> _removedNodeIds = <String>{};
+  final Map<String, String> _lastRemoteNodeSignature = <String, String>{};
   final Map<String, int> _requestEpochByKind = <String, int>{};
-  final List<StreamSubscription<dynamic>> _subscriptions = [];
-  Timer? _pollTimer;
   bool _started = false;
   bool _disposed = false;
   bool _privacyHidden = false;
-  bool _appForeground = true;
+
+  static String _remoteNodeSignature(WidgetNodeEndpoint node) =>
+      '${node.effectiveApiBaseUrl}|${node.lanApiBaseUrl ?? ''}|${node.authCode}';
 
   String _resolvedNodeId(String kind) {
     // 与 NodeSettingsService.resolveNodeSelection 同口径：全局远程节点优先，
@@ -117,10 +116,16 @@ class WidgetSnapshotCoordinator {
     if (_started || _disposed) return;
     _started = true;
     _privacyHidden = _prefs.privacyHidden;
-    // 只在应用前台且未隐藏隐私时维持轮询；后台/隐私态销毁定时器。
-    _syncPollTimer();
     for (final kind in kinds) {
-      _lastNodeByKind[kind] = _resolvedNodeId(kind);
+      final nodeId = _resolvedNodeId(kind);
+      _lastNodeByKind[kind] = nodeId;
+      if (nodeId.isNotEmpty) {
+        final node = _nodes.nodeById(nodeId);
+        if (node != null) {
+          _knownNodeIds.add(nodeId);
+          _lastRemoteNodeSignature[nodeId] = _remoteNodeSignature(node);
+        }
+      }
     }
     final previousNodeIds = await _bridge.getNodeIds();
     if (previousNodeIds != null) {
@@ -164,20 +169,32 @@ class WidgetSnapshotCoordinator {
     }
     // 每个 kind 单独下发节点；同一节点的重复摘要由原生幂等覆盖。
     await _syncAllNodeConfigurations();
-    await refreshAll(immediate: true);
+    // 仅刷新节点选择确实发生变化的类型，其他快照保持已有缓存。
+    if (changedKinds.isNotEmpty) {
+      await Future.wait(
+        changedKinds.map((kind) => refresh(kind, immediate: true)),
+      );
+    }
   }
 
   Future<void> handleRemoteNodesChanged() async {
     if (_disposed) return;
     var removedSelection = false;
+    final changedKinds = <String>{};
+    final signatures = <String, String>{};
     for (final kind in kinds) {
       final nodeId = _resolvedNodeId(kind);
       if (nodeId.isEmpty) continue;
-      final node = _nodes.nodeById(nodeId);
       final selectionKey = '$kind\n$nodeId';
+      final node = _nodes.nodeById(nodeId);
       if (node != null) {
         _knownNodeIds.add(nodeId);
         _removedNodeIds.remove(selectionKey);
+        final signature = _remoteNodeSignature(node);
+        if (_lastRemoteNodeSignature[nodeId] != signature) {
+          changedKinds.add(kind);
+        }
+        signatures[nodeId] = signature;
         continue;
       }
       // 只处理“曾经确认存在，随后消失”的节点，避免启动时列表尚未加载
@@ -185,51 +202,38 @@ class WidgetSnapshotCoordinator {
       if (_knownNodeIds.contains(nodeId) && _removedNodeIds.add(selectionKey)) {
         _snapshots.remove(kind);
         _requestEpochByKind[kind] = (_requestEpochByKind[kind] ?? 0) + 1;
+        changedKinds.add(kind);
         removedSelection = true;
       }
     }
+    _lastRemoteNodeSignature
+      ..clear()
+      ..addAll(signatures);
     if (removedSelection) {
       await _bridge.clearSnapshots();
       await _pushSnapshots();
     }
     await _syncAllNodeConfigurations();
-    await refreshAll(immediate: true);
+    if (changedKinds.isNotEmpty) {
+      await Future.wait(
+        changedKinds.map((kind) => refresh(kind, immediate: true)),
+      );
+    }
   }
 
   Future<void> handlePrivacyChanged() async {
     if (_disposed) return;
     _privacyHidden = _prefs.privacyHidden;
-    _syncPollTimer();
     // 不重新拉取：隐私切换必须立即遮盖已有缓存，且不得在后台网络被禁止时卡住。
     await _pushSnapshots();
     await _bridge.reloadKind(null);
   }
 
-  /// 应用进入后台/隐藏时暂停轮询，避免桌面端窗口隐藏后仍定时请求节点。
-  void handleAppPaused() {
-    if (_disposed || !_started) return;
-    _appForeground = false;
-    _syncPollTimer();
-  }
-
+  /// App 回到前台时主动刷新三类快照，让桌面/主屏小组件拿到最新状态；
+  /// 后台期间仍不做任何轮询。
   Future<void> handleAppResumed() async {
-    // 非 iOS/macOS 平台未 start，不能因生命周期回调产生额外快照请求。
     if (_disposed || !_started) return;
-    _appForeground = true;
-    _syncPollTimer();
     await refreshAll(immediate: true);
-  }
-
-  void _syncPollTimer() {
-    final shouldRun = _started && !_disposed && _appForeground && !_privacyHidden;
-    if (shouldRun) {
-      _pollTimer ??= Timer.periodic(pollInterval, (_) {
-        unawaited(refreshAll());
-      });
-    } else {
-      _pollTimer?.cancel();
-      _pollTimer = null;
-    }
   }
 
   Future<void> refreshAll({bool immediate = false}) async {
@@ -452,10 +456,5 @@ class WidgetSnapshotCoordinator {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
-    _pollTimer?.cancel();
-    _pollTimer = null;
-    for (final subscription in _subscriptions) {
-      await subscription.cancel();
-    }
   }
 }

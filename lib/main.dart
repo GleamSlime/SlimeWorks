@@ -604,6 +604,13 @@ class _MyAppState extends State<MyApp>
     );
     if (state == AppLifecycleState.resumed) {
       _markdownBackupScheduler?.resume();
+      if (getIt.isRegistered<WidgetSnapshotCoordinator>()) {
+        unawaited(
+          getIt<WidgetSnapshotCoordinator>().handleAppResumed().catchError(
+            (Object _) {},
+          ),
+        );
+      }
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.inactive) {
@@ -612,20 +619,6 @@ class _MyAppState extends State<MyApp>
     // 转发给 AppUpdateService 更新闲置时间戳（仅桌面端自动更新生效）
     if (Platform.isMacOS || Platform.isWindows) {
       getIt<AppUpdateService>().onLifecycleStateChanged(state);
-    }
-    if (state == AppLifecycleState.resumed &&
-        getIt.isRegistered<WidgetSnapshotCoordinator>()) {
-      unawaited(
-        getIt<WidgetSnapshotCoordinator>().handleAppResumed().catchError(
-          (Object _) {},
-        ),
-      );
-    } else if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.inactive) {
-      if (getIt.isRegistered<WidgetSnapshotCoordinator>()) {
-        getIt<WidgetSnapshotCoordinator>().handleAppPaused();
-      }
     }
   }
 

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -15,16 +16,47 @@ import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_list_tile.dart';
 import 'package:slime_works/pages/collection/library/library_book_detail_screen.dart';
 
-/// 已缓存书籍页面：展示每本大小与总大小，支持左滑单删和多选批量删除。
-class LibraryCachedBooksScreen extends StatefulWidget {
+/// 已缓存书籍页面：独立路由页，内容由 [LibraryCachedBooksView] 提供。
+class LibraryCachedBooksScreen extends StatelessWidget {
   const LibraryCachedBooksScreen({super.key});
 
+  void _goBack(BuildContext context) {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/collection/library');
+    }
+  }
+
   @override
-  State<LibraryCachedBooksScreen> createState() =>
-      _LibraryCachedBooksScreenState();
+  Widget build(BuildContext context) {
+    return ScreenChrome(
+      data: ScreenChromeData(
+        title: '已缓存书籍',
+        mobileBodyHandlesInsets: true,
+        leading: IconButton(
+          key: const ValueKey('cached-books-back'),
+          tooltip: '返回',
+          icon: DrawIcon(StrokeIcons.arrowBack),
+          onPressed: () => _goBack(context),
+        ),
+      ),
+      child: const LibraryCachedBooksView(),
+    );
+  }
 }
 
-class _LibraryCachedBooksScreenState extends State<LibraryCachedBooksScreen> {
+/// 已缓存书籍内容：展示每本大小与总大小，支持左滑单删和多选批量删除。
+///
+/// 同时用于独立路由页与书库根页签的「缓存」页签，不能自带 [ScreenChrome]。
+class LibraryCachedBooksView extends StatefulWidget {
+  const LibraryCachedBooksView({super.key});
+
+  @override
+  State<LibraryCachedBooksView> createState() => _LibraryCachedBooksViewState();
+}
+
+class _LibraryCachedBooksViewState extends State<LibraryCachedBooksView> {
   final Set<String> _selected = <String>{};
   bool _selecting = false;
 
@@ -34,14 +66,6 @@ class _LibraryCachedBooksScreenState extends State<LibraryCachedBooksScreen> {
   void initState() {
     super.initState();
     unawaited(_service.ensureLoaded());
-  }
-
-  void _goBack(BuildContext context) {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go('/collection/library');
-    }
   }
 
   void _toggleSelecting() {
@@ -110,40 +134,32 @@ class _LibraryCachedBooksScreenState extends State<LibraryCachedBooksScreen> {
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
-    return ScreenChrome(
-      data: ScreenChromeData(
-        title: '已缓存书籍',
-        mobileBodyHandlesInsets: true,
-        leading: IconButton(
-          key: const ValueKey('cached-books-back'),
-          tooltip: '返回',
-          icon: DrawIcon(StrokeIcons.arrowBack),
-          onPressed: () => _goBack(context),
-        ),
-      ),
-      child: SafeArea(
-        top: false,
-        child: ColoredBox(
-          color: s.canvas,
-          child: Obx(() {
-            final books = _service.cachedList;
-            final validSelected = _selected
-                .where((id) => _service.cachedBooks.containsKey(id))
-                .toSet();
-            if (books.isEmpty) {
-              return _buildEmpty(context);
-            }
-            return Column(
-              children: [
-                _buildSummary(context, books),
-                Expanded(child: _buildList(context, books)),
-                if (_selecting)
-                  _buildSelectionBar(context, books, validSelected),
-              ],
-            );
-          }),
-        ),
-      ),
+    return Builder(
+      builder: (bodyContext) {
+        return Padding(
+          padding: EdgeInsets.only(top: mobileTopInset(bodyContext)),
+          child: ColoredBox(
+            color: s.canvas,
+            child: Obx(() {
+              final books = _service.cachedList;
+              final validSelected = _selected
+                  .where((id) => _service.cachedBooks.containsKey(id))
+                  .toSet();
+              if (books.isEmpty) {
+                return _buildEmpty(context);
+              }
+              return Column(
+                children: [
+                  _buildSummary(context, books),
+                  Expanded(child: _buildList(context, books)),
+                  if (_selecting)
+                    _buildSelectionBar(context, books, validSelected),
+                ],
+              );
+            }),
+          ),
+        );
+      },
     );
   }
 
@@ -200,7 +216,12 @@ class _LibraryCachedBooksScreenState extends State<LibraryCachedBooksScreen> {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
     return ListView.separated(
-      padding: EdgeInsets.symmetric(vertical: m.kSpace8),
+      padding: EdgeInsets.fromLTRB(
+        0,
+        m.kSpace8,
+        0,
+        m.kSpace8 + MediaQuery.paddingOf(context).bottom,
+      ),
       itemCount: books.length,
       separatorBuilder: (_, _) => Divider(
         height: 1,
@@ -324,9 +345,11 @@ class _LibraryCachedBooksScreenState extends State<LibraryCachedBooksScreen> {
         books.isNotEmpty && books.every((book) => selected.contains(book.novelId));
     return Container(
       key: const ValueKey('cached-books-selection-bar'),
-      padding: EdgeInsets.symmetric(
-        horizontal: m.kSpace16,
-        vertical: m.kSpace10,
+      padding: EdgeInsets.fromLTRB(
+        m.kSpace16,
+        m.kSpace10,
+        m.kSpace16,
+        m.kSpace10 + MediaQuery.paddingOf(context).bottom,
       ),
       decoration: BoxDecoration(
         color: s.surface,

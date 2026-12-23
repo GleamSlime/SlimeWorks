@@ -114,9 +114,7 @@ class MediaCutoutCard extends StatelessWidget {
       // Container 已经把描边让进盒子，这里只补上圆角差
       child: ClipRRect(
         borderRadius: BorderRadius.all(
-          Radius.circular(
-            appMetrics.radiusCard.topLeft.x - MediaCutoutGeometry.edge,
-          ),
+          Radius.circular(appMetrics.radiusCard.topLeft.x - MediaCutoutGeometry.edge),
         ),
         child: Stack(
           children: [
@@ -126,14 +124,14 @@ class MediaCutoutCard extends StatelessWidget {
                   child: Obx(() {
                     final privacyOn = privacyModeEnabled();
                     return _CutoutMedia(
-                    label: label,
-                    tagLabel: tagLabel,
-                    tagIcon: tagIcon,
+                      label: label,
+                      tagLabel: tagLabel,
+                      tagIcon: tagIcon,
                       // 左上角是用户标签/智能匹配规则等自由文本，隐私态一并隐藏。
                       topLeftTag: privacyOn ? null : topLeftTag,
-                    overlay: mediaOverlay,
-                    hovered: hovered,
-                    child: media,
+                      overlay: mediaOverlay,
+                      hovered: hovered,
+                      child: media,
                     );
                   }),
                 ),
@@ -307,10 +305,7 @@ class _CutoutTopTag extends StatelessWidget {
         borderRadius: appMetrics.radiusPill,
       ),
       child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: appMetrics.kSpace8,
-          vertical: appMetrics.kSpace4,
-        ),
+        padding: EdgeInsets.symmetric(horizontal: appMetrics.kSpace8, vertical: appMetrics.kSpace4),
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: scaleW(110)),
           child: Text(
@@ -473,67 +468,67 @@ class _CutoutContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
-    return Padding(
-      padding: EdgeInsets.all(MediaCutoutGeometry.pad),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 标题按自身行数占高，不再和正文平分剩余空间：此前 Flexible 与
-          // Expanded 各占一半，两行正文只拿到一半高度，第二行会被截掉。
-          PrivateText(
-            title,
-            maxLines: titleMaxLines,
-            overflow: TextOverflow.ellipsis,
-            style: AppTextStyles.cardTitle(context),
-          ),
-          SizedBox(height: MediaCutoutGeometry.titleGap),
-          Expanded(
-            child: body == null || body!.isEmpty
-                ? const SizedBox.shrink()
-                : PrivateText(
-                    body!,
-                    maxLines: withFoot ? 2 : 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: bodyMono
-                        ? AppTextStyles.mono(
-                            context,
-                            size: appMetrics.fontSize11,
-                          )
-                        : AppTextStyles.caption(context),
+    return ColoredBox(
+      color: s.surface,
+      child: Padding(
+        padding: EdgeInsets.all(MediaCutoutGeometry.pad),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // 标题按自身行数占高，不再和正文平分剩余空间：此前 Flexible 与
+            // Expanded 各占一半，两行正文只拿到一半高度，第二行会被截掉。
+            PrivateText(
+              title,
+              maxLines: titleMaxLines,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.cardTitle(context),
+            ),
+            SizedBox(height: MediaCutoutGeometry.titleGap),
+            Expanded(
+              child: body == null || body!.isEmpty
+                  ? const SizedBox.shrink()
+                  : PrivateText(
+                      body!,
+                      maxLines: withFoot ? 2 : 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: bodyMono
+                          ? AppTextStyles.mono(context, size: appMetrics.fontSize11)
+                          : AppTextStyles.caption(context),
+                    ),
+            ),
+            if (withFoot) ...[
+              SizedBox(height: MediaCutoutGeometry.blockGap),
+              SizedBox(height: 1, child: ColoredBox(color: s.hairline)),
+              SizedBox(height: MediaCutoutGeometry.blockGap),
+              Row(
+                children: [
+                  if (footIcon != null) ...[
+                    _Avatar(icon: footIcon!),
+                    SizedBox(width: appMetrics.kSpace8),
+                  ],
+                  Expanded(
+                    child: PrivateText(
+                      footName ?? '',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.caption(context),
+                    ),
                   ),
-          ),
-          if (withFoot) ...[
-            SizedBox(height: MediaCutoutGeometry.blockGap),
-            SizedBox(height: 1, child: ColoredBox(color: s.hairline)),
-            SizedBox(height: MediaCutoutGeometry.blockGap),
-            Row(
-              children: [
-                if (footIcon != null) ...[
-                  _Avatar(icon: footIcon!),
                   SizedBox(width: appMetrics.kSpace8),
-                ],
-                Expanded(
-                  child: PrivateText(
-                    footName ?? '',
+                  Text(
+                    footReadout ?? '',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.caption(context),
+                    style: AppTextStyles.caption(context).copyWith(
+                      color: s.textSecondary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
-                ),
-                SizedBox(width: appMetrics.kSpace8),
-                Text(
-                  footReadout ?? '',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.caption(context).copyWith(
-                    color: s.textSecondary,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
-            ),
+                ],
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -726,10 +721,7 @@ class _MediaCardCoverState extends State<MediaCardCover> {
     // 底色统一用 s.surface（= 卡片本体色），不再用 surfaceSunken：
     // 文件夹卡、集合卡、智能文件夹卡都长在 MediaCutoutCard 上，差别只有
     // "有没有封面"；占位区偏深一档会让没封面的那类看着像另一种卡片。
-    final placeholder = _CoverPlaceholder(
-      icon: widget.placeholderIcon,
-      background: s.surface,
-    );
+    final placeholder = _CoverPlaceholder(icon: widget.placeholderIcon, background: s.surface);
     final broken = _CoverPlaceholder(
       icon: widget.lostIcon ?? widget.placeholderIcon,
       background: s.surface,

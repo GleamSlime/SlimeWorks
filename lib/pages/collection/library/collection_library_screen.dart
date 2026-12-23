@@ -34,6 +34,7 @@ import 'package:slime_works/pages/collection/library/components/library_selectio
 import 'package:slime_works/pages/collection/library/components/library_selection_bar.dart';
 import 'package:slime_works/pages/collection/library/components/library_tag_filter_menu.dart';
 import 'package:slime_works/pages/collection/library/library_book_detail_screen.dart';
+import 'package:slime_works/pages/collection/library/library_cached_books_screen.dart';
 import 'package:slime_works/pages/collection/library/library_search_screen.dart';
 import 'package:slime_works/pages/collection/library/library_tag_management_screen.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
@@ -63,8 +64,7 @@ class _CollectionLibraryScreenState
   Object? _backgroundInitError;
 
   @override
-  Object? get initializationError =>
-      _backgroundInitError ?? super.initializationError;
+  Object? get initializationError => _backgroundInitError ?? super.initializationError;
 
   /// 书库根页签：0 首页（默认），1 全部书籍
   int _libraryTabIndex = 0;
@@ -164,10 +164,7 @@ class _CollectionLibraryScreenState
       final folderId = viewModel.currentFolderId.value;
       final title = folderId == null ? '书库' : viewModel.currentFolderName;
       // 根目录标题仍是纯文字：包一层拖拽区，Windows 上抓标题拖窗口照旧
-      return WindowDragRegion(
-        doubleTapToMaximize: true,
-        child: ScreenChromeTitleText(title),
-      );
+      return WindowDragRegion(doubleTapToMaximize: true, child: ScreenChromeTitleText(title));
     });
   }
 
@@ -228,7 +225,6 @@ class _CollectionLibraryScreenState
   }
 
   ScreenChromeData _buildScreenChromeData(BuildContext context) {
-    final s = AppSemantic.of(context);
     final inFolder = viewModel.currentFolderId.value != null;
     return ScreenChromeData(
       title: '书库',
@@ -245,131 +241,140 @@ class _CollectionLibraryScreenState
       // 根目录把「首页 / 全部书籍」页签放进顶栏正中，进入文件夹后让位给文件夹标题。
       centerWidget: inFolder
           ? null
-          : LibraryRootTabs(
-              index: _libraryTabIndex,
-              onChanged: _onRootTabChanged,
-            ),
+          : LibraryRootTabs(index: _libraryTabIndex, onChanged: _onRootTabChanged),
       toolbarHeight: AppTheme.metrics.kSpace32,
-      toolbar: Obx(() {
-        final activeTagCount = viewModel.selectedFilterTags.length;
-        final isFavoritesOnly = viewModel.showFavoritesOnly.value;
-        return Align(
-          alignment: Alignment.centerRight,
-          child: HorizontalToolbarFade(
-            builder: (context, scrollController) => SingleChildScrollView(
-              controller: scrollController,
-              padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace2),
-              scrollDirection: Axis.horizontal,
-              // reverse: true,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: AppTheme.metrics.kSpace8,
-                children: [
-                  _buildReadingHistoryButton(),
-                  _buildLibrarySearchToolbar(),
-                  DesktopHeadToolsButton(
-                    key: const ValueKey('clear-library-button'),
-                    icon: DrawIcon(StrokeIcons.deleteSweep),
-                    tooltip: '清空书库',
-                    size: AppTheme.metrics.kSpace40,
-                    onTap: () => _confirmClearAll(context),
-                  ),
-                  DesktopHeadToolsButton(
-                    icon: DrawIcon(StrokeIcons.createNewFolder),
-                    size: AppTheme.metrics.kSpace40,
-                    onTap: () => _showCreateFolderDialog(context),
-                  ),
-                  DesktopHeadToolsButton(
-                    icon: DrawIcon(
-                      isFavoritesOnly ? StrokeIcons.favorite : StrokeIcons.favoriteBorder,
-                      // 收藏是"选中"状态，按口径走强调色而不是 danger 红（见 DESIGN §2.5）。
-                      color: isFavoritesOnly ? s.accent : null,
-                    ),
-                    size: AppTheme.metrics.kSpace40,
-                    onTap: () {
-                      viewModel.showFavoritesOnly.value = !viewModel.showFavoritesOnly.value;
-                    },
-                  ),
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Builder(
-                        builder: (tagBtnCtx) => DesktopHeadToolsButton(
-                          icon: DrawIcon(
-                            StrokeIcons.labelOutline,
-                            color: activeTagCount > 0 ? s.accent : null,
-                          ),
-                          size: AppTheme.metrics.kSpace40,
-                          onTap: () => _showTagFilterMenu(tagBtnCtx),
-                        ),
-                      ),
-                      if (activeTagCount > 0)
-                        Positioned(
-                          right: 0,
-                          top: 0,
-                          child: IgnorePointer(
-                            child: Container(
-                              padding: EdgeInsets.all(AppTheme.metrics.kSpace3),
-                              decoration: BoxDecoration(
-                                color: s.accentSolid,
-                                borderRadius: AppTheme.metrics.radius10,
-                              ),
-                              constraints: BoxConstraints(
-                                minWidth: AppTheme.metrics.kSpace16,
-                                minHeight: AppTheme.metrics.kSpace16,
-                              ),
-                              child: Text(
-                                '$activeTagCount',
-                                style: AppTextStyles.role(
-                                  context,
-                                  fontSize: AppTheme.metrics.fontSize10,
-                                  weight: FontWeight.bold,
-                                  color: s.accentOn,
-                                ),
-                                textAlign: TextAlign.center,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  Builder(
-                    builder: (sortBtnCtx) => DesktopHeadToolsButton(
-                      icon: DrawIcon(StrokeIcons.sort),
-                      size: AppTheme.metrics.kSpace40,
-                      onTap: () => _showSortMenu(sortBtnCtx),
-                    ),
-                  ),
-                  DesktopHeadToolsButton(
-                    icon: DrawIcon(StrokeIcons.autoAwesome),
-                    size: AppTheme.metrics.kSpace40,
-                    onTap: () => _showKeywordRulesDialog(),
-                  ),
-                  // 互传依赖本机设备与临时目录，远程节点模式没有对应实现；
-                  // 隐藏入口，避免点击后被路由策略送回概览。
-                  if (!viewModel.nodeSettingsService.isRemoteMode)
-                    DesktopHeadToolsButton(
-                      icon: DrawIcon(StrokeIcons.deviceHub),
-                      size: AppTheme.metrics.kSpace40,
-                      onTap: () => context.go('/lan-transfer'),
-                    ),
-                  DesktopHeadToolsButton(
-                    icon: DrawIcon(StrokeIcons.cloudSync),
-                    size: AppTheme.metrics.kSpace40,
-                    onTap: () => viewModel.refreshRemoteNovels(),
-                  ),
-                  LibraryBookAppendButton(viewModel: viewModel),
-                ],
-              ),
-            ),
-          ),
-        );
-      }),
+      // 工具栏只属于「书籍」页签；进入文件夹后仍是书籍列表，继续保留。
+      // 移动端放到书籍页签正文顶部，避免 AppBar 因工具栏显隐改变高度；
+      // 桌面端顶栏高度固定，继续挂在顶栏右侧。
+      toolbar: (!useLocalScreenChrome() && (inFolder || _libraryTabIndex == 1))
+          ? _buildLibraryToolbar(context)
+          : null,
     );
   }
 
-  /// 切换根页签：从全部书籍回到首页时刷新阅读统计。
+  /// 书库工具栏按钮组：桌面端挂顶栏，移动端放在书籍页签正文顶部。
+  Widget _buildLibraryToolbar(BuildContext context) {
+    final s = AppSemantic.of(context);
+    return Obx(() {
+              final activeTagCount = viewModel.selectedFilterTags.length;
+              final isFavoritesOnly = viewModel.showFavoritesOnly.value;
+              return Align(
+                alignment: Alignment.centerRight,
+                child: HorizontalToolbarFade(
+                  builder: (context, scrollController) => SingleChildScrollView(
+                    controller: scrollController,
+                    padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace2),
+                    scrollDirection: Axis.horizontal,
+                    // reverse: true,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: AppTheme.metrics.kSpace8,
+                      children: [
+                        _buildReadingHistoryButton(),
+                        _buildLibrarySearchToolbar(),
+                        DesktopHeadToolsButton(
+                          key: const ValueKey('clear-library-button'),
+                          icon: DrawIcon(StrokeIcons.deleteSweep),
+                          tooltip: '清空书库',
+                          size: AppTheme.metrics.kSpace40,
+                          onTap: () => _confirmClearAll(context),
+                        ),
+                        DesktopHeadToolsButton(
+                          icon: DrawIcon(StrokeIcons.createNewFolder),
+                          size: AppTheme.metrics.kSpace40,
+                          onTap: () => _showCreateFolderDialog(context),
+                        ),
+                        DesktopHeadToolsButton(
+                          icon: DrawIcon(
+                            isFavoritesOnly ? StrokeIcons.favorite : StrokeIcons.favoriteBorder,
+                            // 收藏是"选中"状态，按口径走强调色而不是 danger 红（见 DESIGN §2.5）。
+                            color: isFavoritesOnly ? s.accent : null,
+                          ),
+                          size: AppTheme.metrics.kSpace40,
+                          onTap: () {
+                            viewModel.showFavoritesOnly.value = !viewModel.showFavoritesOnly.value;
+                          },
+                        ),
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Builder(
+                              builder: (tagBtnCtx) => DesktopHeadToolsButton(
+                                icon: DrawIcon(
+                                  StrokeIcons.labelOutline,
+                                  color: activeTagCount > 0 ? s.accent : null,
+                                ),
+                                size: AppTheme.metrics.kSpace40,
+                                onTap: () => _showTagFilterMenu(tagBtnCtx),
+                              ),
+                            ),
+                            if (activeTagCount > 0)
+                              Positioned(
+                                right: 0,
+                                top: 0,
+                                child: IgnorePointer(
+                                  child: Container(
+                                    padding: EdgeInsets.all(AppTheme.metrics.kSpace3),
+                                    decoration: BoxDecoration(
+                                      color: s.accentSolid,
+                                      borderRadius: AppTheme.metrics.radius10,
+                                    ),
+                                    constraints: BoxConstraints(
+                                      minWidth: AppTheme.metrics.kSpace16,
+                                      minHeight: AppTheme.metrics.kSpace16,
+                                    ),
+                                    child: Text(
+                                      '$activeTagCount',
+                                      style: AppTextStyles.role(
+                                        context,
+                                        fontSize: AppTheme.metrics.fontSize10,
+                                        weight: FontWeight.bold,
+                                        color: s.accentOn,
+                                      ),
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        Builder(
+                          builder: (sortBtnCtx) => DesktopHeadToolsButton(
+                            icon: DrawIcon(StrokeIcons.sort),
+                            size: AppTheme.metrics.kSpace40,
+                            onTap: () => _showSortMenu(sortBtnCtx),
+                          ),
+                        ),
+                        DesktopHeadToolsButton(
+                          icon: DrawIcon(StrokeIcons.autoAwesome),
+                          size: AppTheme.metrics.kSpace40,
+                          onTap: () => _showKeywordRulesDialog(),
+                        ),
+                        // 互传依赖本机设备与临时目录，远程节点模式没有对应实现；
+                        // 隐藏入口，避免点击后被路由策略送回概览。
+                        if (!viewModel.nodeSettingsService.isRemoteMode)
+                          DesktopHeadToolsButton(
+                            icon: DrawIcon(StrokeIcons.deviceHub),
+                            size: AppTheme.metrics.kSpace40,
+                            onTap: () => context.go('/lan-transfer'),
+                          ),
+                        DesktopHeadToolsButton(
+                          icon: DrawIcon(StrokeIcons.cloudSync),
+                          size: AppTheme.metrics.kSpace40,
+                          onTap: () => viewModel.refreshRemoteNovels(),
+                        ),
+                        LibraryBookAppendButton(viewModel: viewModel),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+    });
+  }
+
+  /// 切换根页签：三个页签都在本页切换；回到首页时刷新阅读统计。
   void _onRootTabChanged(int index) {
+    if (index == _libraryTabIndex) return;
     setState(() => _libraryTabIndex = index);
     if (index == 0) {
       unawaited(_refreshReadingStats());
@@ -394,9 +399,10 @@ class _CollectionLibraryScreenState
     if (router != null) {
       await router.push<void>('/collection/library/tags');
     } else if (mounted) {
-      await Navigator.of(context, rootNavigator: true).push<void>(
-        MaterialPageRoute(builder: (_) => const LibraryTagManagementScreen()),
-      );
+      await Navigator.of(
+        context,
+        rootNavigator: true,
+      ).push<void>(MaterialPageRoute(builder: (_) => const LibraryTagManagementScreen()));
     }
     if (!mounted) return;
     unawaited(viewModel.refreshLibrary());
@@ -913,21 +919,23 @@ class _CollectionLibraryScreenState
                       final isSelecting = viewModel.isSelecting.value;
                       final inFolder = viewModel.currentFolderId.value != null;
                       final showRootTabs = !inFolder;
+                      final booksContent = _buildBooksTabContent(isSelecting, inFolder);
                       final content = showRootTabs
                           ? LibraryRootTabSwitcher(
                               tabIndex: _libraryTabIndex,
                               home: LibraryHomeView(
                                 viewModel: viewModel,
-                                onBrowseAll: () =>
-                                    setState(() => _libraryTabIndex = 1),
+                                onBrowseAll: () => setState(() => _libraryTabIndex = 1),
                                 onRefresh: _refreshAll,
                               ),
-                              grid: _buildGrid(isSelecting, inFolder),
+                              grid: booksContent,
+                              cached: const LibraryCachedBooksView(),
                             )
-                          : _buildGrid(isSelecting, inFolder);
+                          : booksContent;
 
                       if (showRootTabs) {
                         // 根页签已移入顶栏居中，正文顶部只由外壳补一次顶栏 inset。
+                        final booksToolbarInBody = useLocalScreenChrome() && _libraryTabIndex == 1;
                         return Column(
                           children: [
                             Expanded(
@@ -936,23 +944,22 @@ class _CollectionLibraryScreenState
                                 children: [
                                   content,
                                   Positioned(
-                                    top: topInset,
+                                    top:
+                                        topInset +
+                                        (booksToolbarInBody ? AppTheme.metrics.kSpace32 : 0),
                                     left: 0,
                                     right: 0,
                                     child: LibraryLoadErrorBanner(
                                       viewModel: viewModel,
-                                      initializationError:
-                                          initializationError,
-                                      onRetry: () =>
-                                          unawaited(_refreshAll()),
+                                      initializationError: initializationError,
+                                      onRetry: () => unawaited(_refreshAll()),
                                       includeTopInset: false,
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                            if (isSelecting)
-                              LibrarySelectionBar(viewModel: viewModel),
+                            if (isSelecting) LibrarySelectionBar(viewModel: viewModel),
                           ],
                         );
                       }
@@ -1015,12 +1022,29 @@ class _CollectionLibraryScreenState
     );
   }
 
-  Widget _buildGrid(bool isSelecting, bool inFolder) {
-    // Builder 取到外壳写入的顶栏 MediaQuery 高度，网格首行避开模糊顶栏，滚动项
-    // 再从顶栏下方经过。
+  /// 书籍页签内容：移动端把工具栏放在正文顶部，避免 AppBar 高度随页签变化抖动。
+  Widget _buildBooksTabContent(bool isSelecting, bool inFolder) {
+    final grid = _buildGrid(isSelecting, inFolder);
+    if (!useLocalScreenChrome()) return grid;
     return Builder(
-      builder: (context) => _buildGridContent(context, isSelecting, inFolder),
+      builder: (bodyContext) => Column(
+        children: [
+          Padding(
+            padding: EdgeInsets.only(top: mobileTopInset(bodyContext)),
+            child: SizedBox(
+              width: double.infinity,
+              height: AppTheme.metrics.kSpace32,
+              child: _buildLibraryToolbar(bodyContext),
+            ),
+          ),
+          Expanded(child: grid),
+        ],
+      ),
     );
+  }
+
+  Widget _buildGrid(bool isSelecting, bool inFolder) {
+    return Builder(builder: (context) => _buildGridContent(context, isSelecting, inFolder));
   }
 
   Widget _buildGridContent(BuildContext context, bool isSelecting, bool inFolder) {
@@ -1047,10 +1071,7 @@ class _CollectionLibraryScreenState
         final error = viewModel.libraryLoadError;
         final remoteError = viewModel.visibleRemoteErrorMessage;
         if (viewModel.isLoadingRemoteNovels.value && !viewModel.hasLibraryData) {
-          return wrapped(
-            'library-grid-loading',
-            buildLoadingSkeleton(context),
-          );
+          return wrapped('library-grid-loading', buildLoadingSkeleton(context));
         }
         if (!viewModel.hasLibraryData && (error != null || remoteError.isNotEmpty)) {
           return wrapped(
@@ -1075,14 +1096,12 @@ class _CollectionLibraryScreenState
       final gridView = GridView.custom(
         key: _gridKey,
         controller: _scrollController,
-        padding: mobileContentPadding(
-          context,
-          EdgeInsets.fromLTRB(
-            AppTheme.metrics.kSpace12,
-            AppTheme.metrics.kSpace12,
-            AppTheme.metrics.kSpace12,
-            AppTheme.metrics.kSpace12,
-          ),
+        // 顶部已由书籍页签容器（顶栏 + 工具栏）让位，这里只补底部全局导航安全区。
+        padding: EdgeInsets.fromLTRB(
+          AppTheme.metrics.kSpace12,
+          AppTheme.metrics.kSpace12,
+          AppTheme.metrics.kSpace12,
+          AppTheme.metrics.kSpace12 + MediaQuery.paddingOf(context).bottom,
         ),
         // cacheExtent 已迁移 scrollCacheExtent（Flutter 3.41 起废弃旧参数）
         scrollCacheExtent: const ScrollCacheExtent.pixels(500),
@@ -1126,40 +1145,40 @@ class _CollectionLibraryScreenState
       return wrapped(
         'library-grid-content',
         GestureDetector(
-        onPanStart: (details) {
-          setState(() {
-            _selectionBoxStart = details.localPosition;
-            _selectionBoxEnd = details.localPosition;
-          });
-        },
-        onPanUpdate: (details) {
-          setState(() {
-            _selectionBoxEnd = details.localPosition;
-          });
-          _updateSelectionByBox();
-        },
-        onPanEnd: (_) {
-          setState(() {
-            _selectionBoxStart = null;
-            _selectionBoxEnd = null;
-          });
-        },
-        child: Stack(
-          children: [
-            refreshableGrid,
-            if (_selectionBoxStart != null && _selectionBoxEnd != null)
-              Positioned.fill(
-                child: CustomPaint(
-                  painter: LibrarySelectionBoxPainter(
-                    start: _selectionBoxStart!,
-                    end: _selectionBoxEnd!,
-                    color: s.accent.withAlpha(50),
-                    borderColor: s.accent,
+          onPanStart: (details) {
+            setState(() {
+              _selectionBoxStart = details.localPosition;
+              _selectionBoxEnd = details.localPosition;
+            });
+          },
+          onPanUpdate: (details) {
+            setState(() {
+              _selectionBoxEnd = details.localPosition;
+            });
+            _updateSelectionByBox();
+          },
+          onPanEnd: (_) {
+            setState(() {
+              _selectionBoxStart = null;
+              _selectionBoxEnd = null;
+            });
+          },
+          child: Stack(
+            children: [
+              refreshableGrid,
+              if (_selectionBoxStart != null && _selectionBoxEnd != null)
+                Positioned.fill(
+                  child: CustomPaint(
+                    painter: LibrarySelectionBoxPainter(
+                      start: _selectionBoxStart!,
+                      end: _selectionBoxEnd!,
+                      color: s.accent.withAlpha(50),
+                      borderColor: s.accent,
+                    ),
                   ),
                 ),
-              ),
-          ],
-        ),
+            ],
+          ),
         ),
       );
     });

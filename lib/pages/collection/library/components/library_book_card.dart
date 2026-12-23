@@ -109,39 +109,38 @@ Future<void> openLibraryNovel(
     final nodeName = viewModel.getNovelNodeName(metadata.id);
     if (nodeId == null || nodeName == null) return;
     final s = AppSemantic.of(context);
-    await Navigator.of(context, rootNavigator: true)
-        .push(
-          PageRouteBuilder<void>(
-            settings: const RouteSettings(name: kNovelReaderRoutePath),
-            // 页面转场：进场 slow、退场取相邻的 base 一档
-            transitionDuration: AppMotion.slow,
-            reverseTransitionDuration: AppMotion.base,
-            pageBuilder: (_, _, _) => RemoteNovelReaderPage(
-              metadata: metadata,
-              nodeId: nodeId,
-              nodeName: nodeName,
-              onFavoriteChanged: viewModel.refreshRemoteNovels,
-              initialChapterIndex: initialChapterIndex,
-              searchKeyword: searchKeyword,
-              searchPosition: searchPosition,
-            ),
-            transitionsBuilder: (_, animation, _, child) {
-              final curved = CurvedAnimation(parent: animation, curve: AppMotion.decelerate);
-              return Stack(
-                children: [
-                  FadeTransition(
-                    opacity: Tween<double>(begin: 0, end: 0.22).animate(curved),
-                    child: Container(color: s.scrim),
-                  ),
-                  ScaleTransition(
-                    scale: Tween<double>(begin: 0.88, end: 1.0).animate(curved),
-                    child: FadeTransition(opacity: curved, child: child),
-                  ),
-                ],
-              );
-            },
-          ),
-        );
+    await Navigator.of(context, rootNavigator: true).push(
+      PageRouteBuilder<void>(
+        settings: const RouteSettings(name: kNovelReaderRoutePath),
+        // 页面转场：进场 slow、退场取相邻的 base 一档
+        transitionDuration: AppMotion.slow,
+        reverseTransitionDuration: AppMotion.base,
+        pageBuilder: (_, _, _) => RemoteNovelReaderPage(
+          metadata: metadata,
+          nodeId: nodeId,
+          nodeName: nodeName,
+          onFavoriteChanged: viewModel.refreshRemoteNovels,
+          initialChapterIndex: initialChapterIndex,
+          searchKeyword: searchKeyword,
+          searchPosition: searchPosition,
+        ),
+        transitionsBuilder: (_, animation, _, child) {
+          final curved = CurvedAnimation(parent: animation, curve: AppMotion.decelerate);
+          return Stack(
+            children: [
+              FadeTransition(
+                opacity: Tween<double>(begin: 0, end: 0.22).animate(curved),
+                child: Container(color: s.scrim),
+              ),
+              ScaleTransition(
+                scale: Tween<double>(begin: 0.88, end: 1.0).animate(curved),
+                child: FadeTransition(opacity: curved, child: child),
+              ),
+            ],
+          );
+        },
+      ),
+    );
     viewModel.applyReturnedReadingProgress(metadata);
     unawaited(viewModel.refreshRemoteRecentReading());
     unawaited(viewModel.refreshRemoteNovels());
@@ -222,9 +221,7 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
       widget.viewModel.toggleSelection(widget.metadata.id);
       return;
     }
-    CollectionLibraryBookDetailRoute(
-      $extra: widget.metadata,
-    ).push<void>(context);
+    CollectionLibraryBookDetailRoute($extra: widget.metadata).push<void>(context);
   }
 
   void _onLongPress() {
@@ -594,56 +591,62 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
                               top: 0,
                               left: 0,
                               right: 0,
-                              child: AnimatedSlide(
-                                offset: _hovering ? Offset.zero : const Offset(0, 0.05),
-                                duration: dur,
-                                curve: curve,
-                                child: Padding(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: scaleW(8),
-                                    vertical: scaleW(8),
-                                  ),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      PrivateText(
-                                        widget.metadata.title,
-                                        style: AppTextStyles.role(
-                                          context,
-                                          fontSize: appMetrics.fontSize13,
-                                          weight: FontWeight.bold,
-                                          color: s.onMedia,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      SizedBox(height: scaleW(4)),
-                                      PrivateText(
-                                        widget.metadata.author ?? '',
-                                        style: AppTextStyles.role(
-                                          context,
-                                          fontSize: appMetrics.fontSize11,
-                                          color: s.onMediaSecondary,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      if (widget.viewModel.isRemoteNovel(widget.metadata.id)) ...[
-                                        SizedBox(height: scaleW(4)),
+                              child: BackdropFilter(
+                                filter: ImageFilter.blur(
+                                  sigmaX: AppGlass.blurTrace,
+                                  sigmaY: AppGlass.blurTrace,
+                                ),
+                                child: AnimatedSlide(
+                                  offset: _hovering ? Offset.zero : const Offset(0, 0.05),
+                                  duration: dur,
+                                  curve: curve,
+                                  child: Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: scaleW(8),
+                                      vertical: scaleW(8),
+                                    ),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
                                         PrivateText(
-                                          '节点: ${widget.viewModel.getNovelNodeName(widget.metadata.id) ?? '未知'}',
-                                          // 远程节点属提示类，走 info 而不是随手挑一个浅蓝
+                                          widget.metadata.title,
                                           style: AppTextStyles.role(
                                             context,
-                                            fontSize: appMetrics.fontSize9,
-                                            color: s.info.color,
+                                            fontSize: appMetrics.fontSize13,
+                                            weight: FontWeight.bold,
+                                            color: s.onMedia,
                                           ),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                         ),
+                                        SizedBox(height: scaleW(4)),
+                                        PrivateText(
+                                          widget.metadata.author ?? '',
+                                          style: AppTextStyles.role(
+                                            context,
+                                            fontSize: appMetrics.fontSize11,
+                                            color: s.onMediaSecondary,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        if (widget.viewModel.isRemoteNovel(widget.metadata.id)) ...[
+                                          SizedBox(height: scaleW(4)),
+                                          PrivateText(
+                                            '节点: ${widget.viewModel.getNovelNodeName(widget.metadata.id) ?? '未知'}',
+                                            // 远程节点属提示类，走 info 而不是随手挑一个浅蓝
+                                            style: AppTextStyles.role(
+                                              context,
+                                              fontSize: appMetrics.fontSize9,
+                                              color: s.info.color,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ],
                                       ],
-                                    ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -795,11 +798,7 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
       return Positioned.fill(child: _buildDefaultCover(privacyOn: true));
     }
     return Positioned.fill(
-      child: _buildCoverContent(
-        context,
-        privacyOn: privacyOn,
-        blurSigma: blurSigma,
-      ),
+      child: _buildCoverContent(context, privacyOn: privacyOn, blurSigma: blurSigma),
     );
   }
 
@@ -867,10 +866,7 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
   }
 
   Widget _buildCoverFallback({bool privacyOn = false}) {
-    return NovelTextCover(
-      title: privacyOn ? '' : widget.metadata.title,
-      fontSize: scaleW(64),
-    );
+    return NovelTextCover(title: privacyOn ? '' : widget.metadata.title, fontSize: scaleW(64));
   }
 
   Widget _buildDefaultCover({bool privacyOn = false}) {

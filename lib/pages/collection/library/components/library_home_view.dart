@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
-import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/index.dart';
@@ -54,7 +53,8 @@ class LibraryRootTabs extends StatelessWidget {
         onSelected: onChanged,
         items: const <AppTabItem>[
           AppTabItem(label: '首页', icon: StrokeIcons.home),
-          AppTabItem(label: '全部书籍', icon: StrokeIcons.libraryBooks),
+          AppTabItem(label: '书籍', icon: StrokeIcons.libraryBooks),
+          AppTabItem(label: '缓存', icon: StrokeIcons.storage),
         ],
       ),
     );
@@ -327,7 +327,6 @@ class _HomeOverviewCard extends StatelessWidget {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
     return Container(
-      padding: EdgeInsets.all(m.kSpace20),
       decoration: BoxDecoration(
         borderRadius: m.radius24,
         gradient: LinearGradient(
@@ -373,82 +372,52 @@ class _HomeOverviewCard extends StatelessWidget {
               ),
             ),
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '我的书库',
-                          style: AppTextStyles.role(
-                            context,
-                            fontSize: m.fontSize22,
-                            weight: FontWeight.w700,
-                            color: Colors.white,
+          Padding(
+            padding: EdgeInsets.all(m.kSpace20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '我的书库',
+                            style: AppTextStyles.role(
+                              context,
+                              fontSize: m.fontSize22,
+                              weight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
                           ),
-                        ),
-                        SizedBox(height: m.kSpace4),
-                        Text(
-                          '每一次翻页，都在积累属于你的阅读时光',
-                          style: AppTextStyles.role(
-                            context,
-                            fontSize: m.fontSize13,
-                            color: Colors.white.withValues(alpha: 0.78),
+                          SizedBox(height: m.kSpace4),
+                          Text(
+                            '每一次翻页，都在积累属于你的阅读时光',
+                            style: AppTextStyles.role(
+                              context,
+                              fontSize: m.fontSize13,
+                              color: Colors.white.withValues(alpha: 0.78),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              SizedBox(height: m.kSpace16),
-              Wrap(
-                spacing: m.kSpace8,
-                runSpacing: m.kSpace8,
-                children: [
-                  OutlinedButton.icon(
-                    key: const ValueKey('library-home-browse-all'),
-                    onPressed: onBrowseAll,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      side: BorderSide(color: Colors.white.withValues(alpha: 0.42)),
-                      padding: EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace8),
-                    ),
-                    icon: DrawIcon(StrokeIcons.libraryBooks, size: m.kSpace16, color: Colors.white),
-                    label: const Text('全部书籍'),
-                  ),
-                  OutlinedButton.icon(
-                    key: const ValueKey('library-home-cached-books'),
-                    onPressed: onOpenCached,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      side: BorderSide(color: Colors.white.withValues(alpha: 0.42)),
-                      padding: EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace8),
-                    ),
-                    icon: DrawIcon(StrokeIcons.storage, size: m.kSpace16, color: Colors.white),
-                    label: const Text('已缓存书籍'),
-                  ),
-                ],
-              ),
-              SizedBox(height: m.kSpace16),
-              Wrap(
-                spacing: m.kSpace12,
-                runSpacing: m.kSpace8,
-                children: [
-                  _OverviewStat(label: '藏书', value: '$totalBooks 本'),
-                  _OverviewStat(label: '已开始阅读', value: '$readBooks 本'),
-                  _OverviewStat(label: '累计阅读', value: totalDuration),
-                  _OverviewStat(
-                    label: '已缓存',
-                    value: cachedCount > 0 ? '$cachedCount 本 · $cachedSize' : '0 本',
-                  ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+                SizedBox(height: m.kSpace16),
+                Wrap(
+                  spacing: m.kSpace12,
+                  runSpacing: m.kSpace8,
+                  children: [
+                    _OverviewStat(label: '藏书', value: '$totalBooks 本'),
+                    _OverviewStat(label: '已开始阅读', value: '$readBooks 本'),
+                    _OverviewStat(label: '累计阅读', value: totalDuration),
+                  ],
+                ),
+              ],
+            ),
           ),
         ],
       ),

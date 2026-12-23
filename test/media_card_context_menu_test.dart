@@ -60,7 +60,7 @@ void main() {
 
     expect(kMediaCardMenuWidth, SmartContextMenuDefaults.menuWidth);
     expect(item.titleStyle?.fontSize, m.fontSize17);
-    expect(item.padding, expectedPadding);
+    expect(item.padding, EdgeInsets.zero);
     expect((item.leading as Icon).size, m.iconSize20);
     expect(style.titleStyle.fontSize, m.fontSize17);
     expect(style.itemPadding, expectedPadding);

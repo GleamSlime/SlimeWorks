@@ -141,6 +141,8 @@ class LibraryWidgetContent extends StatelessWidget {
               ),
               SizedBox(height: compact ? m.kSpace4 : m.kSpace8),
             ],
+            Divider(),
+            SizedBox(height: m.kSpace8),
             Expanded(child: _buildBody(context, s, m, constraints)),
           ],
         );
@@ -227,36 +229,38 @@ class LibraryWidgetContent extends StatelessWidget {
 
   Widget _bookRow(BuildContext context, AppSemantic s, ThemeMetrics m, LibraryWidgetBook book) {
     final progress = book.progress.clamp(0.0, 1.0);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              PrivateText(
-                book.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTextStyles.role(
-                  context,
-                  fontSize: compact ? m.fontSize12 : m.fontSize13,
-                  weight: FontWeight.w500,
-                  color: s.textPrimary,
-                ),
-              ),
-              SizedBox(height: m.kSpace2),
-              PrivateText(
+        PrivateText(
+          book.title.isEmpty ? '[暂无书籍名]' : book.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTextStyles.role(
+            context,
+            fontSize: compact ? m.fontSize12 : m.fontSize13,
+            weight: FontWeight.w500,
+            color: s.textPrimary,
+          ),
+        ),
+        SizedBox(height: m.kSpace2),
+        Row(
+          spacing: m.kSpace16,
+          children: [
+            SizedBox(
+              width: m.fontSize11 * 4,
+              child: PrivateText(
                 libraryWidgetBookMeta(category, book),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: AppTextStyles.role(context, fontSize: m.fontSize11, color: s.textTertiary),
               ),
-              if (category == LibraryWidgetCategory.continueReading ||
-                  (category == LibraryWidgetCategory.recent && progress > 0)) ...[
-                SizedBox(height: m.kSpace4),
-                ClipRRect(
+            ),
+            if (category == LibraryWidgetCategory.continueReading ||
+                (category == LibraryWidgetCategory.recent && progress > 0))
+              Expanded(
+                child: ClipRRect(
                   borderRadius: m.radiusPill,
                   child: LinearProgressIndicator(
                     value: progress,
@@ -265,9 +269,8 @@ class LibraryWidgetContent extends StatelessWidget {
                     valueColor: AlwaysStoppedAnimation<Color>(s.accent),
                   ),
                 ),
-              ],
-            ],
-          ),
+              ),
+          ],
         ),
       ],
     );
@@ -298,10 +301,12 @@ class LibraryWidgetCard extends StatelessWidget {
     final service = GetIt.I.isRegistered<LibraryWidgetService>()
         ? GetIt.I<LibraryWidgetService>()
         : null;
+    final padding = compact ? m.kSpace12 : m.kSpace16;
+
     final body = Container(
       height: height,
       clipBehavior: Clip.none,
-      padding: EdgeInsets.all(compact ? m.kSpace12 : m.kSpace16),
+      padding: EdgeInsets.symmetric(horizontal: padding, vertical: m.kSpace12),
       decoration: AppCard.glassDecoration(
         context,
         borderRadius: m.radiusCard,

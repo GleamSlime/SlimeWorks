@@ -404,6 +404,27 @@ void main() {
       await coordinator.dispose();
     });
 
+    test('App 回到前台全量刷新三类快照', () async {
+      nodes.activeNodeId = 'node-a';
+      fetcher.enqueue(_snapshot('power', value: 1));
+      fetcher.enqueue(_snapshot('mijia', value: 1));
+      fetcher.enqueue(_librarySnapshot('前台书'));
+      final coordinator = create();
+      await coordinator.start();
+      expect(fetcher.fetchCounts, {'power': 1, 'mijia': 1, 'library': 1});
+
+      fetcher.enqueue(_snapshot('power', value: 2));
+      fetcher.enqueue(_snapshot('mijia', value: 2));
+      fetcher.enqueue(_librarySnapshot('前台刷新书'));
+      await coordinator.handleAppResumed();
+
+      expect(fetcher.fetchCounts, {'power': 2, 'mijia': 2, 'library': 2});
+      expect(bridge.updates.last.power?['data']['value'], 2);
+      expect(bridge.updates.last.mijia?['data']['value'], 2);
+      expect(jsonEncode(bridge.updates.last.library), contains('前台刷新书'));
+      await coordinator.dispose();
+    });
+
     test('iOS 本机模式不发布 loopback 后台地址', () async {
       final iosCoordinator = WidgetSnapshotCoordinator(
         nodes: nodes
@@ -699,6 +720,7 @@ class _CredentialCall {
 class _FakeFetcher implements WidgetSnapshotFetcher {
   final List<Object> _queue = [];
   final Map<String, String> requestsByNode = {};
+  final Map<String, int> fetchCounts = {};
   Completer<void>? started;
   Completer<Map<String, dynamic>>? pending;
 
@@ -713,6 +735,7 @@ class _FakeFetcher implements WidgetSnapshotFetcher {
     String did = '',
   }) async {
     requestsByNode['$kind:$did'] = nodeId;
+    fetchCounts[kind] = (fetchCounts[kind] ?? 0) + 1;
     started?.complete();
     started = null;
     final pending = this.pending;

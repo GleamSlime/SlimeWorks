@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +21,7 @@ import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
+import 'package:slime_works/core/services/novel_book_cache_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
@@ -28,6 +31,7 @@ import 'package:slime_works/pages/collection/library/components/library_book_inf
 import 'package:slime_works/pages/collection/library/components/library_folder_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_view.dart';
 import 'package:slime_works/pages/collection/library/components/library_search_panel.dart';
+import 'package:slime_works/pages/collection/library/library_cached_books_screen.dart';
 import 'package:slime_works/pages/collection/library/library_search_screen.dart';
 import 'package:slime_works/pages/collection/library/components/remote_novel_reader_dialog.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
@@ -201,6 +205,8 @@ void main() {
   testWidgets('移动端书库根页签在顶栏内居中且总览卡不重复补留白', (tester) async {
     await tester.runAsync(() => vm.onInitAsync());
     registerPageServices();
+    Get.put(SidebarController());
+    addTearDown(() => Get.delete<SidebarController>(force: true));
     getIt<DesktopScreenProvider>().setWidth(390);
     await pumpAppPage(
       tester,
@@ -280,6 +286,8 @@ void main() {
   testWidgets('根页签固定在顶栏内，内容滚动后仍可见可点', (tester) async {
     await tester.runAsync(() => vm.onInitAsync());
     registerPageServices();
+    Get.put(SidebarController());
+    addTearDown(() => Get.delete<SidebarController>(force: true));
     getIt<DesktopScreenProvider>().setWidth(390);
     await pumpAppPage(
       tester,
@@ -325,7 +333,7 @@ void main() {
     await tester.tap(
       find.descendant(
         of: find.byType(LibraryRootTabs),
-        matching: find.text('全部书籍'),
+        matching: find.text('书籍'),
       ),
     );
     await tester.pump();
@@ -334,6 +342,74 @@ void main() {
       find.byKey(const ValueKey('library-root-tab-grid')),
       findsOneWidget,
       reason: '内容滚动后顶栏页签仍可点击切换',
+    );
+  });
+
+  testWidgets('缓存页签在本页切换，仅书籍页签显示工具栏', (tester) async {
+    await tester.runAsync(() => vm.onInitAsync());
+    registerPageServices();
+    Get.put(SidebarController());
+    addTearDown(() => Get.delete<SidebarController>(force: true));
+    final cacheDir = Directory.systemTemp.createTempSync('slime_library_tab_');
+    addTearDown(() {
+      if (cacheDir.existsSync()) cacheDir.deleteSync(recursive: true);
+    });
+    getIt.registerSingleton<BookCacheService>(
+      BookCacheService(rootDirOverride: cacheDir.path),
+    );
+    getIt<DesktopScreenProvider>().setWidth(390);
+    await pumpAppPage(
+      tester,
+      const CollectionLibraryScreen(),
+      size: const Size(390, 844),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    // 首页不显示书籍工具栏，但顶栏高度保持稳定。
+    expect(find.byKey(const ValueKey('clear-library-button')), findsNothing);
+    final homeAppBarHeight = tester.getRect(find.byType(AppBar)).height;
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(LibraryRootTabs),
+        matching: find.text('缓存'),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      find.byKey(const ValueKey('library-root-tab-cached')),
+      findsOneWidget,
+      reason: '缓存页签应在书库本页切换',
+    );
+    expect(find.byType(LibraryCachedBooksView), findsOneWidget);
+    expect(
+      find.byType(LibraryCachedBooksScreen),
+      findsNothing,
+      reason: '点击缓存页签不能新开独立缓存页面',
+    );
+    expect(find.byKey(const ValueKey('clear-library-button')), findsNothing);
+    expect(
+      tester.getRect(find.byType(AppBar)).height,
+      closeTo(homeAppBarHeight, 0.5),
+      reason: '首页与缓存页签切换时顶栏高度不能变化',
+    );
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(LibraryRootTabs),
+        matching: find.text('书籍'),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('library-root-tab-grid')), findsOneWidget);
+    expect(find.byKey(const ValueKey('clear-library-button')), findsOneWidget);
+    expect(
+      tester.getRect(find.byType(AppBar)).height,
+      closeTo(homeAppBarHeight, 0.5),
+      reason: '切换书籍页签时顶栏高度不能变化',
     );
   });
 
@@ -360,7 +436,7 @@ void main() {
     await tester.tap(
       find.descendant(
         of: find.byType(LibraryRootTabs),
-        matching: find.text('全部书籍'),
+        matching: find.text('书籍'),
       ),
     );
     await tester.pump();
@@ -599,6 +675,14 @@ void main() {
       withTopBar: true,
     );
     await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(LibraryRootTabs),
+        matching: find.text('书籍'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('clear-library-button')), findsOneWidget);
 
     final transferButton = find.byWidgetPredicate(
       (widget) =>
@@ -615,6 +699,13 @@ void main() {
     Get.put(SidebarController());
     addTearDown(() => Get.delete<SidebarController>(force: true));
     await pumpLibraryWithSearchRoute(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(LibraryRootTabs),
+        matching: find.text('书籍'),
+      ),
+    );
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('搜索书籍'));
     await tester.pumpAndSettle();
@@ -662,6 +753,13 @@ void main() {
     Get.put(SidebarController());
     addTearDown(() => Get.delete<SidebarController>(force: true));
     await pumpLibraryWithSearchRoute(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(LibraryRootTabs),
+        matching: find.text('书籍'),
+      ),
+    );
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('搜索书籍'));
     await tester.pumpAndSettle();
@@ -763,6 +861,13 @@ void main() {
     );
     await vm.refreshRemoteNovels();
     await pumpLibraryWithSearchRoute(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(LibraryRootTabs),
+        matching: find.text('书籍'),
+      ),
+    );
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('搜索书籍'));
     await tester.pumpAndSettle();
@@ -853,8 +958,8 @@ void main() {
     await vm.refreshRemoteNovels();
     await pumpAppPage(tester, const CollectionLibraryScreen(), withTopBar: true);
     await tester.pumpAndSettle();
-    // 默认页签是首页，切到全部书籍后再检查书卡片。
-    await tester.tap(find.text('全部书籍').first);
+    // 默认页签是首页，切到书籍后再检查书卡片。
+    await tester.tap(find.text('书籍').first);
     await tester.pumpAndSettle();
     expect(find.byType(LibraryBookCard), findsOneWidget);
 

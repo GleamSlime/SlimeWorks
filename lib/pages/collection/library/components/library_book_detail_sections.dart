@@ -1,5 +1,3 @@
-import 'dart:ui' as ui;
-
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -26,21 +24,17 @@ class LibraryDetailFrostedPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = AppTheme.metrics;
     final s = AppSemantic.of(context);
-    return ClipRRect(
-      borderRadius: m.radius20,
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            // 磨砂面板底色跟随主题表面色，避免亮色主题仍是固定深色玻璃。
-            color: s.surface.withValues(alpha: s.isDark ? 0.42 : 0.74),
-            borderRadius: m.radius20,
-            border: Border.all(color: s.glassBorder),
-          ),
-          child: child,
-        ),
+    // 背景本身已是高斯模糊封面，面板再叠 BackdropFilter 会在详情页形成
+    // 多个全宽模糊层；改用半透明表面色即可保持磨砂观感并显著降低绘制开销。
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        // 面板底色跟随主题表面色，避免亮色主题仍是固定深色玻璃。
+        color: s.surface.withValues(alpha: s.isDark ? 0.42 : 0.74),
+        borderRadius: m.radius20,
+        border: Border.all(color: s.glassBorder),
       ),
+      child: child,
     );
   }
 }
@@ -437,29 +431,38 @@ Widget buildLibraryBookDetailChaptersCard(
             ),
           )
         else
-          ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: scaleH(320)),
-            child: ListView.separated(
-              key: const ValueKey('detail-chapter-list'),
-              shrinkWrap: true,
-              physics: const BouncingScrollPhysics(),
-              itemCount: chapters.length,
-              separatorBuilder: (_, _) => Divider(
-                height: 1,
-                color: s.hairline,
-              ),
-              itemBuilder: (context, index) {
-                final chapter = chapters[index];
-                final isCurrent = chapter.index == currentChapterIndex;
-                return InkWell(
-                  borderRadius: m.radius8,
-                  onTap: () => onChapterTap(chapter.index),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: m.kSpace6,
-                      vertical: m.kSpace10,
-                    ),
-                    child: Row(
+          Builder(
+            builder: (context) {
+              // 固定高度 + 懒加载列表：避免长篇小说用 shrinkWrap 一次布局全部章节，
+              // 详情页首帧因此卡顿（章节数可能上千）。
+              final rowHeight = scaleH(40);
+              final visibleRows = chapters.length.clamp(1, 8);
+              final listHeight = (visibleRows * rowHeight + (visibleRows - 1))
+                  .clamp(rowHeight, scaleH(320))
+                  .toDouble();
+              return SizedBox(
+                height: listHeight,
+                child: ListView.separated(
+                  key: const ValueKey('detail-chapter-list'),
+                  physics: const BouncingScrollPhysics(),
+                  itemCount: chapters.length,
+                  separatorBuilder: (_, _) => Divider(
+                    height: 1,
+                    color: s.hairline,
+                  ),
+                  itemBuilder: (context, index) {
+                    final chapter = chapters[index];
+                    final isCurrent = chapter.index == currentChapterIndex;
+                    return SizedBox(
+                      height: rowHeight,
+                      child: InkWell(
+                        borderRadius: m.radius8,
+                        onTap: () => onChapterTap(chapter.index),
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: m.kSpace6,
+                          ),
+                          child: Row(
                       children: [
                         SizedBox(
                           width: scaleW(34),
@@ -506,12 +509,15 @@ Widget buildLibraryBookDetailChaptersCard(
                           size: m.kSpace16,
                           color: s.textTertiary,
                         ),
-                      ],
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
-                );
-              },
-            ),
+                  );
+                },
+                ),
+              );
+            },
           ),
         if (details.chapterCount > chapters.length) ...[
           SizedBox(height: m.kSpace8),

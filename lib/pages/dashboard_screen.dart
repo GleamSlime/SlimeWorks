@@ -209,9 +209,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   /// get_system_metrics 只在概览页可见、应用在前台，并且确实有指标组件显示时请求。
   void _syncMetricsDemand() {
     if (!mounted) return;
-    _metricsService.setDashboardDemand(
-      _appActive && _routeVisible && _mountedMetricCards > 0,
-    );
+    _metricsService.setDashboardDemand(_appActive && _routeVisible && _mountedMetricCards > 0);
   }
 
   @override
@@ -277,121 +275,121 @@ class _DashboardScreenState extends State<DashboardScreen>
           // 会从模糊顶栏下方经过。
           final topInset = MediaQuery.paddingOf(bodyContext).top;
           return Obx(() {
-          final nodeService = getIt<NodeSettingsService>();
-          // 读取 activeNodeId/localNodeEnabled 以订阅节点切换和本机服务状态。
-          nodeService.activeNodeId.value;
-          nodeService.localNodeEnabled.value;
-          _syncActiveNodeIfNeeded();
-          if (!_layout.isReady.value) {
-            if (_layoutInitError case final error?) {
+            final nodeService = getIt<NodeSettingsService>();
+            // 读取 activeNodeId/localNodeEnabled 以订阅节点切换和本机服务状态。
+            nodeService.activeNodeId.value;
+            nodeService.localNodeEnabled.value;
+            _syncActiveNodeIfNeeded();
+            if (!_layout.isReady.value) {
+              if (_layoutInitError case final error?) {
+                return Padding(
+                  padding: EdgeInsets.only(top: topInset),
+                  child: DashboardInitError(error: error, onRetry: _initializeLayoutAndSync),
+                );
+              }
               return Padding(
                 padding: EdgeInsets.only(top: topInset),
-                child: DashboardInitError(error: error, onRetry: _initializeLayoutAndSync),
+                child: const DashboardSkeleton(),
               );
             }
-            return Padding(
-              padding: EdgeInsets.only(top: topInset),
-              child: const DashboardSkeleton(),
-            );
-          }
-          final document = _layout.document;
-          if (document == null) {
-            if (_layoutInitError case final error?) {
+            final document = _layout.document;
+            if (document == null) {
+              if (_layoutInitError case final error?) {
+                return Padding(
+                  padding: EdgeInsets.only(top: topInset),
+                  child: DashboardInitError(error: error, onRetry: _initializeLayoutAndSync),
+                );
+              }
               return Padding(
                 padding: EdgeInsets.only(top: topInset),
-                child: DashboardInitError(error: error, onRetry: _initializeLayoutAndSync),
+                child: const DashboardSkeleton(),
               );
             }
-            return Padding(
-              padding: EdgeInsets.only(top: topInset),
-              child: const DashboardSkeleton(),
-            );
-          }
-          final remoteMode = nodeService.isRemoteMode;
-          final localNodeEnabled = nodeService.localNodeEnabled.value;
-          final visibleBySection = <String, List<DashboardWidgetItem>>{};
-          var visibleCount = 0;
-          for (final section in document.sections) {
-            final visible = [
-              for (final item in section.items)
-                if (DashboardWidgetCatalog.byId[item.widgetId] case final definition?
-                    when DashboardLayoutService.isRenderable(
-                      definition,
-                      remoteMode: remoteMode,
-                      localNodeEnabled: localNodeEnabled,
-                    ))
-                  item,
-            ];
-            visibleBySection[section.id] = visible;
-            visibleCount += visible.length;
-          }
-          final configured = document.widgetCount > 0;
+            final remoteMode = nodeService.isRemoteMode;
+            final localNodeEnabled = nodeService.localNodeEnabled.value;
+            final visibleBySection = <String, List<DashboardWidgetItem>>{};
+            var visibleCount = 0;
+            for (final section in document.sections) {
+              final visible = [
+                for (final item in section.items)
+                  if (DashboardWidgetCatalog.byId[item.widgetId] case final definition?
+                      when DashboardLayoutService.isRenderable(
+                        definition,
+                        remoteMode: remoteMode,
+                        localNodeEnabled: localNodeEnabled,
+                      ))
+                    item,
+              ];
+              visibleBySection[section.id] = visible;
+              visibleCount += visible.length;
+            }
+            final configured = document.widgetCount > 0;
 
-          return AppPullRefresh(
-            onRefresh: _refresh,
-            child: CustomScrollView(
-              controller: _scrollController,
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: [
-                SliverToBoxAdapter(child: SizedBox(height: topInset)),
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    AppTheme.metrics.kSpace12,
-                    AppTheme.metrics.kSpace8,
-                    AppTheme.metrics.kSpace12,
-                    0,
-                  ),
-                  sliver: SliverToBoxAdapter(
-                    child: DashboardSyncStatusView(layout: _layout),
-                  ),
-                ),
-                if (_editing)
+            return AppPullRefresh(
+              onRefresh: _refresh,
+              child: CustomScrollView(
+                controller: _scrollController,
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverToBoxAdapter(child: SizedBox(height: topInset)),
                   SliverPadding(
                     padding: EdgeInsets.fromLTRB(
                       AppTheme.metrics.kSpace12,
                       AppTheme.metrics.kSpace8,
                       AppTheme.metrics.kSpace12,
-                      AppTheme.metrics.kSpace12,
+                      0,
                     ),
-                    sliver: SliverToBoxAdapter(child: _buildEditHint(context)),
+                    sliver: SliverToBoxAdapter(child: DashboardSyncStatusView(layout: _layout)),
                   ),
-                if (visibleCount == 0)
-                  SliverPadding(
-                    padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace12),
-                    sliver: SliverToBoxAdapter(
-                      child: DashboardEmptyLayout(
-                        configured: configured,
-                        onOpenCatalog: _openCatalog,
-                        onEnableEditing: () => setState(() => _editing = true),
+                  if (_editing)
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        AppTheme.metrics.kSpace12,
+                        AppTheme.metrics.kSpace8,
+                        AppTheme.metrics.kSpace12,
+                        AppTheme.metrics.kSpace12,
+                      ),
+                      sliver: SliverToBoxAdapter(child: _buildEditHint(context)),
+                    ),
+                  if (visibleCount == 0)
+                    SliverPadding(
+                      padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace12),
+                      sliver: SliverToBoxAdapter(
+                        child: DashboardEmptyLayout(
+                          configured: configured,
+                          onOpenCatalog: _openCatalog,
+                          onEnableEditing: () => setState(() => _editing = true),
+                        ),
                       ),
                     ),
-                  ),
-                for (final section in document.sections) ...[
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(
-                      AppTheme.metrics.kSpace12,
-                      AppTheme.metrics.kSpace24,
-                      AppTheme.metrics.kSpace12,
-                      AppTheme.metrics.kSpace12,
+                  for (final section in document.sections) ...[
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        AppTheme.metrics.kSpace12,
+                        AppTheme.metrics.kSpace24,
+                        AppTheme.metrics.kSpace12,
+                        AppTheme.metrics.kSpace12,
+                      ),
+                      sliver: SliverToBoxAdapter(
+                        child: _buildSectionHeader(context, section, document.sections.length),
+                      ),
                     ),
-                    sliver: SliverToBoxAdapter(
-                      child: _buildSectionHeader(context, section, document.sections.length),
+                    SliverPadding(
+                      padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace12),
+                      sliver: SliverToBoxAdapter(
+                        // 指标监听位于每张指标卡内部；这里保持静态，避免每秒
+                        // 重建同分区的功能、天气、时钟卡片和拖拽目标。
+                        child: _buildSectionGrid(section, visibleBySection[section.id] ?? const []),
+                      ),
                     ),
-                  ),
-                  SliverPadding(
-                    padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace12),
-                    sliver: SliverToBoxAdapter(
-                      // 指标监听位于每张指标卡内部；这里保持静态，避免每秒
-                      // 重建同分区的功能、天气、时钟卡片和拖拽目标。
-                      child: _buildSectionGrid(section, visibleBySection[section.id] ?? const []),
-                    ),
+                  ],
+                  SliverToBoxAdapter(
+                    child: SizedBox(height: MediaQuery.of(context).padding.bottom),
                   ),
                 ],
-                SliverToBoxAdapter(child: SizedBox(height: AppTheme.metrics.kSpace40)),
-              ],
-            ),
-          );
-        });
+              ),
+            );
+          });
         },
       ),
     );
@@ -488,10 +486,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         if (value >= 1) return child!;
         return Opacity(
           opacity: value.clamp(0.0, 1.0),
-          child: Transform.translate(
-            offset: Offset(0, scaleW(12) * (1 - value)),
-            child: child,
-          ),
+          child: Transform.translate(offset: Offset(0, scaleW(12) * (1 - value)), child: child),
         );
       },
       child: child,
@@ -743,5 +738,4 @@ class _DashboardScreenState extends State<DashboardScreen>
       _layout.endInteraction();
     }
   }
-
 }

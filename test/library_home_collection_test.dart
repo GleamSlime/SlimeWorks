@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/models/library_home_collection.dart';
 import 'package:slime_works/core/models/novel_details.dart';
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_common.dart';
@@ -168,6 +169,38 @@ void main() {
     );
     expect(find.byKey(const ValueKey('home-collection-item-plain-b')), findsNothing);
     expect(find.text('共 2 本'), findsOneWidget);
+  });
+
+  testWidgets('我的收藏完整页移动端顶部避开 AppBar', (tester) async {
+    final vm = Get.put(NovelLibraryViewModel());
+    vm.novels.assignAll(<NovelMetadata>[
+      _book('fav-a', '收藏甲', isFavorite: true),
+    ]);
+    getIt.registerSingleton<NovelReadingStatsService>(
+      NovelReadingStatsService(),
+    );
+    registerPageServices();
+    getIt<DesktopScreenProvider>().setWidth(390);
+
+    await pumpAppPage(
+      tester,
+      const LibraryHomeCollectionScreen(
+        kind: LibraryHomeCollectionKind.favorites,
+      ),
+      size: const Size(390, 844),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    final appBarRect = tester.getRect(find.byType(AppBar));
+    final summaryRect = tester.getRect(
+      find.byKey(const ValueKey('home-collection-summary')),
+    );
+    expect(
+      summaryRect.top,
+      greaterThanOrEqualTo(appBarRect.bottom - 0.5),
+      reason: '列表顶部安全距离必须避开顶栏，不能被 AppBar 盖住',
+    );
   });
 
   testWidgets('阅读时间最长完整页按累计时长排序并展示时长', (tester) async {

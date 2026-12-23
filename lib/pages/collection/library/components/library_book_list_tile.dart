@@ -66,104 +66,99 @@ class LibraryBookListTile extends StatelessWidget {
     final metrics = AppTheme.metrics;
     final m = metrics;
     final tilePadding =
-        padding ??
-        EdgeInsets.symmetric(
-          horizontal: metrics.kSpace16,
-          vertical: metrics.kSpace10,
-        );
+        padding ?? EdgeInsets.symmetric(horizontal: metrics.kSpace16, vertical: metrics.kSpace10);
     final radius = borderRadius;
     final content = InkWell(
       borderRadius: radius,
       onTap: onTap,
       child: Padding(
         padding: tilePadding,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Column(
           children: [
-            LibraryBookTileCover(
-              metadata: metadata,
-              width: coverWidth,
-              height: coverHeight,
-            ),
-            SizedBox(width: m.kSpace12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  PrivateText(
-                    metadata.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.role(
-                      context,
-                      fontSize: m.fontSize14,
-                      weight: FontWeight.w600,
-                      color: semantic.textPrimary,
-                      height: 1.25,
-                    ),
-                  ),
-                  SizedBox(height: m.kSpace4),
-                  PrivateText(
-                    _metaLine(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.caption(context),
-                  ),
-                  if (metadata.tags.isNotEmpty) ...[
-                    SizedBox(height: m.kSpace4),
-                    PrivateText(
-                      metadata.tags.take(3).join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.caption(
-                        context,
-                      ).copyWith(color: semantic.textTertiary),
-                    ),
-                  ],
-                  if (reason != null && reason!.isNotEmpty) ...[
-                    SizedBox(height: m.kSpace6),
-                    Row(
-                      children: [
-                        DrawIcon(
-                          StrokeIcons.autoAwesome,
-                          size: m.kSpace12,
-                          color: semantic.accent,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                LibraryBookTileCover(metadata: metadata, width: coverWidth, height: coverHeight),
+                SizedBox(width: m.kSpace12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      PrivateText(
+                        metadata.title.isEmpty ? '[未命名书籍]' : metadata.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.role(
+                          context,
+                          fontSize: m.fontSize14,
+                          weight: FontWeight.w600,
+                          color: semantic.textPrimary,
+                          height: 1.25,
                         ),
-                        SizedBox(width: m.kSpace4),
-                        Expanded(
-                          child: Text(
-                            reason!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTextStyles.role(
-                              context,
-                              fontSize: m.fontSize11,
-                              color: semantic.accent,
-                              weight: FontWeight.w500,
-                            ),
-                          ),
+                      ),
+                      SizedBox(height: m.kSpace4),
+                      PrivateText(
+                        _metaLine(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.caption(context),
+                      ),
+                      if (metadata.tags.isNotEmpty) ...[
+                        SizedBox(height: m.kSpace4),
+                        PrivateText(
+                          metadata.tags.take(3).join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.caption(
+                            context,
+                          ).copyWith(color: semantic.textTertiary),
                         ),
                       ],
-                    ),
-                  ],
-                  if (showProgress) ...[
-                    SizedBox(height: m.kSpace6),
-                    _buildProgress(context, semantic, metrics),
-                  ],
+                      if (reason != null && reason!.isNotEmpty) ...[
+                        SizedBox(height: m.kSpace6),
+                        Row(
+                          children: [
+                            DrawIcon(
+                              StrokeIcons.autoAwesome,
+                              size: m.kSpace12,
+                              color: semantic.accent,
+                            ),
+                            SizedBox(width: m.kSpace4),
+                            Expanded(
+                              child: Text(
+                                reason!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyles.role(
+                                  context,
+                                  fontSize: m.fontSize11,
+                                  color: semantic.accent,
+                                  weight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (showFavorite && metadata.isFavorite)
+                  LibraryBookFavoriteStatus(accent: semantic.accent),
+                ...actions,
+                if (showArrow) ...[
+                  DrawIcon(
+                    StrokeIcons.chevronRight,
+                    size: metrics.kSpace16,
+                    color: semantic.textTertiary,
+                  ),
                 ],
-              ),
+              ],
             ),
-            if (showFavorite && metadata.isFavorite)
-              LibraryBookFavoriteStatus(accent: semantic.accent),
-            ...actions,
-            if (showArrow) ...[
-              SizedBox(width: metrics.kSpace12),
-              DrawIcon(
-                StrokeIcons.arrowForward,
-                size: metrics.kSpace16,
-                color: semantic.textTertiary,
-              ),
+            if (showProgress) ...[
+              SizedBox(height: m.kSpace6),
+              _buildProgress(context, semantic, metrics),
             ],
           ],
         ),
@@ -194,11 +189,7 @@ class LibraryBookListTile extends StatelessWidget {
     ].join(' · ');
   }
 
-  Widget _buildProgress(
-    BuildContext context,
-    AppSemantic semantic,
-    ThemeMetrics metrics,
-  ) {
+  Widget _buildProgress(BuildContext context, AppSemantic semantic, ThemeMetrics metrics) {
     final progress = metadata.progress.clamp(0.0, 1.0);
     final status = readingStatusLabel(progress);
     final percent = '${(progress * 100).round()}%';
@@ -206,9 +197,9 @@ class LibraryBookListTile extends StatelessWidget {
       children: [
         Text(
           status,
-          style: AppTextStyles.caption(context).copyWith(
-            color: progress > 0 ? semantic.accentText : semantic.textTertiary,
-          ),
+          style: AppTextStyles.caption(
+            context,
+          ).copyWith(color: progress > 0 ? semantic.accentText : semantic.textTertiary),
         ),
         if (progress > 0) ...[
           SizedBox(width: metrics.kSpace6),
@@ -226,9 +217,7 @@ class LibraryBookListTile extends StatelessWidget {
           SizedBox(width: metrics.kSpace6),
           Text(
             percent,
-            style: AppTextStyles.caption(
-              context,
-            ).copyWith(color: semantic.textTertiary),
+            style: AppTextStyles.caption(context).copyWith(color: semantic.textTertiary),
           ),
         ],
       ],
@@ -238,12 +227,7 @@ class LibraryBookListTile extends StatelessWidget {
 
 /// 列表项封面：与搜索页相同的隐私态与错误占位处理。
 class LibraryBookTileCover extends StatelessWidget {
-  const LibraryBookTileCover({
-    super.key,
-    required this.metadata,
-    this.width,
-    this.height,
-  });
+  const LibraryBookTileCover({super.key, required this.metadata, this.width, this.height});
 
   final NovelMetadata metadata;
   final double? width;
@@ -262,9 +246,7 @@ class LibraryBookTileCover extends StatelessWidget {
       borderRadius: radius,
     );
 
-    final prefs = getIt.isRegistered<MediaPrefsService>()
-        ? getIt<MediaPrefsService>()
-        : null;
+    final prefs = getIt.isRegistered<MediaPrefsService>() ? getIt<MediaPrefsService>() : null;
     if (prefs == null) return _buildCoverImage(context, fallback, w, h);
     return Obx(() {
       // 隐私态不创建 ImageProvider，避免封面在列表里重新发起请求。
@@ -307,9 +289,7 @@ class LibraryBookFavoriteStatus extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final prefs = getIt.isRegistered<MediaPrefsService>()
-        ? getIt<MediaPrefsService>()
-        : null;
+    final prefs = getIt.isRegistered<MediaPrefsService>() ? getIt<MediaPrefsService>() : null;
     if (prefs == null) return _buildContent(context);
     return Obx(() {
       if (prefs.privacyMode.value) return const SizedBox.shrink();
@@ -330,10 +310,7 @@ class LibraryBookFavoriteStatus extends StatelessWidget {
           color: accent,
         ),
         SizedBox(width: metrics.kSpace4),
-        Text(
-          '已收藏',
-          style: AppTextStyles.caption(context).copyWith(color: accent),
-        ),
+        Text('已收藏', style: AppTextStyles.caption(context).copyWith(color: accent)),
       ],
     );
   }

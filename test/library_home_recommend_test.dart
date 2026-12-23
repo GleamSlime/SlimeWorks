@@ -145,11 +145,6 @@ void main() {
 
     expect(find.text('最近阅读'), findsOneWidget);
     expect(find.text('阅读时间最长'), findsOneWidget);
-    expect(find.text('已缓存书籍'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('library-home-cached-books')),
-      findsOneWidget,
-    );
     expect(find.text('最近读的书'), findsWidgets);
     expect(find.text('读得最久的书'), findsWidgets);
     expect(find.text('为你推荐'), findsOneWidget);

@@ -37,8 +37,10 @@ pub fn build_power_widget_data(
         "ok"
     };
     let has_samples = summary.sample_count > 0;
-    let days_left = if has_samples && summary.day_cost > 0.0 {
-        Some(summary.current_yuan / summary.day_cost)
+    // 预计可用按近 7 天日均电费折算，避免单日用电波动（如临时开空调）放大成天数跳变。
+    let week_avg_day_cost = summary.week_cost / 7.0;
+    let days_left = if has_samples && week_avg_day_cost > 0.0 {
+        Some(summary.current_yuan / week_avg_day_cost)
     } else {
         None
     };
@@ -120,7 +122,7 @@ mod tests {
     use power_stats::types::{StatBucket, StatsSummary};
     use serde_json::{json, Value};
 
-    fn summary(day_cost: f64) -> StatsSummary {
+    fn summary(day_cost: f64, week_cost: f64) -> StatsSummary {
         StatsSummary {
             meter_id: "meter-1".to_string(),
             meter_name: "客厅电表".to_string(),
@@ -136,7 +138,7 @@ mod tests {
             thirty_day_consumption: 0.0,
             hour_cost: 0.0,
             day_cost,
-            week_cost: 0.0,
+            week_cost,
             fifteen_day_cost: 0.0,
             thirty_day_cost: 0.0,
             minute_consumption: 0.0,
@@ -173,13 +175,14 @@ mod tests {
     #[test]
     fn power_widget_maps_summary_buckets_and_days_left() {
         let buckets = vec![bucket(1_700_000_000, 1.25)];
-        let (state, data) = build_power_widget_data(&summary(1.5), buckets);
+        // 近 7 天日均 1.5 元（week_cost 10.5），与今天 1.5 元不同，验证用的是 7 天均值。
+        let (state, data) = build_power_widget_data(&summary(9.0, 10.5), buckets);
         assert_eq!(state, "ok");
         assert_eq!(data["meter_name"], "客厅电表");
         assert_eq!(data["current_yuan"], 88.8);
         assert_eq!(data["current_kwh"], 123.4);
         assert_eq!(data["day_consumption_kwh"], 2.5);
-        assert_eq!(data["day_cost_yuan"], 1.5);
+        assert_eq!(data["day_cost_yuan"], 9.0);
         assert!((data["days_left"].as_f64().unwrap() - 59.2).abs() < 1e-9);
         assert_eq!(data["last_update"], "2026-12-11 10:00:00");
         assert_eq!(data["sample_count"], 12);
@@ -189,19 +192,23 @@ mod tests {
 
     #[test]
     fn power_widget_zero_day_cost_and_empty_meter_have_safe_states() {
-        let (state, data) = build_power_widget_data(&summary(0.0), vec![]);
+        let (state, data) = build_power_widget_data(&summary(0.0, 0.0), vec![]);
         assert_eq!(state, "ok");
         assert_eq!(data["days_left"], Value::Null);
         assert!(data["last_update_epoch"].as_i64().is_some());
 
-        let mut unconfigured = summary(0.0);
+        // 近 7 天无用电时不再回退到当日 24 小时估算。
+        let (_, only_today) = build_power_widget_data(&summary(3.0, 0.0), vec![]);
+        assert_eq!(only_today["days_left"], Value::Null);
+
+        let mut unconfigured = summary(0.0, 0.0);
         unconfigured.meter_id.clear();
         unconfigured.sample_count = 0;
         let (state, data) = build_power_widget_data(&unconfigured, vec![]);
         assert_eq!(state, "not_configured");
         assert_eq!(data["days_left"], Value::Null);
 
-        let mut no_samples = summary(1.0);
+        let mut no_samples = summary(1.0, 7.0);
         no_samples.sample_count = 0;
         let (state, data) = build_power_widget_data(&no_samples, vec![]);
         assert_eq!(state, "no_data");

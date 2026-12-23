@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/models/library_home_collection.dart';
 import 'package:slime_works/core/models/novel_details.dart';
@@ -112,30 +113,34 @@ class _LibraryHomeCollectionScreenState
           onPressed: () => _goBack(context),
         ),
       ),
-      child: SafeArea(
-        top: false,
-        child: ColoredBox(
-          color: s.canvas,
-          child: Obx(() {
-            final books = _resolveBooks();
-            if (books.isEmpty) return _buildEmpty(context);
-            final items = books.length <= _visibleCount
-                ? books
-                : books.sublist(0, _visibleCount);
-            return Column(
-              children: [
-                _buildSummary(context, books.length),
-                Expanded(
-                  child: AppLoadMore(
-                    enabled: items.length < books.length,
-                    onLoadMore: () async => _loadMore(books.length),
-                    child: _buildList(context, items, books.length),
-                  ),
-                ),
-              ],
-            );
-          }),
-        ),
+      child: Builder(
+        builder: (bodyContext) {
+          return Padding(
+            padding: EdgeInsets.only(top: mobileTopInset(bodyContext)),
+            child: ColoredBox(
+              color: s.canvas,
+              child: Obx(() {
+                final books = _resolveBooks();
+                if (books.isEmpty) return _buildEmpty(context);
+                final items = books.length <= _visibleCount
+                    ? books
+                    : books.sublist(0, _visibleCount);
+                return Column(
+                  children: [
+                    _buildSummary(context, books.length),
+                    Expanded(
+                      child: AppLoadMore(
+                        enabled: items.length < books.length,
+                        onLoadMore: () async => _loadMore(books.length),
+                        child: _buildList(context, items, books.length),
+                      ),
+                    ),
+                  ],
+                );
+              }),
+            ),
+          );
+        },
       ),
     );
   }
@@ -194,7 +199,12 @@ class _LibraryHomeCollectionScreenState
     final stats = _statsService;
     return ListView.separated(
       key: const ValueKey('home-collection-list'),
-      padding: EdgeInsets.symmetric(vertical: m.kSpace8),
+      padding: EdgeInsets.fromLTRB(
+        0,
+        m.kSpace8,
+        0,
+        m.kSpace8 + MediaQuery.paddingOf(context).bottom,
+      ),
       itemCount: items.length + 1,
       separatorBuilder: (_, _) => Divider(
         height: 1,

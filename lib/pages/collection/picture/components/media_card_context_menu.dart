@@ -163,11 +163,12 @@ SmartContextMenuItem buildMediaCardMenuAction(BuildContext context, MediaCardMen
     isDestructive: false,
     leading: leading,
     titleStyle: titleStyle,
-    padding: kMediaCardMenuItemPadding,
+    padding: EdgeInsets.zero,
     childrenGap: kMediaCardMenuItemChildrenGap,
     customBuilder: (context, state) {
-      return ColoredBox(
-        color: Colors.transparent,
+      return Container(
+        padding: kMediaCardMenuItemPadding,
+        color: s.surface.withValues(alpha: 0.5),
         child: Row(
           children: [
             if (leading != null) ...[leading, SizedBox(width: kMediaCardMenuItemChildrenGap)],

@@ -21,6 +21,17 @@ struct LibraryWidgetView: View {
         data.books(for: category)
     }
 
+    /// 可见行数：小组件固定 3 行；大组件按是否带进度条区分，避免最后一行溢出。
+    private var maxRows: Int {
+        guard medium else { return 3 }
+        switch category {
+        case .continueReading, .recent:
+            return 4
+        default:
+            return 5
+        }
+    }
+
     var body: some View {
         let state = entry.model.snapshot.status
         let hasBlockingState = entry.model.blockingMessage != nil
@@ -37,14 +48,14 @@ struct LibraryWidgetView: View {
                 message: data.isEmpty ? "书库还是空的，打开 App 导入书籍。" : category.emptyMessage
             )
         } else {
-            VStack(alignment: .leading, spacing: medium ? 7 : 6) {
+            VStack(alignment: .leading, spacing: medium ? 4 : 5) {
                 WidgetHeader(
                     title: category.title,
                     symbol: category.symbolName,
                     detail: data.count > 0 ? "\(data.count) 本" : nil
                 )
-                VStack(alignment: .leading, spacing: medium ? 6 : 5) {
-                    ForEach(Array(books.prefix(medium ? 5 : 3))) { book in
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(books.prefix(maxRows))) { book in
                         LibraryBookRow(book: book, category: category)
                     }
                 }
@@ -163,6 +174,7 @@ public struct LibraryFavoritesWidget: Widget {
         .configurationDisplayName("我的收藏")
         .description("展示书库中收藏的书籍与阅读进度。")
         .supportedFamilies([.systemSmall, .systemMedium])
+        .contentMarginsDisabled()
     }
 }
 
@@ -177,6 +189,7 @@ public struct LibraryLongestWidget: Widget {
         .configurationDisplayName("阅读时间最长")
         .description("按累计阅读时长展示最常读的书籍。")
         .supportedFamilies([.systemSmall, .systemMedium])
+        .contentMarginsDisabled()
     }
 }
 
@@ -191,6 +204,7 @@ public struct LibraryRecentWidget: Widget {
         .configurationDisplayName("最近阅读")
         .description("展示最近打开阅读过的书籍。")
         .supportedFamilies([.systemSmall, .systemMedium])
+        .contentMarginsDisabled()
     }
 }
 
@@ -205,6 +219,7 @@ public struct LibraryContinueWidget: Widget {
         .configurationDisplayName("继续阅读")
         .description("展示读到一半、可以接着读的书籍。")
         .supportedFamilies([.systemSmall, .systemMedium])
+        .contentMarginsDisabled()
     }
 }
 
@@ -219,5 +234,6 @@ public struct LibraryRecentImportsWidget: Widget {
         .configurationDisplayName("最近导入")
         .description("展示最近加入书库的书籍。")
         .supportedFamilies([.systemSmall, .systemMedium])
+        .contentMarginsDisabled()
     }
 }
