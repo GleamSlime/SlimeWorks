@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -162,7 +164,7 @@ void main() {
 
     final router = GoRouter(
       initialLocation: '/collection/library',
-      routes: [
+      routes: AppRoutes.preserveNavigationState([
         ShellRoute(
           builder: (context, state, child) => Column(
             children: [const DesktopTopBar(), Expanded(child: child)],
@@ -171,16 +173,19 @@ void main() {
             GoRoute(
               path: '/collection/library',
               builder: (context, state) => const CollectionLibraryScreen(),
-              routes: [
-                GoRoute(
-                  path: 'search',
-                  builder: (context, state) => const LibrarySearchScreen(),
-                ),
-              ],
+            ),
+            GoRoute(
+              path: '/collection/library/search',
+              builder: (context, state) {
+                final extra = state.extra;
+                return LibrarySearchScreen(
+                  request: extra is LibrarySearchRequest ? extra : null,
+                );
+              },
             ),
           ],
         ),
-      ],
+      ]),
     );
     final previousRouter = AppRoutes.router;
     AppRoutes.router = router;
@@ -728,6 +733,101 @@ void main() {
     );
   });
 
+  testWidgets('搜索书籍后返回书籍列表仍展示书籍', (tester) async {
+    await tester.runAsync(() => vm.onInitAsync());
+    vm.novels.assignAll([
+      _book('a', '星海漫游'),
+      _book('b', '星海远航'),
+    ]);
+    Get.put(SidebarController());
+    addTearDown(() => Get.delete<SidebarController>(force: true));
+    await pumpLibraryWithSearchRoute(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(LibraryRootTabs),
+        matching: find.text('书籍'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('星海漫游'), findsOneWidget);
+    expect(find.byType(LibraryBookCard), findsNWidgets(2));
+
+    // 模拟旧入口把隐藏搜索词/空全文结果留在主列表，网格先变为空。
+    vm.openLibrarySearch();
+    vm.searchByContent.value = true;
+    vm.searchQuery.value = '遗留搜索词';
+    vm.contentSearchResults.clear();
+    expect(vm.filteredItems, isEmpty);
+
+    await tester.tap(find.byTooltip('搜索书籍'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField && widget.decoration?.hintText == '搜索书名',
+      ),
+      '星海',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('找到 2 本书籍'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LibrarySearchScreen), findsNothing);
+    expect(vm.searchQuery.value, isEmpty);
+    expect(vm.searchByContent.value, isFalse);
+    expect(find.text('星海漫游'), findsOneWidget);
+    expect(find.text('星海远航'), findsOneWidget);
+    expect(find.byType(LibraryBookCard), findsNWidgets(2));
+  });
+
+  testWidgets('进入书库主列表时清除旧入口遗留的隐藏搜索状态', (tester) async {
+    await tester.runAsync(() => vm.onInitAsync());
+    vm.novels.assignAll([
+      _book('a', '星海漫游'),
+      _book('b', '星海远航'),
+    ]);
+    // 模拟从旧书库页/标签搜索切回后仍残留的搜索条件。
+    vm.openLibrarySearch();
+    vm.searchByContent.value = true;
+    vm.searchQuery.value = '不存在的旧关键词';
+    vm.contentSearchResults.clear();
+    Get.put(SidebarController());
+    addTearDown(() => Get.delete<SidebarController>(force: true));
+    await pumpLibraryWithSearchRoute(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(LibraryRootTabs),
+        matching: find.text('书籍'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(vm.searchQuery.value, isEmpty);
+    expect(vm.searchByContent.value, isFalse);
+    expect(find.byType(LibraryBookCard), findsNWidgets(2));
+  });
+
+  testWidgets('带预填关键词打开独立搜索页自动给出结果', (tester) async {
+    await tester.runAsync(() => vm.onInitAsync());
+    vm.novels.assignAll([
+      _book('a', '星海漫游'),
+      _book('b', '星海远航'),
+    ]);
+    Get.put(SidebarController());
+    addTearDown(() => Get.delete<SidebarController>(force: true));
+    await pumpLibraryWithSearchRoute(tester);
+    unawaited(
+      AppRoutes.router!.push<void>(
+        '/collection/library/search',
+        extra: const LibrarySearchRequest(keyword: '星海'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(LibrarySearchScreen), findsOneWidget);
+    expect(find.text('找到 2 本书籍'), findsOneWidget);
+    expect(find.text('星海漫游'), findsOneWidget);
+  });
+
   testWidgets('搜索结果页支持格式/分类/标签组合筛选并保留空结果态', (tester) async {
     await tester.runAsync(() => vm.onInitAsync());
     vm.novels.assignAll([
@@ -810,6 +910,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('找到 1 本书籍'), findsOneWidget);
     expect(find.text('星海二'), findsOneWidget);
+
+    // 离开搜索页再进入：上次的格式/分类/标签筛选不应残留并裁空结果。
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('搜索书籍'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField && widget.decoration?.hintText == '搜索书名',
+      ),
+      '星海',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('找到 3 本书籍'), findsOneWidget);
   });
 
   for (final dark in <bool>[false, true]) {
@@ -923,6 +1038,12 @@ void main() {
           ?.text,
       '星海',
     );
+
+    // 再返回书库书籍列表：远程书籍列表仍应正常展示
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LibrarySearchScreen), findsNothing);
+    expect(find.byType(LibraryBookCard), findsOneWidget);
   });
 
   testWidgets('章节缓存更新后书卡从占位符刷新为真实章节数', (tester) async {

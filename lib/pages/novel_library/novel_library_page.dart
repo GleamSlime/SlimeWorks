@@ -49,6 +49,7 @@ class NovelLibraryPage extends StatefulWidget {
 
 class _NovelLibraryPageState extends State<NovelLibraryPage> {
   late final NovelLibraryViewModel _controller;
+  final TextEditingController _searchTextController = TextEditingController();
   PageStateLifecycleState? _pageStateLifecycle;
   String? _filterRegistrationKey;
   bool _initializationStarted = false;
@@ -62,6 +63,15 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
     if (_pageVisible != visible) {
       _pageVisible = visible;
       _controller.onPageVisibilityChanged(visible);
+      if (!visible) {
+        // 旧书库页的搜索状态与新版书库共用 ViewModel；切走后必须复位，
+        // 否则残留的 searchQuery/全文结果会把新版书库列表过滤成空白。
+        final controller = _controller;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          controller.resetLegacyLibrarySearch();
+        });
+        _searchTextController.clear();
+      }
     }
     final lifecycle = PageStateLifecycle.maybeOf(context);
     if (!identical(lifecycle, _pageStateLifecycle)) {
@@ -137,6 +147,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
       _controller.onPageVisibilityChanged(false);
     }
     _pageStateLifecycle?.unregisterFilters(_filterRegistrationKey);
+    _searchTextController.dispose();
     NetworkMonitor.shared.removeListener(_onNetworkChanged);
     super.dispose();
   }
@@ -392,6 +403,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                               children: [
                                 Expanded(
                                   child: AppTextField(
+                                    controller: _searchTextController,
                                     onChanged: (value) {
                                       controller.searchQuery.value = value;
                                       controller.resetPagination();
@@ -417,6 +429,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                                             IconButton(
                                               icon: DrawIcon(StrokeIcons.clear),
                                               onPressed: () {
+                                                _searchTextController.clear();
                                                 controller.searchQuery.value = '';
                                                 controller.contentSearchResults.clear();
                                               },

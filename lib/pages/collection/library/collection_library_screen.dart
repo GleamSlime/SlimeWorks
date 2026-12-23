@@ -102,6 +102,11 @@ class _CollectionLibraryScreenState
   @override
   void initState() {
     super.initState();
+    // 清掉从旧书库页/标签搜索遗留的隐藏搜索词，避免新书库网格被过滤为空。
+    // 首帧后执行：其他仍挂载的页面 Obx 可能订阅了搜索状态，不能在挂载期改 Rx。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) viewModel.resetLegacyLibrarySearch();
+    });
     _perfMonitor.start();
 
     // 如果有保存的滚动位置，预先加载更多项目以确保能滚动到该位置
@@ -141,11 +146,19 @@ class _CollectionLibraryScreenState
     final router = AppRoutes.router;
     if (router != null) {
       await router.push<void>('/collection/library/search');
-      return;
+    } else {
+      await Navigator.of(context, rootNavigator: true).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => const LibrarySearchScreen(),
+          fullscreenDialog: false,
+        ),
+      );
     }
-    await Navigator.of(context, rootNavigator: true).push<void>(
-      MaterialPageRoute<void>(builder: (_) => const LibrarySearchScreen(), fullscreenDialog: false),
-    );
+    if (!mounted) return;
+    // 搜索页期间可能由旧入口写入过主列表搜索词；返回后恢复完整书籍列表。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) viewModel.resetLegacyLibrarySearch();
+    });
   }
 
   Future<void> _openReadingHistory(List<NovelMetadata> history) async {

@@ -25,13 +25,27 @@ import 'package:slime_works/pages/collection/library/components/library_search_f
 import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 
+/// 打开独立搜索页时附带的预填请求（如书目弹窗点击标签搜索）。
+class LibrarySearchRequest {
+  const LibrarySearchRequest({
+    required this.keyword,
+    this.contentSearch = false,
+  });
+
+  final String keyword;
+  final bool contentSearch;
+}
+
 /// 书库独立搜索页。
 ///
 /// 交互参照常见阅读类 App：顶部搜索框 + 范围切换，下方展示搜索历史或
 /// **纯书籍文字列表**。旧版本把文字列表和封面网格同时塞在书库页里，
 /// 信息重复且挤占首屏，这里只保留文字列表。
 class LibrarySearchScreen extends StatefulWidget {
-  const LibrarySearchScreen({super.key});
+  const LibrarySearchScreen({super.key, this.request});
+
+  /// 为 null 时进入普通搜索历史页；非 null 时自动填入并执行搜索。
+  final LibrarySearchRequest? request;
 
   @override
   State<LibrarySearchScreen> createState() => _LibrarySearchScreenState();
@@ -64,6 +78,21 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
   @override
   void initState() {
     super.initState();
+    // 搜索页每次进入都是新的搜索会话；清掉上次留下的格式/分类/标签筛选，
+    // 避免用户返回后再次搜索时被旧筛选条件裁成空列表。
+    _viewModel.clearSearchResultFilters();
+    final request = widget.request;
+    final keyword = request?.keyword.trim() ?? '';
+    if (keyword.isNotEmpty) {
+      _controller.text = keyword;
+      _controller.selection = TextSelection.collapsed(offset: keyword.length);
+      _query.value = keyword;
+      _contentSearch.value = request!.contentSearch;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _submit();
+      });
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _focusNode.requestFocus();
     });

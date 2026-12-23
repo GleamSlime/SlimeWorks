@@ -8,6 +8,8 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:slime_rust/rust/api/novel_reader.dart';
+import 'package:slime_works/core/routes/app_routes.dart';
+import 'package:slime_works/pages/collection/library/library_search_screen.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -74,11 +76,19 @@ class _LibraryBookInfoDialogState extends State<LibraryBookInfoDialog> {
     final keyword = tag.trim();
     if (keyword.isEmpty) return;
 
-    widget.viewModel.searchByContent.value = true;
-    widget.viewModel.searchQuery.value = keyword;
-    await widget.viewModel.searchInContent(keyword);
-    if (!mounted) return;
+    final viewModel = widget.viewModel;
     Navigator.of(context).pop();
+    final router = AppRoutes.router;
+    if (router != null) {
+      // 交由独立搜索页展示全文结果，不再写入主列表不可见的搜索状态。
+      await router.push<void>(
+        '/collection/library/search',
+        extra: LibrarySearchRequest(keyword: keyword, contentSearch: true),
+      );
+      return;
+    }
+    // 无路由的嵌入/测试场景退回可见的标签筛选，避免书库列表被隐藏条件清空。
+    viewModel.filterBySingleTag(keyword);
   }
 
   @override

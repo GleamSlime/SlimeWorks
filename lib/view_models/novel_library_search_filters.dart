@@ -65,6 +65,24 @@ extension NovelLibrarySearchFilters on NovelLibraryViewModel {
     searchResultTags.clear();
   }
 
+  /// 清掉旧书库页/书目标签搜索遗留在主列表上的隐藏搜索状态。
+  ///
+  /// 独立搜索页已改用页面内状态，不再写主列表的 [searchQuery]；但旧入口
+  /// 仍可能留下关键词或全文扫描结果，主列表没有对应搜索框可清除，返回后
+  /// 会被过滤成空网格。进入/返回书库主列表时统一复位。
+  void resetLegacyLibrarySearch() {
+    searchCancelled = true;
+    isSearching.value = false;
+    isCancelling.value = false;
+    contentSearchResults.clear();
+    if (searchQuery.value.isNotEmpty ||
+        searchByContent.value ||
+        isLibrarySearchActive.value ||
+        selectedLibrarySearchId.value != null) {
+      closeLibrarySearch();
+    }
+  }
+
   /// 汇总当前搜索结果可选标签（排序去重）。
   List<String> searchResultAvailableTags(Iterable<NovelMetadata> source) {
     final tags = <String>{};

@@ -34,7 +34,14 @@ class CollectionLibrarySearchRoute extends AppRouteData
 
   @override
   Page<void> buildPage(BuildContext context, GoRouterState state) {
-    return AppRoutes.buildPage(context, state, const LibrarySearchScreen());
+    final extra = state.extra;
+    return AppRoutes.buildPage(
+      context,
+      state,
+      LibrarySearchScreen(
+        request: extra is LibrarySearchRequest ? extra : null,
+      ),
+    );
   }
 }
 
