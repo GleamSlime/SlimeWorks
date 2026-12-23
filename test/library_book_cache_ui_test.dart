@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/core/models/novel_details.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
@@ -13,6 +14,7 @@ import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_list_tile.dart';
 import 'package:slime_works/pages/collection/library/library_book_detail_screen.dart';
 import 'package:slime_works/pages/collection/library/library_cached_books_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 
 import 'helpers/page_golden.dart';
@@ -72,6 +74,7 @@ void main() {
   late Directory tempDir;
 
   setUp(() async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
     tempDir = await Directory.systemTemp.createTemp('slime_book_cache_ui_');
     await getIt.reset();
     getIt.registerSingleton<NodeSettingsService>(NodeSettingsService());
@@ -79,9 +82,12 @@ void main() {
     getIt.registerSingleton<NovelReadingStatsService>(
       NovelReadingStatsService(),
     );
+    // 详情页下载按钮已移到桌面顶栏，顶栏渲染需要 GetX 侧栏控制器。
+    Get.put<SidebarController>(SidebarController());
   });
 
   tearDown(() async {
+    Get.delete<SidebarController>(force: true);
     Get.delete<NovelLibraryViewModel>(force: true);
     await getIt.reset();
     if (await tempDir.exists()) {
@@ -106,22 +112,28 @@ void main() {
     final service = registerCacheService();
     final novel = _book('detail-1', source.path);
 
-    await pumpAppPage(tester, LibraryBookDetailScreen(novel: novel));
+    await pumpAppPage(
+      tester,
+      LibraryBookDetailScreen(novel: novel),
+      withTopBar: true,
+    );
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('detail-download')), findsOneWidget);
-    expect(find.text('下载'), findsOneWidget);
+    expect(find.byTooltip('下载并缓存书籍'), findsOneWidget);
+    expect(find.text('下载'), findsNothing, reason: '顶栏只显示下载图标');
 
     await tester.tap(find.byKey(const ValueKey('detail-download')));
     await _pumpUntil(tester, () => service.isCached('detail-1'));
     await tester.pump();
-    expect(find.text('已下载'), findsOneWidget);
+    expect(find.byTooltip('已下载，点击释放缓存'), findsOneWidget);
+    expect(find.text('已下载'), findsNothing, reason: '完成态仅用单个图标表示');
     expect(source.existsSync(), isTrue);
     expect(source.readAsStringSync(), 'origin-content');
 
     await tester.tap(find.byKey(const ValueKey('detail-download')));
     await _pumpUntil(tester, () => !service.isCached('detail-1'));
     await tester.pump();
-    expect(find.text('下载'), findsOneWidget);
+    expect(find.byTooltip('下载并缓存书籍'), findsOneWidget);
     expect(source.existsSync(), isTrue);
   });
 
@@ -145,16 +157,25 @@ void main() {
     );
     final novel = _book('remote:node-a:raw-1', '/remote/raw-1.epub');
 
-    await pumpAppPage(tester, LibraryBookDetailScreen(novel: novel));
+    await pumpAppPage(
+      tester,
+      LibraryBookDetailScreen(novel: novel),
+      withTopBar: true,
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('detail-download')));
     await _pumpUntil(tester, () => started.isCompleted);
-    expect(find.textContaining('下载中'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is Tooltip && (w.message ?? '').contains('下载中'),
+      ),
+      findsOneWidget,
+    );
 
     finish.complete();
     await _pumpUntil(tester, () => service.isCached(novel.id));
     await tester.pump();
-    expect(find.text('已下载'), findsOneWidget);
+    expect(find.byTooltip('已下载，点击释放缓存'), findsOneWidget);
   });
 
   testWidgets('外部删除缓存后详情页状态同步回未下载', (tester) async {
@@ -164,13 +185,17 @@ void main() {
     final novel = _book('sync-1', source.path);
     await tester.runAsync(() => service.cacheBook(novel));
 
-    await pumpAppPage(tester, LibraryBookDetailScreen(novel: novel));
+    await pumpAppPage(
+      tester,
+      LibraryBookDetailScreen(novel: novel),
+      withTopBar: true,
+    );
     await tester.pumpAndSettle();
-    expect(find.text('已下载'), findsOneWidget);
+    expect(find.byTooltip('已下载，点击释放缓存'), findsOneWidget);
 
     await tester.runAsync(() => service.remove(novel.id));
     await tester.pump();
-    expect(find.text('下载'), findsOneWidget);
+    expect(find.byTooltip('下载并缓存书籍'), findsOneWidget);
   });
 
   testWidgets('已缓存列表展示单本/总大小，支持左滑删除与多选批量删除', (tester) async {

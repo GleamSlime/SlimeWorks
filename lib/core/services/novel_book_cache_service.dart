@@ -7,8 +7,10 @@ import 'package:get_it/get_it.dart';
 import 'package:path/path.dart' as p;
 import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/services/novel_cover_cache_service.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/utils/novel_book_cache_paths.dart';
+import 'package:slime_works/core/utils/novel_cover_cache_paths.dart';
 
 /// 本地缓存不可用异常：文案直接面向用户，区分缺失、为空或损坏。
 class BookCacheException implements Exception {
@@ -463,10 +465,39 @@ class BookCacheService {
     downloadTasks[novelId] = BookCacheDownloadTask(progress: normalized);
   }
 
-  /// 缓存封面：本地复制、data URI 或远程 URL 下载，失败时静默跳过。
+  /// 缓存封面：本地复制、data URI 或远程 URL 下载；原始来源失败时再尝试客户端
+  /// 已落盘的封面缓存，避免远程节点暂时不可达时缓存书没有封面。
   Future<String?> _cacheCover(NovelMetadata novel, Directory tempDir) async {
     final raw = (novel.coverPath ?? '').trim();
     if (raw.isEmpty) return null;
+    final primary = await _cacheCoverFromRaw(raw, tempDir);
+    if (primary != null) return primary;
+    try {
+      final resolved = NovelCoverCacheService.instance.resolveCoverSource(
+        novel,
+        kNovelCoverDetailWidth,
+      );
+      if (resolved == null || resolved == raw) return null;
+      if (resolved.startsWith('data:image')) {
+        return await _cacheCoverFromRaw(resolved, tempDir);
+      }
+      if (resolved.startsWith('http://') || resolved.startsWith('https://')) {
+        return null;
+      }
+      final source = File(resolved);
+      if (!await source.exists()) return null;
+      final stat = await source.stat();
+      if (stat.size <= 0 || stat.size > 20 * 1024 * 1024) return null;
+      final ext = _safeImageExt(p.extension(resolved).replaceFirst('.', ''));
+      final name = 'cover.$ext';
+      await source.copy(p.join(tempDir.path, name));
+      return name;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String?> _cacheCoverFromRaw(String raw, Directory tempDir) async {
     try {
       if (raw.startsWith('data:image')) {
         final comma = raw.indexOf(',');

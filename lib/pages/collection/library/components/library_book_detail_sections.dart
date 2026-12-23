@@ -1,6 +1,9 @@
 import 'package:get/get.dart';
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/index.dart';
@@ -46,11 +49,13 @@ class LibraryDetailGlassIconButton extends StatelessWidget {
     required this.icon,
     required this.onTap,
     required this.tooltip,
+    this.iconColor,
   });
 
   final StrokeIcon icon;
   final VoidCallback onTap;
   final String tooltip;
+  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
@@ -66,7 +71,11 @@ class LibraryDetailGlassIconButton extends StatelessWidget {
           onTap: onTap,
           child: Padding(
             padding: EdgeInsets.all(m.kSpace10),
-            child: DrawIcon(icon, size: m.kSpace18, color: s.textPrimary),
+            child: DrawIcon(
+              icon,
+              size: m.kSpace18,
+              color: iconColor ?? s.textPrimary,
+            ),
           ),
         ),
       ),
@@ -360,9 +369,10 @@ Widget buildLibraryBookDetailEpubCard(
                   ),
                 ),
                 Expanded(
-                  child: SelectableText(
+                  child: _buildEpubValue(
+                    context,
                     row.$2,
-                    style: AppTextStyles.role(
+                    AppTextStyles.role(
                       context,
                       fontSize: m.fontSize13,
                       color: s.textPrimary,
@@ -385,19 +395,119 @@ Widget buildLibraryBookDetailEpubCard(
             ),
           ),
           SizedBox(height: m.kSpace6),
-          PrivateText(
-            epub.description!,
-            style: AppTextStyles.role(
-              context,
-              fontSize: m.fontSize13,
-              color: s.textSecondary,
-              height: 1.6,
+          if (_urlPattern.hasMatch(epub.description!))
+            _LinkifiedText(
+              epub.description!,
+              style: AppTextStyles.role(
+                context,
+                fontSize: m.fontSize13,
+                color: s.textSecondary,
+                height: 1.6,
+              ),
+            )
+          else
+            PrivateText(
+              epub.description!,
+              style: AppTextStyles.role(
+                context,
+                fontSize: m.fontSize13,
+                color: s.textSecondary,
+                height: 1.6,
+              ),
             ),
-          ),
         ],
       ],
     ),
   );
+}
+
+final RegExp _urlPattern = RegExp(r'https?://[^\s<>"“”\u3000]+');
+
+Widget _buildEpubValue(BuildContext context, String value, TextStyle style) {
+  return _urlPattern.hasMatch(value)
+      ? _LinkifiedText(value, style: style)
+      : SelectableText(value, style: style);
+}
+
+/// 出版信息中的网址可点击并用系统浏览器打开；普通文本仍保持普通展示。
+class _LinkifiedText extends StatefulWidget {
+  const _LinkifiedText(this.text, {required this.style});
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  State<_LinkifiedText> createState() => _LinkifiedTextState();
+}
+
+class _LinkifiedTextState extends State<_LinkifiedText> {
+  final List<TapGestureRecognizer> _recognizers = <TapGestureRecognizer>[];
+
+  static const _trailingPunctuation = '.,;:!?)]}，。；：！？）】》';
+
+  void _clearRecognizers() {
+    for (final recognizer in _recognizers) {
+      recognizer.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  Future<void> _openUrl(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null || !uri.hasScheme) return;
+    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!opened) {
+      AppFeedback.error('无法打开链接：$url');
+    }
+  }
+
+  List<InlineSpan> _buildSpans(BuildContext context) {
+    final s = AppSemantic.of(context);
+    final linkStyle = widget.style.copyWith(
+      color: s.accent,
+      decoration: TextDecoration.underline,
+      decorationColor: s.accent,
+    );
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+    for (final match in _urlPattern.allMatches(widget.text)) {
+      var url = match.group(0)!;
+      while (url.isNotEmpty && _trailingPunctuation.contains(url[url.length - 1])) {
+        url = url.substring(0, url.length - 1);
+      }
+      if (url.isEmpty) continue;
+      if (match.start > cursor) {
+        spans.add(TextSpan(text: widget.text.substring(cursor, match.start)));
+      }
+      final recognizer = TapGestureRecognizer()..onTap = () => _openUrl(url);
+      _recognizers.add(recognizer);
+      spans.add(TextSpan(text: url, style: linkStyle, recognizer: recognizer));
+      cursor = match.start + url.length;
+    }
+    if (cursor < widget.text.length) {
+      spans.add(TextSpan(text: widget.text.substring(cursor)));
+    }
+    return spans;
+  }
+
+  @override
+  void didUpdateWidget(covariant _LinkifiedText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text) _clearRecognizers();
+  }
+
+  @override
+  void dispose() {
+    _clearRecognizers();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Text.rich(
+      TextSpan(style: widget.style, children: _buildSpans(context)),
+    );
+  }
 }
 
 /// 章节目录卡片。

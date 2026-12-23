@@ -58,6 +58,43 @@ void main() {
     }
   });
 
+  test('缓存远程书籍会下载并保存封面文件', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final pngBytes = base64Decode(_pixelPng.split(',').last);
+    server.listen((request) async {
+      request.response.headers.contentType = ContentType('image', 'png');
+      request.response.add(pngBytes);
+      await request.response.close();
+    });
+    final service = BookCacheService(
+      rootDirOverride: rootDir.path,
+      remoteFileDownloader:
+          ({
+            required nodeId,
+            required novelId,
+            required savePath,
+            onProgress,
+          }) async {
+            File(savePath).writeAsStringSync('remote-cover-book');
+          },
+    );
+    final novel = _book(
+      'remote:node-a:raw-cover',
+      '/remote/raw-cover.epub',
+      coverPath: 'http://127.0.0.1:${server.port}/cover.png',
+    );
+
+    await service.cacheBook(novel);
+
+    final entry = service.cachedBooks[novel.id]!;
+    expect(entry.coverFilePath, isNotNull);
+    final coverFile = File(entry.coverFilePath!);
+    expect(await coverFile.exists(), isTrue);
+    expect(await coverFile.readAsBytes(), pngBytes);
+    expect(entry.novel.coverPath, entry.coverFilePath);
+  });
+
   test('缓存本地书籍会复制文件与封面元数据，并保留原始文件', () async {
     final source = File('${tempDir.path}/origin.epub');
     final bytes = List<int>.generate(2048, (i) => i % 251);
