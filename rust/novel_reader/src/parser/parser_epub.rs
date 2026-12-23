@@ -1015,10 +1015,13 @@ impl EpubParser {
 
         let title = doc
             .mdata("title")
-            .map(|s| s.value.clone())
+            .map(|s| s.value.trim().to_string())
+            .filter(|s| !s.is_empty())
             .unwrap_or_else(|| {
                 path.file_stem()
                     .and_then(|s| s.to_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
                     .unwrap_or("Unknown")
                     .to_string()
             });
@@ -1803,6 +1806,22 @@ mod tests {
         let meta = EpubParser::extract_metadata(&path).expect("缺 title 也应容错");
         assert_eq!(meta.title, "回退书名", "标题应回退为文件 stem");
         assert_eq!(meta.author.as_deref(), Some("测试作者"));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn test_extract_metadata_blank_title_falls_back_to_filename() {
+        // 存在但为空/空白的 dc:title 同样要回退到文件名，不能显示成空书名
+        let dir = make_temp_dir("blanktitle");
+        let opts = EpubBuildOptions {
+            title: Some("   "),
+            ..EpubBuildOptions::default()
+        };
+        let path = build_minimal_epub(&dir, "空白书名.epub", &opts);
+
+        let meta = EpubParser::extract_metadata(&path).expect("空 title 也应容错");
+        assert_eq!(meta.title, "空白书名", "空白 title 应回退为文件 stem");
 
         std::fs::remove_dir_all(&dir).ok();
     }
