@@ -16,7 +16,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 libloading = "0.8" # 动态库加载
 chrono = { version = "0.4", features = ["serde"] }
-sha2 = "0.10" # 节点授权码摘要（X-SW-Auth）
+sha2 = "0.11" # 节点授权码摘要（X-SW-Auth）
 hmac = "0.12" # 诊断日志临时只读链接签名
 getrandom = "0.2" # 临时只读 token 的进程级随机签名密钥
 # 节点 JSON 响应的 gzip 压缩。刻意锁 rust_backend：flate2 的 zlib 特性会裸链系统 libz。
