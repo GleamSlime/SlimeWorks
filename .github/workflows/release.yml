@@ -243,7 +243,8 @@ jobs:
   # 配置支持 JSON 文件与 SLIME_NODE_* 环境变量/命令行参数。
   build-headless-macos:
     needs: [detect-version]
-    runs-on: macos-15
+    # 与桌面版/iOS 一致：macos-15 arm64 在高峰期无法分配 runner，改用 macos-26 arm64。
+    runs-on: macos-26
     outputs:
       manifest-digest: ${{ steps.manifest.outputs.digest }}
     steps:
