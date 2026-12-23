@@ -596,6 +596,16 @@ class _MyAppState extends State<MyApp>
     _updater?.onWindowFocusChanged(false);
   }
 
+  /// 系统亮暗切换时强制重建应用外壳，确保主题色 / 装饰色随亮暗立即重算，
+  /// 不依赖 MaterialApp 内部对 platformBrightness 的局部更新。
+  final RxInt _systemBrightnessRevision = 0.obs;
+
+  @override
+  void didChangePlatformBrightness() {
+    super.didChangePlatformBrightness();
+    _systemBrightnessRevision.value++;
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
@@ -657,6 +667,8 @@ class _MyAppState extends State<MyApp>
     return Obx(() {
       // 观察响应式主题参数与度量版本，任一变化时重建 MaterialApp
       final _ = AppTheme.metricsVersion.value;
+      // 系统亮暗切换时触发重建，使主题色随亮暗立即重算。
+      _systemBrightnessRevision.value;
       final themeMode = AppTheme.themeModeObs.value;
       final fontScale = AppTheme.fontScaleObs.value;
       // 订阅强调色预设；切换后与字号/明暗一样重建 MaterialApp。
