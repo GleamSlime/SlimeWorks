@@ -541,33 +541,51 @@ class _PanelMessage extends StatelessWidget {
   Widget build(BuildContext context) {
     final semantic = AppSemantic.of(context);
     final metrics = AppTheme.metrics;
-    return Center(
-      child: Padding(
-        padding: EdgeInsets.all(metrics.kSpace24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            DrawIcon(
-              icon,
-              size: metrics.iconSize48,
-              color: semantic.textDisabled,
-              trigger: StrokeTrigger.none,
+    final padding = metrics.kSpace24;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final viewportHeight = constraints.hasBoundedHeight
+            ? constraints.maxHeight
+            : 0.0;
+        final contentMinHeight = (viewportHeight - padding * 2).clamp(
+          0.0,
+          double.infinity,
+        );
+        return SingleChildScrollView(
+          padding: EdgeInsets.all(padding),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: contentMinHeight),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DrawIcon(
+                    icon,
+                    size: metrics.iconSize48,
+                    color: semantic.textDisabled,
+                    trigger: StrokeTrigger.none,
+                  ),
+                  SizedBox(height: metrics.kSpace12),
+                  Text(title, style: AppTextStyles.body(context)),
+                  SizedBox(height: metrics.kSpace4),
+                  Text(
+                    detail,
+                    textAlign: TextAlign.center,
+                    style: AppTextStyles.caption(context),
+                  ),
+                  if (actionLabel != null && onAction != null) ...[
+                    SizedBox(height: metrics.kSpace16),
+                    FilledButton(
+                      onPressed: onAction,
+                      child: Text(actionLabel!),
+                    ),
+                  ],
+                ],
+              ),
             ),
-            SizedBox(height: metrics.kSpace12),
-            Text(title, style: AppTextStyles.body(context)),
-            SizedBox(height: metrics.kSpace4),
-            Text(
-              detail,
-              textAlign: TextAlign.center,
-              style: AppTextStyles.caption(context),
-            ),
-            if (actionLabel != null && onAction != null) ...[
-              SizedBox(height: metrics.kSpace16),
-              FilledButton(onPressed: onAction, child: Text(actionLabel!)),
-            ],
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }

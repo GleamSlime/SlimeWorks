@@ -301,13 +301,18 @@ class NovelLibraryViewModel extends BaseViewModel
     }
     // 远程文件夹懒加载子列表后仍可能有未加载的子孙夹，用节点汇总的子树书量兜底。
     if (filterTags.isEmpty && isRemoteFolderId(folderId)) {
-      final remoteCount = remoteFolderRows[folderId]?['novel_count'];
-      int? parsed;
-      if (remoteCount is num) parsed = remoteCount.toInt();
-      if (remoteCount is String) parsed = int.tryParse(remoteCount);
+      final parsed = _parseRemoteFolderNovelCount(folderId);
       if (parsed != null && parsed > count) return parsed;
     }
     return count;
+  }
+
+  /// 解析节点侧文件夹汇总的子树书量；缺失或非法时返回 null。
+  int? _parseRemoteFolderNovelCount(String folderId) {
+    final remoteCount = remoteFolderRows[folderId]?['novel_count'];
+    if (remoteCount is num) return remoteCount.toInt();
+    if (remoteCount is String) return int.tryParse(remoteCount);
+    return null;
   }
 
   /// 当前标签筛选集合（空集表示不筛选）

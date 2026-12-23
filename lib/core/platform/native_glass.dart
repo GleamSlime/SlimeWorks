@@ -12,9 +12,12 @@ import 'package:flutter/services.dart';
 /// 平台视图会白屏或抛 `MissingPluginException`。启动时探一次通道，
 /// 失败即本进程永久回落 Flutter 玻璃，避免每个页面各自重试。
 abstract final class NativeGlass {
-  /// 原生液态玻璃导航的紧凑视觉尺寸，保持系统玻璃栏原有比例。
+  /// 原生液态玻璃导航的紧凑图标尺寸，保持系统玻璃栏原有比例。
   static const double tabBarIconSize = 10;
-  static const double tabBarLabelFontSize = 9;
+
+  /// 原生标签字号交由系统统一控制：插件在传入自定义 `labelFontSize` 后会给每个
+  /// 标签开启 `adjustsFontSizeToFitWidth`，部分标签被缩到 70% 导致同一栏字号不一致。
+  static const double? tabBarLabelFontSize = null;
 
   static const MethodChannel _channel = MethodChannel('cupertino_native');
   static const String _liquidGlassContainerViewType =
@@ -199,7 +202,7 @@ abstract final class NativeGlass {
       currentIndex: currentIndex,
       onTap: onTap,
       tint: tint,
-      // 比系统默认更收敛：四个中文标签 + 线性图标不再抢占正文视觉重量。
+      // 图标保持紧凑；标签字号留空走系统原生字号，避免各标签被分别缩放后大小不一致。
       iconSize: tabBarIconSize,
       labelFontSize: tabBarLabelFontSize,
       // 全局栏固定在 Shell 的 Navigator 外，切页时不能再随新页面隐藏/重现；

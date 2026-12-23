@@ -222,7 +222,7 @@ void main() {
       final router = await _pumpShell(tester);
 
       expect(NativeGlass.tabBarIconSize, 10);
-      expect(NativeGlass.tabBarLabelFontSize, 9);
+      expect(NativeGlass.tabBarLabelFontSize, isNull);
       expect(find.byType(MobileBottomNav), findsOneWidget);
       final mainBar = find.byType(MobileBottomNav);
       final mainGlass = tester.widget<CNTabBar>(
@@ -230,7 +230,7 @@ void main() {
       );
       expect(mainGlass.items, hasLength(4));
       expect(mainGlass.iconSize, NativeGlass.tabBarIconSize);
-      expect(mainGlass.labelFontSize, NativeGlass.tabBarLabelFontSize);
+      expect(mainGlass.labelFontSize, isNull);
       expect(
         mainGlass.items.every((item) => item.icon?.size == 10),
         isTrue,
@@ -371,7 +371,7 @@ void main() {
         );
         expect(glass.items, hasLength(4), reason: destination.location);
         expect(glass.iconSize, 10, reason: destination.location);
-        expect(glass.labelFontSize, 9, reason: destination.location);
+        expect(glass.labelFontSize, isNull, reason: destination.location);
       }
     });
 
@@ -481,7 +481,7 @@ void main() {
         ['house', 'chart.pie', 'list.bullet.rectangle'],
       );
       expect(glass.iconSize, 10);
-      expect(glass.labelFontSize, 9);
+      expect(glass.labelFontSize, isNull);
     });
 
     testWidgets('reduceMotion 下 contextual nav 无过渡动画但状态正确', (tester) async {

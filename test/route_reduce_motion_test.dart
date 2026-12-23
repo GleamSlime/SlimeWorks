@@ -149,11 +149,10 @@ void main() {
     expect(pages.last, isA<NoTransitionPage<dynamic>>());
   });
 
-  test('液态玻璃导航保持原生紧凑尺寸，不回退到降级字号', () {
+  test('液态玻璃导航保持原生紧凑图标并交由系统统一标签字号', () {
     expect(NativeGlass.tabBarIconSize, 10);
-    expect(NativeGlass.tabBarLabelFontSize, 9);
+    expect(NativeGlass.tabBarLabelFontSize, isNull);
     expect(NativeGlass.tabBarIconSize, lessThan(AppTheme.metrics.iconSize20));
-    expect(NativeGlass.tabBarLabelFontSize, lessThan(AppTheme.metrics.fontSize12));
   });
 
   test('fadeUp 退场使用 slow 的相邻低档 base', () {

@@ -1,10 +1,12 @@
 import 'dart:ui' show ImageFilter;
 
+import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/components/window/screen_top_bar.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -32,9 +34,7 @@ class _MobileBodyBehindAppBarScope extends InheritedWidget {
 ///
 /// 非局部顶栏页面（桌面宽屏）没有这层遮挡，返回 0。
 double mobileTopInset(BuildContext context) {
-  return _MobileBodyBehindAppBarScope.of(context)
-      ? MediaQuery.paddingOf(context).top
-      : 0;
+  return _MobileBodyBehindAppBarScope.of(context) ? MediaQuery.paddingOf(context).top : 0;
 }
 
 /// 给页面自己的滚动 padding 补上 Shell 全局导航 / 安全区高度。
@@ -111,6 +111,9 @@ class MobileChromeScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     final data = chrome;
     final semantic = AppSemantic.of(context);
+    final controller = Get.isRegistered<SidebarController>()
+        ? Get.find<SidebarController>()
+        : null;
 
     // 移动端不铺整条面包屑：窄屏上"← 当前项"就够了，层级由返回手势承担。
     final usesCenterWidget = data.centerWidget != null;
@@ -122,15 +125,14 @@ class MobileChromeScaffold extends StatelessWidget {
     // 标题统一使用 AppBar 的标题样式：页面传 titleWidget 也必须通过
     // DefaultTextStyle 拿到同一份字号/字重，不能自己去写 14/15。
     final titleStyle =
-        Theme.of(context).appBarTheme.titleTextStyle ??
-        DefaultTextStyle.of(context).style;
+        Theme.of(context).appBarTheme.titleTextStyle ?? DefaultTextStyle.of(context).style;
     final title = rawTitle == null
         ? null
         : DefaultTextStyle(
             style: titleStyle,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            child: rawTitle,
+            child: GestureDetector(onTap: controller?.toggleSidebar, child: rawTitle),
           );
 
     final router = GoRouter.maybeOf(context) ?? AppRoutes.router;

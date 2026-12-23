@@ -2106,29 +2106,9 @@ class ReaderContentState extends State<ReaderContent> {
                 ),
               )
               .toList();
-    return _PagedHtmlSelectionScope(
-      builder: (context, notifier) => _withSelectionBubble(
-        (selectionKey, onActivity) => SelectionArea(
-          key: selectionKey,
-          contextMenuBuilder: _regionContextMenu,
-          onSelectionChanged: widget.annotationController == null
-              ? null
-              : (content) {
-                  _updateSelection(
-                    _selectionFromRegion(
-                      _notifierRange(notifier),
-                      plainText: content?.plainText,
-                      baseOffset: baseOffset,
-                      html: html,
-                    ),
-                  );
-                  onActivity();
-                },
-          child: SelectionListener(
-            selectionNotifier: notifier,
-            child: SingleChildScrollView(
-              physics: const ClampingScrollPhysics(),
-              child: HtmlWidget(
+    final htmlView = SingleChildScrollView(
+      physics: const ClampingScrollPhysics(),
+      child: HtmlWidget(
                 applyReaderAnnotationsToHtml(html, annotations),
                 textStyle: _bodyStyle(
                   context,
@@ -2213,10 +2193,33 @@ class ReaderContentState extends State<ReaderContent> {
                   }
                   return null;
                 },
-                renderMode: RenderMode.column,
-                enableCaching: true,
-              ),
-            ),
+        renderMode: RenderMode.column,
+        enableCaching: true,
+      ),
+    );
+    // 卷曲翻页只用于抓取目标页快照，不需要可交互选区、批注气泡和监听器。
+    if (ReaderCurlPagePreviewScope.isPreview(context)) return htmlView;
+    return _PagedHtmlSelectionScope(
+      builder: (context, notifier) => _withSelectionBubble(
+        (selectionKey, onActivity) => SelectionArea(
+          key: selectionKey,
+          contextMenuBuilder: _regionContextMenu,
+          onSelectionChanged: widget.annotationController == null
+              ? null
+              : (content) {
+                  _updateSelection(
+                    _selectionFromRegion(
+                      _notifierRange(notifier),
+                      plainText: content?.plainText,
+                      baseOffset: baseOffset,
+                      html: html,
+                    ),
+                  );
+                  onActivity();
+                },
+          child: SelectionListener(
+            selectionNotifier: notifier,
+            child: htmlView,
           ),
         ),
         ownsAnnotation: (annotation) =>

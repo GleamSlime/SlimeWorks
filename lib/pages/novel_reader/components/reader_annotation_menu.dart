@@ -5,7 +5,6 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:get/get.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_panel.dart';
@@ -60,7 +59,7 @@ class _ReaderAnnotationSelectionBubbleState
   final GlobalKey _selectionKey = GlobalKey();
   OverlayEntry? _entry;
   Timer? _timer;
-  Worker? _activationWorker;
+  StreamSubscription<NovelAnnotation?>? _activationSub;
   TextSelectionToolbarAnchors? _anchors;
   Offset? _pointerAnchor;
   int _selectedColor = _bubbleColors.first.toARGB32();
@@ -68,7 +67,9 @@ class _ReaderAnnotationSelectionBubbleState
   @override
   void initState() {
     super.initState();
-    _activationWorker = ever(widget.controller.annotationActivation, _activate);
+    _activationSub = widget.controller.annotationActivation.stream.listen(
+      _activate,
+    );
   }
 
   void _activate(NovelAnnotation? annotation) {
@@ -113,9 +114,8 @@ class _ReaderAnnotationSelectionBubbleState
   void didUpdateWidget(covariant ReaderAnnotationSelectionBubble oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
-      _activationWorker?.dispose();
-      _activationWorker = ever(
-        widget.controller.annotationActivation,
+      unawaited(_activationSub?.cancel());
+      _activationSub = widget.controller.annotationActivation.stream.listen(
         _activate,
       );
       _hideBubble();
@@ -125,7 +125,7 @@ class _ReaderAnnotationSelectionBubbleState
   @override
   void dispose() {
     _timer?.cancel();
-    _activationWorker?.dispose();
+    unawaited(_activationSub?.cancel());
     _entry?.remove();
     super.dispose();
   }

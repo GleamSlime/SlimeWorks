@@ -349,7 +349,7 @@ void main() {
     addTearDown(() => Get.delete<SidebarController>(force: true));
 
     await pumpLibraryRoute(tester);
-    await tester.tap(find.text('全部书籍').first);
+    await tester.tap(find.text('书籍').first);
     await tester.pumpAndSettle();
     await tester.tap(find.byType(LibraryFolderCard));
     await tester.pumpAndSettle();
@@ -383,7 +383,7 @@ void main() {
     addTearDown(() => Get.delete<SidebarController>(force: true));
 
     final router = await pumpLibraryRoute(tester);
-    await tester.tap(find.text('全部书籍').first);
+    await tester.tap(find.text('书籍').first);
     await tester.pumpAndSettle();
     await tester.tap(find.byType(LibraryFolderCard));
     await tester.pumpAndSettle();
@@ -404,7 +404,7 @@ void main() {
     addTearDown(() => Get.delete<SidebarController>(force: true));
 
     await pumpLibraryRoute(tester);
-    await tester.tap(find.text('全部书籍').first);
+    await tester.tap(find.text('书籍').first);
     await tester.pumpAndSettle();
     await tester.tap(find.byType(LibraryFolderCard));
     await tester.pumpAndSettle();
@@ -430,5 +430,42 @@ void main() {
     expect(vm.getSingleFolderBook('child')?.id, childBook.id);
     expect(vm.getSingleFolderBook('multi'), isNull);
     expect(vm.getSingleFolderBook('empty'), isNull);
+  });
+
+  test('远程文件夹懒加载只载入一本时，汇总书量大于 1 不触发单本直达', () {
+    const rawFolderId = 'raw-folder';
+    const nodeId = 'node-a';
+    const syntheticFolderId = 'remote-folder:$nodeId:$rawFolderId';
+    final remoteBookId = 'remote:$nodeId:remote-book-1';
+    vm.remoteNovels.assignAll([
+      _book(remoteBookId, folderId: rawFolderId),
+    ]);
+    vm.remoteNovelNodeId.assignAll({remoteBookId: nodeId});
+    vm.remoteFolderRows.assignAll({
+      syntheticFolderId: {'name': '远程大目录', 'novel_count': 76947},
+    });
+
+    expect(vm.getFolderNovelCount(syntheticFolderId), 76947);
+    expect(
+      vm.getSingleFolderBook(syntheticFolderId),
+      isNull,
+      reason: '已加载书籍只是子树一部分时，不能误判为单本文件夹直达详情',
+    );
+  });
+
+  test('远程文件夹汇总书量为 1 时允许单本直达', () {
+    const rawFolderId = 'raw-single';
+    const nodeId = 'node-a';
+    const syntheticFolderId = 'remote-folder:$nodeId:$rawFolderId';
+    final remoteBookId = 'remote:$nodeId:remote-book-only';
+    vm.remoteNovels.assignAll([
+      _book(remoteBookId, folderId: rawFolderId),
+    ]);
+    vm.remoteNovelNodeId.assignAll({remoteBookId: nodeId});
+    vm.remoteFolderRows.assignAll({
+      syntheticFolderId: {'name': '远程单本目录', 'novel_count': 1},
+    });
+
+    expect(vm.getSingleFolderBook(syntheticFolderId)?.id, remoteBookId);
   });
 }

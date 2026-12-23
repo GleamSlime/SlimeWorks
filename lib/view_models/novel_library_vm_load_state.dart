@@ -124,6 +124,12 @@ extension NovelLibraryFolderLookup on NovelLibraryViewModel {
   /// 空文件夹和多本文件夹返回 null。
   NovelMetadata? getSingleFolderBook(String folderId) {
     _ensureFolderBooksCache();
+    // 远程文件夹的书籍按需懒加载，已加载列表只有一本不代表子树只有一本；
+    // 必须由节点汇总书量确认子树确实是 1 本，否则点文件夹应进入列表。
+    if (isRemoteFolderId(folderId) &&
+        _parseRemoteFolderNovelCount(folderId) != 1) {
+      return null;
+    }
     final filterTags = _activeFilterTags;
     if (filterTags.isNotEmpty) {
       final books = _filteredFolderBooks(folderId, filterTags);

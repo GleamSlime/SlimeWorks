@@ -284,6 +284,7 @@ class _AppPillTabBarState extends State<AppPillTabBar> with SingleTickerProvider
     return Container(
       decoration: barDecoration,
       padding: barPadding,
+      clipBehavior: Clip.antiAlias,
       // 高度约束宽松时按内容自然高度居中，避免指示层被父级拉高脱离页签。
       child: Align(
         alignment: Alignment.centerLeft,
@@ -400,7 +401,11 @@ class _AppPillTabBarState extends State<AppPillTabBar> with SingleTickerProvider
       ],
     );
     if (widget.expand) return stack;
-    return SingleChildScrollView(scrollDirection: Axis.horizontal, child: stack);
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      clipBehavior: Clip.none,
+      child: stack,
+    );
   }
 }
 

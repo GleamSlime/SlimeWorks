@@ -38,9 +38,7 @@ class _NetworkStatusBannerState extends State<NetworkStatusBanner> {
       });
       // 节点复探由当前页面的 BasePage 统一触发；无页面监听时这里补一次。
       if (GetIt.instance.isRegistered<NodeSettingsService>()) {
-        unawaited(
-          GetIt.instance<NodeSettingsService>().recheckOfflineNodes(),
-        );
+        unawaited(GetIt.instance<NodeSettingsService>().recheckOfflineNodes());
       }
     }
     setState(() {});
@@ -71,24 +69,17 @@ class _NetworkStatusBannerState extends State<NetworkStatusBanner> {
                     child: SizedBox(
                       width: double.infinity,
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 5,
-                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             Icon(
-                              offline
-                                  ? Icons.cloud_off_rounded
-                                  : Icons.cloud_done_rounded,
+                              offline ? Icons.cloud_off_rounded : Icons.cloud_done_rounded,
                               size: 15,
                             ),
                             const SizedBox(width: 6),
                             Text(
-                              offline
-                                  ? '当前无网络，已保留页面数据，联网后自动重试'
-                                  : '网络已恢复',
+                              offline ? '当前无网络，已保留页面数据，联网后自动重试' : '网络已恢复',
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ],

@@ -11,6 +11,18 @@ import 'package:slime_works/pages/novel_reader/components/reader_curl_effect.dar
 ///
 /// 真实 PageView 始终是页码控制器；卷曲期间仅额外构建目标页并把翻动页
 /// 栅格化，避免逐帧重排正文。调用方仍通过 [onPageChanged] 保存进度。
+/// 卷曲翻页的离屏快照页标记：仅渲染正文，不挂载选区/批注气泡等交互状态。
+class ReaderCurlPagePreviewScope extends InheritedWidget {
+  const ReaderCurlPagePreviewScope({super.key, required super.child});
+
+  static bool isPreview(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ReaderCurlPagePreviewScope>() !=
+      null;
+
+  @override
+  bool updateShouldNotify(ReaderCurlPagePreviewScope oldWidget) => false;
+}
+
 class ReaderCurlPageView extends StatefulWidget {
   const ReaderCurlPageView({
     super.key,
@@ -388,7 +400,9 @@ class ReaderCurlPageViewState extends State<ReaderCurlPageView> {
                     key: _fallbackTargetKey,
                     child: ColoredBox(
                       color: Theme.of(context).canvasColor,
-                      child: widget.itemBuilder(context, target),
+                      child: ReaderCurlPagePreviewScope(
+                        child: widget.itemBuilder(context, target),
+                      ),
                     ),
                   ),
                 ),
