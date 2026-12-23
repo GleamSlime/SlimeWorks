@@ -131,7 +131,7 @@ class NovelRecommendationController {
     _sources
       ..clear()
       ..addAll(_buildSources());
-    items.clear();
+    // 重新加载期间保留已展示条目，避免列表瞬间变矮把滚动位置弹回页面中部。
     hasMore.value = false;
     unsupported.value = false;
     error.value = '';
@@ -139,6 +139,7 @@ class NovelRecommendationController {
     isLoadingMore.value = false;
 
     if (_sources.isEmpty) {
+      items.clear();
       isLoading.value = false;
       isInitialized.value = true;
       return;
@@ -149,7 +150,13 @@ class NovelRecommendationController {
     if (_disposed || generation != _generation) return;
     isLoading.value = false;
     isInitialized.value = true;
-    if (result.items.isNotEmpty) items.addAll(result.items);
+    if (result.items.isNotEmpty) {
+      items
+        ..clear()
+        ..addAll(result.items);
+    } else if (result.error == null) {
+      items.clear();
+    }
     unsupported.value = result.unsupportedOnly;
     if (result.error != null) {
       if (items.isEmpty) {

@@ -224,6 +224,58 @@ void main() {
     expect(controller.items.map((e) => e.novel.id).toList(), ['b']);
   });
 
+  test('重新加载期间保留旧推荐，结果返回后原子替换', () async {
+    vm.novels.assignAll([_book('a'), _book('b')]);
+    final pending = Completer<NovelRecommendationPage>();
+    var call = 0;
+    final fake = _FakeRecommendationService(
+      localHandler: (offset, limit) {
+        call++;
+        if (call == 1) {
+          return Future<NovelRecommendationPage>.value(
+            NovelRecommendationPage(
+              items: <NovelRecommendationItem>[_item('a', 1)],
+              offset: 0,
+              limit: limit,
+              total: 1,
+              hasMore: false,
+            ),
+          );
+        }
+        return pending.future;
+      },
+    );
+    final controller = NovelRecommendationController(
+      viewModel: vm,
+      service: fake,
+      pageSize: 5,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.reload();
+    expect(controller.items.map((e) => e.novel.id).toList(), ['a']);
+
+    final pendingReload = controller.reload();
+    await _flush();
+    expect(
+      controller.items.map((e) => e.novel.id).toList(),
+      ['a'],
+      reason: '重新加载期间不清空旧条目，避免首页列表变矮导致滚动位置回弹',
+    );
+
+    pending.complete(
+      NovelRecommendationPage(
+        items: <NovelRecommendationItem>[_item('b', 1)],
+        offset: 0,
+        limit: 5,
+        total: 1,
+        hasMore: false,
+      ),
+    );
+    await pendingReload;
+    expect(controller.items.map((e) => e.novel.id).toList(), ['b']);
+  });
+
   test('远程模式旧节点不支持推荐时置空，不回退本机', () async {
     nodeService.remoteNodes.assignAll([
       const NodeEndpoint(

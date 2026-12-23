@@ -74,6 +74,7 @@ class LibraryWidgetContent extends StatelessWidget {
     this.errorCode = '',
     this.maxItems = 3,
     this.compact = false,
+    this.onBookTap,
   });
 
   final LibraryWidgetCategory category;
@@ -84,6 +85,9 @@ class LibraryWidgetContent extends StatelessWidget {
   final String errorCode;
   final int maxItems;
   final bool compact;
+
+  /// 点击卡片内具体书籍时的回调；未提供时沿用卡片整体点击行为。
+  final ValueChanged<LibraryWidgetBook>? onBookTap;
 
   @override
   Widget build(BuildContext context) {
@@ -184,7 +188,17 @@ class LibraryWidgetContent extends StatelessWidget {
       physics: const NeverScrollableScrollPhysics(),
       itemCount: shown.length,
       separatorBuilder: (_, _) => SizedBox(height: compact ? m.kSpace4 : m.kSpace8),
-      itemBuilder: (context, index) => _bookRow(context, s, m, shown[index]),
+      itemBuilder: (context, index) {
+        final row = _bookRow(context, s, m, shown[index]);
+        final onBookTap = this.onBookTap;
+        if (onBookTap == null) return row;
+        return GestureDetector(
+          key: ValueKey('library-widget-book-${shown[index].id}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onBookTap(shown[index]),
+          child: row,
+        );
+      },
     );
   }
 
@@ -286,6 +300,7 @@ class LibraryWidgetCard extends StatelessWidget {
     this.height,
     this.maxItems = 3,
     this.compact = false,
+    this.onBookTap,
   });
 
   final LibraryWidgetCategory category;
@@ -293,6 +308,7 @@ class LibraryWidgetCard extends StatelessWidget {
   final double? height;
   final int maxItems;
   final bool compact;
+  final ValueChanged<LibraryWidgetBook>? onBookTap;
 
   @override
   Widget build(BuildContext context) {
@@ -321,6 +337,7 @@ class LibraryWidgetCard extends StatelessWidget {
               onRetry: () {},
               maxItems: maxItems,
               compact: compact,
+              onBookTap: onBookTap,
             )
           : Obx(() {
               return LibraryWidgetContent(
@@ -332,6 +349,7 @@ class LibraryWidgetCard extends StatelessWidget {
                 onRetry: () => unawaited(service.refresh(force: true)),
                 maxItems: maxItems,
                 compact: compact,
+                onBookTap: onBookTap,
               );
             }),
     );

@@ -30,9 +30,16 @@ Future<void> refreshLibraryWidgets() async {
 
 /// 书库首页可放置的 App 内小组件区，选择和顺序持久化到本地偏好。
 class LibraryHomeWidgetsArea extends StatefulWidget {
-  const LibraryHomeWidgetsArea({super.key, required this.onOpenLibrary});
+  const LibraryHomeWidgetsArea({
+    super.key,
+    required this.onOpenLibrary,
+    this.onBookTap,
+  });
 
   final VoidCallback onOpenLibrary;
+
+  /// 点击小组件内单本书时打开对应书籍详情。
+  final ValueChanged<LibraryWidgetBook>? onBookTap;
 
   @override
   State<LibraryHomeWidgetsArea> createState() => _LibraryHomeWidgetsAreaState();
@@ -241,6 +248,7 @@ class _LibraryHomeWidgetsAreaState extends State<LibraryHomeWidgetsArea> {
                     category: category,
                     height: scaleH(176),
                     onTap: widget.onOpenLibrary,
+                    onBookTap: widget.onBookTap,
                   ),
                 );
               },

@@ -414,6 +414,41 @@ void main() {
     });
   }
 
+  testWidgets('点击小组件内书籍只打开该书籍详情，不跳转到书籍列表', (tester) async {
+    final nodes = NodeSettingsService();
+    final fetcher = _EmptyFetcher(_libraryEnvelopeForTest());
+    getIt.registerSingleton<NodeSettingsService>(nodes);
+    final service = LibraryWidgetService(nodes: nodes, fetcher: fetcher);
+    getIt.registerSingleton<LibraryWidgetService>(service);
+    addTearDown(service.dispose);
+
+    LibraryWidgetBook? tappedBook;
+    var openedLibrary = 0;
+    await pumpAppPage(
+      tester,
+      Scaffold(
+        body: SizedBox(
+          width: 280,
+          height: 170,
+          child: LibraryWidgetCard(
+            category: LibraryWidgetCategory.continueReading,
+            onTap: () => openedLibrary++,
+            onBookTap: (book) => tappedBook = book,
+          ),
+        ),
+      ),
+    );
+    await service.refresh();
+    await tester.pump();
+
+    await tester.tap(
+      find.byKey(const ValueKey('library-widget-book-continue')),
+    );
+    await tester.pump();
+    expect(tappedBook?.id, 'continue');
+    expect(openedLibrary, 0, reason: '单书点击不应冒泡成打开书籍列表');
+  });
+
   testWidgets('概览组件目录登记五个书库组件并渲染共享数据', (tester) async {
     for (final category in LibraryWidgetCategory.values) {
       final definition =

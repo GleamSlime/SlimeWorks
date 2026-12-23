@@ -16,6 +16,7 @@ import 'package:slime_works/core/widgets/app_refresh.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_book_strip.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_common.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_widgets_area.dart';
+import 'package:slime_works/core/services/widget/library_widget_snapshot.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_recommend_section.dart';
 import 'package:slime_works/pages/collection/library/components/library_recent_reading_skeleton.dart';
 import 'package:slime_works/pages/collection/library/library_book_detail_screen.dart';
@@ -160,6 +161,27 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
     CollectionLibraryHomeCollectionRoute(kind: kind.routeValue).push<void>(context);
   }
 
+  /// 打开首页小组件里点到的具体书籍，找不到时回退到书籍列表。
+  void _openWidgetBook(BuildContext context, LibraryWidgetBook book) {
+    final viewModel = widget.viewModel;
+    for (final novel in <NovelMetadata>[
+      ...viewModel.novels,
+      ...viewModel.remoteNovels,
+    ]) {
+      if (novel.id == book.id) {
+        openLibraryBookDetail(context, novel);
+        return;
+      }
+    }
+    final cache = bookCacheService;
+    final cached = cache.cachedBooks[book.id];
+    if (cached != null) {
+      openLibraryBookDetail(context, cache.localMetadataFor(cached));
+      return;
+    }
+    widget.onBrowseAll();
+  }
+
   bool _handleScrollNotification(ScrollNotification notification) {
     if (notification.metrics.axis != Axis.vertical) return false;
     final metrics = notification.metrics;
@@ -219,7 +241,10 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
                 onOpenCached: () => CollectionLibraryCachedRoute().push<void>(context),
               ),
               SizedBox(height: m.kSpace24),
-              LibraryHomeWidgetsArea(onOpenLibrary: onBrowseAll),
+              LibraryHomeWidgetsArea(
+                onOpenLibrary: onBrowseAll,
+                onBookTap: (book) => _openWidgetBook(context, book),
+              ),
               SizedBox(height: m.kSpace24),
               LibraryHomeSection(
                 title: '我的收藏',
@@ -332,15 +357,21 @@ class _HomeOverviewCard extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            s.accent,
-            Color.lerp(s.accent, const Color(0xFF7C5CFF), 0.62)!,
-            Color.lerp(s.accent, const Color(0xFF2A1B4D), 0.72)!,
-          ],
+          colors: s.isDark
+              ? [
+                  Color.lerp(s.canvas, s.accent, 0.34)!,
+                  Color.lerp(s.canvas, const Color(0xFF7C5CFF), 0.24)!,
+                  Color.lerp(s.canvas, const Color(0xFF2A1B4D), 0.5)!,
+                ]
+              : [
+                  s.accent,
+                  Color.lerp(s.accent, const Color(0xFF7C5CFF), 0.62)!,
+                  Color.lerp(s.accent, const Color(0xFF2A1B4D), 0.72)!,
+                ],
         ),
         boxShadow: [
           BoxShadow(
-            color: s.accent.withValues(alpha: 0.28),
+            color: s.accent.withValues(alpha: s.isDark ? 0.14 : 0.28),
             blurRadius: 28,
             offset: const Offset(0, 12),
           ),
