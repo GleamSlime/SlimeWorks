@@ -243,11 +243,26 @@ class NodeSettingsService extends GetxService
   /// 同时配了内网/外网地址时，`effectiveApiBaseUrl` 永远选内网那一个；内网常年不通
   /// （换过网段、对端不在同一 LAN）就会让取数每次都先付一遍连接超时，图片 URL 更是
   /// 直接指向死地址。这里记下应答过的那一路，后续调用与 URL 构造都以它为先。
-  final Map<String, String> _nodeAnsweredBase = <String, String>{};
+  final RxMap<String, String> _nodeAnsweredBase = <String, String>{}.obs;
 
   /// 该节点当前该用的 base：有应答记录用记录，没有就按 LAN 优先的默认口径。
   String _baseUrlFor(NodeEndpoint node) =>
       _nodeAnsweredBase[node.id] ?? node.effectiveApiBaseUrl;
+
+  /// 节点当前实际使用的 base 地址；已禁用节点不参与请求，返回 null。
+  String? activeBaseUrlFor(NodeEndpoint node) {
+    if (!node.enabled) return null;
+    return _baseUrlFor(node);
+  }
+
+  /// 判断节点配置的某条地址是否就是当前正在使用的一路（忽略末尾斜杠）。
+  bool isNodeBaseActive(NodeEndpoint node, String baseUrl) {
+    final active = activeBaseUrlFor(node);
+    final target = baseUrl.trim();
+    if (active == null || target.isEmpty) return false;
+    String strip(String value) => value.trim().replaceFirst(RegExp(r'/+$'), '');
+    return strip(active) == strip(target);
+  }
 
   /// 调用候选地址：先应答过的那一路，再 LAN、再 WAN（去重保序）。
   /// 只给一个地址时，`_shouldTryFallbackUrl` 想回退也没有下一个地址可换。

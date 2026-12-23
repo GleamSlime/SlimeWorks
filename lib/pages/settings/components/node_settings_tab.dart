@@ -625,7 +625,9 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
               )
             else
               ...service.remoteNodes.map((node) {
-                final ok = service.nodeConnectivity[node.id];
+                final enabled = node.enabled;
+                // 禁用节点不参与连通探测，也不显示「不可达」状态和错误原因。
+                final ok = enabled ? service.nodeConnectivity[node.id] : null;
                 final statusRole = ok == null
                     ? s.neutral
                     : ok
@@ -636,110 +638,124 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
                     : ok
                     ? '已连接'
                     : '不可达';
-                return Container(
-                  margin: EdgeInsets.only(bottom: m.kSpace8),
-                  decoration: AppCard.glassDecoration(context, borderRadius: m.radius12),
-                  child: ClipRRect(
-                    borderRadius: m.radius12,
-                    child: Row(
-                      children: [
-                        // Container(width: m.kSpace4, height: scaleH(72), color: statusRole.color),
-                        Expanded(
-                          child: ListTile(
-                            title: Row(
-                              children: [
-                                Expanded(child: Text(node.name)),
-                                Container(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: m.kSpace8,
-                                    vertical: m.kSpace2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: statusRole.container,
-                                    borderRadius: m.radius999,
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Container(
-                                        width: m.kSpace6,
-                                        height: m.kSpace6,
-                                        decoration: BoxDecoration(
-                                          color: statusRole.color,
-                                          shape: BoxShape.circle,
-                                        ),
+                final lanUrl = (node.lanApiBaseUrl ?? '').trim();
+                final wanActive = service.isNodeBaseActive(node, node.apiBaseUrl);
+                final lanActive =
+                    lanUrl.isNotEmpty && service.isNodeBaseActive(node, lanUrl);
+                final errorText = enabled
+                    ? (service.nodeConnectivityError[node.id] ?? '')
+                    : '';
+                return Opacity(
+                  // 已禁用节点整项置灰，但仍保留开关 / 编辑 / 删除入口便于恢复。
+                  opacity: enabled ? 1 : 0.5,
+                  child: Container(
+                    margin: EdgeInsets.only(bottom: m.kSpace8),
+                    decoration: AppCard.glassDecoration(context, borderRadius: m.radius12),
+                    child: ClipRRect(
+                      borderRadius: m.radius12,
+                      child: Row(
+                        children: [
+                          // Container(width: m.kSpace4, height: scaleH(72), color: statusRole.color),
+                          Expanded(
+                            child: ListTile(
+                              title: Row(
+                                children: [
+                                  Expanded(child: Text(node.name)),
+                                  if (enabled)
+                                    Container(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: m.kSpace8,
+                                        vertical: m.kSpace2,
                                       ),
-                                      SizedBox(width: m.kSpace4),
-                                      Text(
-                                        statusLabel,
-                                        style: AppTextStyles.role(
-                                          context,
-                                          fontSize: m.fontSize12,
-                                          weight: FontWeight.w600,
-                                          color: statusRole.onContainer,
-                                        ),
+                                      decoration: BoxDecoration(
+                                        color: statusRole.container,
+                                        borderRadius: m.radius999,
                                       ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '外网: ${node.apiBaseUrl}',
-                                  style: AppTextStyles.role(
-                                    context,
-                                    fontSize: m.fontSize12,
-                                    color: s.textSecondary,
-                                  ),
-                                ),
-                                if (node.lanApiBaseUrl != null && node.lanApiBaseUrl!.isNotEmpty)
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Container(
+                                            width: m.kSpace6,
+                                            height: m.kSpace6,
+                                            decoration: BoxDecoration(
+                                              color: statusRole.color,
+                                              shape: BoxShape.circle,
+                                            ),
+                                          ),
+                                          SizedBox(width: m.kSpace4),
+                                          Text(
+                                            statusLabel,
+                                            style: AppTextStyles.role(
+                                              context,
+                                              fontSize: m.fontSize12,
+                                              weight: FontWeight.w600,
+                                              color: statusRole.onContainer,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              subtitle: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
                                   Text(
-                                    '内网: ${node.lanApiBaseUrl}',
+                                    '外网: ${node.apiBaseUrl}',
                                     style: AppTextStyles.role(
                                       context,
                                       fontSize: m.fontSize12,
-                                      color: s.info.color,
+                                      weight: wanActive ? FontWeight.w600 : FontWeight.w400,
+                                      color: wanActive ? s.accent : s.textSecondary,
                                     ),
                                   ),
-                                // 连通失败时给出原因（授权码错误 / 不可达 / 已禁用）
-                                if (ok == false)
-                                  Text(
-                                    service.nodeConnectivityError[node.id] ?? '',
-                                    style: AppTextStyles.role(
-                                      context,
-                                      fontSize: m.fontSize12,
-                                      color: s.danger.color,
+                                  if (lanUrl.isNotEmpty)
+                                    Text(
+                                      '内网: $lanUrl',
+                                      style: AppTextStyles.role(
+                                        context,
+                                        fontSize: m.fontSize12,
+                                        weight: lanActive ? FontWeight.w600 : FontWeight.w400,
+                                        color: lanActive ? s.accent : s.textSecondary,
+                                      ),
                                     ),
+                                  // 连通失败时给出原因（授权码错误 / 不可达）
+                                  if (ok == false && errorText.isNotEmpty)
+                                    Text(
+                                      errorText,
+                                      style: AppTextStyles.role(
+                                        context,
+                                        fontSize: m.fontSize12,
+                                        color: s.danger.color,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              // 内容行数会随错误提示变化，交由 ListTile 自适应高度
+                              isThreeLine: false,
+                              leading: AppSwitch(
+                                value: node.enabled,
+                                onChanged: (v) => service.setRemoteNodeEnabled(node.id, v),
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    icon: DrawIcon(StrokeIcons.edit),
+                                    onPressed: () => _showNodeEditor(initial: node),
+                                    iconSize: m.iconSize18,
                                   ),
-                              ],
-                            ),
-                            // 内容行数会随错误提示变化，交由 ListTile 自适应高度
-                            isThreeLine: false,
-                            leading: AppSwitch(
-                              value: node.enabled,
-                              onChanged: (v) => service.setRemoteNodeEnabled(node.id, v),
-                            ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  icon: DrawIcon(StrokeIcons.edit),
-                                  onPressed: () => _showNodeEditor(initial: node),
-                                  iconSize: m.iconSize18,
-                                ),
-                                IconButton(
-                                  icon: DrawIcon(StrokeIcons.deleteOutline),
-                                  onPressed: () => service.removeRemoteNode(node.id),
-                                  iconSize: m.iconSize18,
-                                ),
-                              ],
+                                  IconButton(
+                                    icon: DrawIcon(StrokeIcons.deleteOutline),
+                                    onPressed: () => service.removeRemoteNode(node.id),
+                                    iconSize: m.iconSize18,
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 );

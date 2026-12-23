@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/services/node/embedded_node_edition.dart';
 import 'package:slime_works/core/services/node/embedded_node_manager.dart';
+import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/pages/settings/components/embedded_node_section.dart';
@@ -199,6 +200,71 @@ void main() {
     await _settle(tester);
     expect(find.text('内嵌节点'), findsNothing);
     expect(find.text('无头模式'), findsOneWidget);
+  });
+
+  test('节点当前使用地址默认内网优先，禁用后不高亮', () {
+    const enabled = NodeEndpoint(
+      id: 'n1',
+      name: '节点',
+      apiBaseUrl: 'https://wan.example.com',
+      lanApiBaseUrl: 'http://10.0.0.2:17888',
+    );
+    expect(service.activeBaseUrlFor(enabled), 'http://10.0.0.2:17888');
+    expect(service.isNodeBaseActive(enabled, 'http://10.0.0.2:17888/'), isTrue);
+    expect(service.isNodeBaseActive(enabled, 'https://wan.example.com'), isFalse);
+    final disabled = enabled.copyWith(enabled: false);
+    expect(service.activeBaseUrlFor(disabled), isNull);
+    expect(service.isNodeBaseActive(disabled, 'http://10.0.0.2:17888'), isFalse);
+  });
+
+  testWidgets('远程节点仅高亮当前应用地址，禁用节点整项置灰且不显示不可达', (tester) async {
+    final tabService = _FakeSettingsService();
+    tabService.remoteNodes.addAll([
+      const NodeEndpoint(
+        id: 'enabled-node',
+        name: '启用节点',
+        apiBaseUrl: 'https://wan.example.com',
+        lanApiBaseUrl: 'http://10.0.0.2:17888',
+      ),
+      const NodeEndpoint(
+        id: 'disabled-node',
+        name: '禁用节点',
+        apiBaseUrl: 'https://wan2.example.com',
+        enabled: false,
+      ),
+    ]);
+    tabService.nodeConnectivity['disabled-node'] = false;
+    tabService.nodeConnectivityError['disabled-node'] = '节点已禁用';
+    final getIt = GetIt.instance;
+    await getIt.reset();
+    getIt.registerSingleton<NodeSettingsService>(tabService);
+    addTearDown(getIt.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: const Scaffold(body: NodeSettingsTab()),
+      ),
+    );
+    await _settle(tester);
+
+    expect(find.text('不可达'), findsNothing);
+    expect(find.text('节点已禁用'), findsNothing);
+    final lanText = tester.widget<Text>(
+      find.text('内网: http://10.0.0.2:17888'),
+    );
+    final wanText = tester.widget<Text>(
+      find.text('外网: https://wan.example.com'),
+    );
+    expect(lanText.style?.fontWeight, FontWeight.w600);
+    expect(wanText.style?.fontWeight, FontWeight.w400);
+    final disabledOpacity = tester.widget<Opacity>(
+      find.ancestor(
+        of: find.text('禁用节点'),
+        matching: find.byType(Opacity),
+      ).first,
+    );
+    expect(disabledOpacity.opacity, 0.5);
   });
 
   testWidgets('内嵌版设置页展示内嵌节点区块并隐藏旧版无头退出入口', (tester) async {
