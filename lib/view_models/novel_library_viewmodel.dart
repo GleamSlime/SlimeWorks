@@ -21,6 +21,7 @@ import 'package:slime_works/core/services/node/novel_search_node_service.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/novel_cover_cache_service.dart';
 import 'package:slime_works/core/services/novel_detection_service.dart';
+import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/services/ollama/ollama_models.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -421,19 +422,29 @@ class NovelLibraryViewModel extends BaseViewModel
   }
 
   bool isRemoteNovel(String novelId) {
-    return remoteNovelNodeId.containsKey(novelId);
+    return remoteNovelNodeId.containsKey(novelId) ||
+        parseRemoteNovelId(novelId) != null;
   }
 
   String? getNovelNodeName(String novelId) {
-    return remoteNovelNodeName[novelId];
+    final mapped = remoteNovelNodeName[novelId];
+    if (mapped != null) return mapped;
+    // 最近阅读缓存可能先于远程列表恢复，映射表尚未补齐时回退解析合成 ID，
+    // 避免远程未缓存书籍被误判成本地书交给本地阅读器报文件不存在。
+    final remote = parseRemoteNovelId(novelId);
+    if (remote == null) return null;
+    for (final node in nodeSettingsService.dataRemoteNodes) {
+      if (node.id == remote.nodeId) return node.name;
+    }
+    return remote.nodeId;
   }
 
   String? getRemoteNodeId(String novelId) {
-    return remoteNovelNodeId[novelId];
+    return remoteNovelNodeId[novelId] ?? parseRemoteNovelId(novelId)?.nodeId;
   }
 
   String? getRemoteRawNovelId(String novelId) {
-    return remoteNovelRawId[novelId];
+    return remoteNovelRawId[novelId] ?? parseRemoteNovelId(novelId)?.rawId;
   }
 
   bool isRemoteFolderId(String folderId) {

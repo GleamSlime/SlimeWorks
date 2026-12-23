@@ -218,6 +218,13 @@ void main() {
         expect(vm.getNovelNodeName('ghost'), isNull);
         expect(vm.getRemoteNodeId('ghost'), isNull);
         expect(vm.getRemoteRawNovelId('ghost'), isNull);
+        // 映射表尚未恢复（如最近阅读缓存先命中）时仍按合成 ID 识别远程书，
+        // 不能退回本地阅读器导致未缓存远程书报文件不存在。
+        const unmapped = 'remote:node-a:from-cache';
+        expect(vm.isRemoteNovel(unmapped), isTrue);
+        expect(vm.getRemoteNodeId(unmapped), 'node-a');
+        expect(vm.getRemoteRawNovelId(unmapped), 'from-cache');
+        expect(vm.getNovelNodeName(unmapped), '节点A');
       },
     );
 
