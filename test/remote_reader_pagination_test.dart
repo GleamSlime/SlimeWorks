@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart'
+    as fwfh_core;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1241,7 +1243,12 @@ void main() {
     var found = false;
     for (var page = 1; page < pages; page++) {
       await _tapReader(tester, _phoneSize.width * 0.9);
-      if (find.byType(ReaderAnnotationMark).evaluate().isNotEmpty) {
+      final annotated = find.byWidgetPredicate(
+        (widget) =>
+            widget is fwfh_core.HtmlWidget &&
+            widget.html.contains('slime-annotation:remote-page-ann'),
+      );
+      if (annotated.evaluate().isNotEmpty) {
         found = true;
         break;
       }

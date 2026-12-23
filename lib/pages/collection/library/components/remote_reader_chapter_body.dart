@@ -252,21 +252,14 @@ class ReaderAnnotatedHtmlBodyState extends State<ReaderAnnotatedHtmlBody> {
         child: HtmlWidget(
           widget.html,
           textStyle: widget.textStyle,
-          customWidgetBuilder: (element) {
-            final id = element.attributes['data-reader-annotation'];
-            if (id == null) return null;
-            final annotation = widget.controller
-                .forChapter(widget.chapterIndex)
-                .where((item) => item.id == id)
-                .firstOrNull;
-            if (annotation == null) return null;
-            return InlineCustomWidget(
-              child: ReaderAnnotationMark(
-                annotation: annotation,
-                text: element.text,
-                onTap: () => widget.controller.activateAnnotation(annotation),
-              ),
+          onTapUrl: (url) {
+            final annotation = readerAnnotationFromHref(
+              url,
+              widget.controller.forChapter(widget.chapterIndex),
             );
+            if (annotation == null) return false;
+            widget.controller.activateAnnotation(annotation);
+            return true;
           },
           customStylesBuilder: (element) {
             return readerHtmlBlockStyles(
@@ -413,21 +406,13 @@ Widget buildRemoteChapterBody(
             annotatedHtml,
             // 字号/行距由阅读设置面板的用户取值覆盖，字族仍要从角色层拿
             textStyle: textStyle,
-            customWidgetBuilder: (element) {
-              final id = element.attributes['data-reader-annotation'];
-              if (id == null || annotationController == null) return null;
-              final annotation = annotations
-                  .where((item) => item.id == id)
-                  .firstOrNull;
-              if (annotation == null) return null;
-              return InlineCustomWidget(
-                child: ReaderAnnotationMark(
-                  annotation: annotation,
-                  text: element.text,
-                  onTap: () =>
-                      annotationController.activateAnnotation(annotation),
-                ),
-              );
+            onTapUrl: (url) {
+              final annotation = readerAnnotationFromHref(url, annotations);
+              if (annotation == null || annotationController == null) {
+                return false;
+              }
+              annotationController.activateAnnotation(annotation);
+              return true;
             },
             customStylesBuilder: (element) {
               return readerHtmlBlockStyles(

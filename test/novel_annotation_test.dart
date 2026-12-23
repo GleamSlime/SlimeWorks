@@ -4,6 +4,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
+import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart'
+    as fwfh_core;
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/core/services/novel_annotation_repository.dart';
@@ -647,7 +650,10 @@ void main() {
     for (var page = 0; page < content.pageCount; page++) {
       pageView.controller!.jumpToPage(page);
       await tester.pumpAndSettle();
-      if (find.byType(ReaderAnnotationMark).evaluate().isNotEmpty) {
+      final annotated = find.byWidgetPredicate(
+        (w) => w is HtmlWidget && w.html.contains('slime-annotation:last-page'),
+      );
+      if (annotated.evaluate().isNotEmpty) {
         found = true;
         break;
       }
@@ -700,7 +706,16 @@ void main() {
       designSize: const Size(390, 844),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(ReaderAnnotationMark), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (w) =>
+            (w is HtmlWidget &&
+                w.html.contains('slime-annotation:remote-page')) ||
+            (w is fwfh_core.HtmlWidget &&
+                w.html.contains('slime-annotation:remote-page')),
+      ),
+      findsOneWidget,
+    );
     await unmountPage(tester);
   });
 
@@ -1307,8 +1322,13 @@ void main() {
     await tester.pump();
 
     expect(find.byType(CustomScrollView), findsOneWidget);
-    expect(find.byType(ReaderAnnotationMark), findsOneWidget);
-    await tester.tap(find.text('标记'));
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is HtmlWidget && w.html.contains('slime-annotation:'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('标记', findRichText: true));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('虚拟正文想法'), findsOneWidget);
@@ -1386,9 +1406,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
 
-    final mark = find.byType(ReaderAnnotationMark);
-    expect(mark, findsOneWidget);
-    final rect = tester.getRect(mark);
+    final target = find.text('target', findRichText: true);
+    expect(target, findsOneWidget);
+    final rect = tester.getRect(target);
     expect(rect.top, greaterThanOrEqualTo(0));
     expect(rect.bottom, lessThanOrEqualTo(900));
     await unmountPage(tester);

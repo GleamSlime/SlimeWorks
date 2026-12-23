@@ -541,6 +541,8 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
         return ReaderImmersiveSystemUi(
           immersive: _isImmersive.value,
           child: Scaffold(
+            // 写想法等弹层弹出键盘时不压缩正文高度，避免重新分页导致页码跳动。
+            resizeToAvoidBottomInset: false,
             body: GestureDetector(
               behavior: HitTestBehavior.translucent,
               onTap: _scheduleImmersiveMode,
@@ -740,6 +742,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     // 不再额外占一条左侧栏，正文可以铺满整个内容区。
     return Scaffold(
       backgroundColor: _readerBgColor,
+      resizeToAvoidBottomInset: false,
       body: Row(
         children: [
           Expanded(

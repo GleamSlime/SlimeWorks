@@ -747,7 +747,9 @@ class ReaderContentState extends State<ReaderContent> {
             curve: Curves.easeOutCubic,
           );
         }
-        _pendingAnnotationAnchorId = null;
+        if (_pendingAnnotationAnchorId != null && mounted) {
+          setState(() => _pendingAnnotationAnchorId = null);
+        }
       });
     }
     widget.annotationController?.jumpTarget.value = null;
@@ -1568,6 +1570,18 @@ class ReaderContentState extends State<ReaderContent> {
                                 ),
                                 onTapUrl: (url) {
                                   try {
+                                    final annotation =
+                                        widget.annotationController == null
+                                        ? null
+                                        : readerAnnotationFromHref(
+                                            url,
+                                            _currentAnnotations(),
+                                          );
+                                    if (annotation != null) {
+                                      widget.annotationController!
+                                          .activateAnnotation(annotation);
+                                      return true;
+                                    }
                                     final uri = Uri.tryParse(url);
                                     final path = uri?.path ?? url;
                                     final basename =
@@ -1634,23 +1648,20 @@ class ReaderContentState extends State<ReaderContent> {
                                   return null;
                                 },
                                 customWidgetBuilder: (element) {
-                                  final annotationId = element
-                                      .attributes['data-reader-annotation'];
+                                  // 仅跳转目标临时用真实标记做滚动锚点；其余批注走普通文本，
+                                  // 保持 SelectionArea 偏移与正文一致。
+                                  final annotationId =
+                                      element.attributes['data-reader-annotation'];
                                   if (annotationId != null &&
+                                      annotationId == _pendingAnnotationAnchorId &&
                                       widget.annotationController != null) {
                                     final annotation = _currentAnnotations()
-                                        .where(
-                                          (item) => item.id == annotationId,
-                                        )
+                                        .where((item) => item.id == annotationId)
                                         .firstOrNull;
                                     if (annotation != null) {
                                       return InlineCustomWidget(
                                         child: ReaderAnnotationMark(
-                                          key:
-                                              _pendingAnnotationAnchorId ==
-                                                  annotation.id
-                                              ? _annotationTargetKey
-                                              : null,
+                                          key: _annotationTargetKey,
                                           annotation: annotation,
                                           text: element.text,
                                           onTap: () => widget
@@ -2116,6 +2127,13 @@ class ReaderContentState extends State<ReaderContent> {
                   lineHeight,
                 ),
                 onTapUrl: (url) {
+                  final annotation = widget.annotationController == null
+                      ? null
+                      : readerAnnotationFromHref(url, _currentAnnotations());
+                  if (annotation != null) {
+                    widget.annotationController!.activateAnnotation(annotation);
+                    return true;
+                  }
                   final uri = Uri.tryParse(url);
                   final basename = (uri?.path ?? url).split('/').last;
                   final target = controller.chapters.indexWhere(
@@ -2149,27 +2167,6 @@ class ReaderContentState extends State<ReaderContent> {
                   return null;
                 },
                 customWidgetBuilder: (element) {
-                  final annotationId =
-                      element.attributes['data-reader-annotation'];
-                  if (annotationId != null &&
-                      widget.annotationController != null) {
-                    final annotation = _currentAnnotations()
-                        .where((item) => item.id == annotationId)
-                        .firstOrNull;
-                    if (annotation != null) {
-                      return InlineCustomWidget(
-                        child: ReaderAnnotationMark(
-                          key: _pendingAnnotationAnchorId == annotation.id
-                              ? _annotationTargetKey
-                              : null,
-                          annotation: annotation,
-                          text: element.text,
-                          onTap: () => widget.annotationController!
-                              .activateAnnotation(annotation),
-                        ),
-                      );
-                    }
-                  }
                   if (element.localName == 'mark_selected') {
                     return Container(
                       key: _searchTargetKey,
@@ -2568,6 +2565,13 @@ class ReaderContentState extends State<ReaderContent> {
       annotatedHtml,
       onTapUrl: (url) {
         try {
+          final annotation = widget.annotationController == null
+              ? null
+              : readerAnnotationFromHref(url, _currentAnnotations());
+          if (annotation != null) {
+            widget.annotationController!.activateAnnotation(annotation);
+            return true;
+          }
           final uri = Uri.tryParse(url);
           final path = uri?.path ?? url;
           final basename =
@@ -2606,25 +2610,6 @@ class ReaderContentState extends State<ReaderContent> {
         return null;
       },
       customWidgetBuilder: (element) {
-        final annotationId = element.attributes['data-reader-annotation'];
-        if (annotationId != null && widget.annotationController != null) {
-          final annotation = _currentAnnotations()
-              .where((item) => item.id == annotationId)
-              .firstOrNull;
-          if (annotation != null) {
-            return InlineCustomWidget(
-              child: ReaderAnnotationMark(
-                key: _pendingAnnotationAnchorId == annotation.id
-                    ? _annotationTargetKey
-                    : null,
-                annotation: annotation,
-                text: element.text,
-                onTap: () =>
-                    widget.annotationController!.activateAnnotation(annotation),
-              ),
-            );
-          }
-        }
         final s = AppSemantic.of(context);
         final m = AppTheme.metrics;
         // 处理选中的搜索结果高亮

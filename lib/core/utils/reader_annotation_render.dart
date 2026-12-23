@@ -5,6 +5,29 @@ import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:slime_works/core/services/novel_annotation.dart';
 
+const readerAnnotationHrefPrefix = 'slime-annotation:';
+
+String readerAnnotationHref(String id) =>
+    '$readerAnnotationHrefPrefix${Uri.encodeComponent(id)}';
+
+NovelAnnotation? readerAnnotationFromHref(
+  String href,
+  List<NovelAnnotation> annotations,
+) {
+  if (!href.startsWith(readerAnnotationHrefPrefix)) return null;
+  final raw = href.substring(readerAnnotationHrefPrefix.length);
+  String id;
+  try {
+    id = Uri.decodeComponent(raw);
+  } catch (_) {
+    id = raw;
+  }
+  for (final annotation in annotations) {
+    if (annotation.id == id) return annotation;
+  }
+  return null;
+}
+
 String readerHtmlVisibleText(String html) {
   return _readerVisibleTextOf(html_parser.parseFragment(html));
 }
@@ -396,7 +419,13 @@ String applyReaderAnnotationsToHtml(
       span.attributes['data-reader-annotation-kind'] = active.kind.wireName;
       span.attributes['style'] = _annotationCss(active);
       span.append(dom.Text(text));
-      replacement.append(span);
+      // 用普通文本 + 链接包裹渲染批注：自定义 WidgetSpan 会把正文替换成一个占位符，
+      // 导致后续 SelectionArea 偏移与正文长度不一致，再次划线时选中的内容发生错位。
+      final link = dom.Element.tag('a');
+      link.attributes['href'] = readerAnnotationHref(active.id);
+      link.attributes['style'] = 'color: inherit; text-decoration: none;';
+      link.append(span);
+      replacement.append(link);
     }
     node.replaceWith(replacement);
   }
