@@ -500,7 +500,7 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
               const Spacer(),
               if (history.isNotEmpty)
                 TextButton(
-                  onPressed: _viewModel.librarySearchHistory.clear,
+                  onPressed: _viewModel.clearLibrarySearchHistory,
                   child: const Text('清空'),
                 ),
             ],

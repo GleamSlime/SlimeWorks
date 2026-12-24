@@ -24,6 +24,9 @@ abstract final class NodeActions {
   static const String getNovelReadingStats = 'get_novel_reading_stats';
   static const String recommendNovels = 'recommend_novels';
   static const String listSmartFolders = 'list_smart_folders';
+  static const String getNovelSearchHistory = 'get_novel_search_history';
+  static const String addNovelSearchHistory = 'add_novel_search_history';
+  static const String clearNovelSearchHistory = 'clear_novel_search_history';
   static const String getMediaCollectionItems = 'get_media_collection_items';
   static const String checkMediaPathsExist = 'check_media_paths_exist';
   static const String scanMediaFolders = 'scan_media_folders';
@@ -186,6 +189,8 @@ abstract final class NodeActionTimeouts {
       NodeActions.saveNovelTagRule,
       NodeActions.deleteNovelTagRule,
       NodeActions.startNovelTagScan,
+      NodeActions.addNovelSearchHistory,
+      NodeActions.clearNovelSearchHistory,
     };
     if (sensitiveActions.contains(action)) return true;
     if (action.startsWith('ledger_')) {

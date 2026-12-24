@@ -22,6 +22,9 @@ pub async fn try_handle(action: &str, params: &Value) -> Option<Result<Value, St
     if let Some(result) = novel_tags::try_handle(action, params).await {
         return Some(result);
     }
+    if let Some(result) = super::library_search_history::try_handle(action, params).await {
+        return Some(result);
+    }
     match action {
         "get_novel_details" => Some(handle_get_novel_details(params).await),
         "add_novel_reading_seconds" => Some(handle_add_reading_seconds(params).await),

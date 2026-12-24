@@ -22,6 +22,7 @@ import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/novel_cover_cache_service.dart';
 import 'package:slime_works/core/services/novel_detection_service.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
+import 'package:slime_works/core/services/novel_search_history_store.dart';
 import 'package:slime_works/core/services/ollama/ollama_models.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -91,6 +92,11 @@ class NovelLibraryViewModel extends BaseViewModel
   @override
   final NodeSettingsService nodeSettingsService = getIt<NodeSettingsService>();
   Worker? _nodeMutationWorker;
+
+  late final NovelSearchHistoryStore _searchHistoryStore =
+      NovelSearchHistoryStore(nodeService: nodeSettingsService);
+  Future<void> _searchHistoryWriteQueue = Future<void>.value();
+  int _searchHistoryLoadGeneration = 0;
 
   /// mutation tick 整轮重拉的防抖窗口：一次导入/批量操作会连发多个 tick，
   /// 2s 内的变更合并成一次刷新，避免 N 个事件 × N 个节点的整轮重付。
@@ -936,15 +942,62 @@ class NovelLibraryViewModel extends BaseViewModel
       .map((item) => item.metadata)
       .toList(growable: false);
 
+  String? _remoteSearchHistoryNodeId() {
+    if (!nodeSettingsService.isRemoteMode) return null;
+    final nodeId = nodeSettingsService.activeNodeId.value.trim();
+    return nodeId.isEmpty ? null : nodeId;
+  }
+
+  /// 从当前节点模式对应存储加载书库搜索历史；远程节点让同节点设备共享。
+  Future<void> _reloadLibrarySearchHistory() async {
+    final generation = ++_searchHistoryLoadGeneration;
+    final remoteNodeId = _remoteSearchHistoryNodeId();
+    try {
+      final items = await _searchHistoryStore.load(remoteNodeId: remoteNodeId);
+      if (isClosed || generation != _searchHistoryLoadGeneration) return;
+      librarySearchHistory.assignAll(items);
+    } catch (error) {
+      _logger.log('读取书库搜索历史失败: $error', name: '书库');
+    }
+  }
+
+  void _enqueueSearchHistoryWrite(Future<void> Function() task) {
+    _searchHistoryWriteQueue = _searchHistoryWriteQueue.then((_) async {
+      try {
+        await task();
+      } catch (error) {
+        _logger.log('保存书库搜索历史失败: $error', name: '书库');
+      }
+    });
+  }
+
   /// 把关键词写入搜索历史（搜索页提交/打开结果时调用）。
   void recordLibrarySearchHistory(String value) {
     final query = value.trim();
     if (query.isEmpty) return;
     librarySearchHistory.remove(query);
     librarySearchHistory.insert(0, query);
-    if (librarySearchHistory.length > 20) {
-      librarySearchHistory.removeRange(20, librarySearchHistory.length);
+    if (librarySearchHistory.length > NovelSearchHistoryStore.limit) {
+      librarySearchHistory.removeRange(
+        NovelSearchHistoryStore.limit,
+        librarySearchHistory.length,
+      );
     }
+    _searchHistoryLoadGeneration++;
+    final remoteNodeId = _remoteSearchHistoryNodeId();
+    _enqueueSearchHistoryWrite(
+      () => _searchHistoryStore.add(query, remoteNodeId: remoteNodeId),
+    );
+  }
+
+  /// 清空书库搜索历史，并同步到当前节点存储。
+  void clearLibrarySearchHistory() {
+    librarySearchHistory.clear();
+    _searchHistoryLoadGeneration++;
+    final remoteNodeId = _remoteSearchHistoryNodeId();
+    _enqueueSearchHistoryWrite(
+      () => _searchHistoryStore.clear(remoteNodeId: remoteNodeId),
+    );
   }
 
   int get selectedLibrarySearchIndex {
@@ -1176,12 +1229,16 @@ class NovelLibraryViewModel extends BaseViewModel
     _installDataHooks();
     _activeNodeWorker ??= ever<String>(nodeSettingsService.activeNodeId, (_) {
       unawaited(refreshNovelAiTasks());
+      _searchHistoryLoadGeneration++;
+      librarySearchHistory.clear();
+      unawaited(_reloadLibrarySearchHistory());
     });
     if (getIt.isRegistered<NovelImportTaskAdapter>()) {
       _importTaskAdapter = getIt<NovelImportTaskAdapter>();
       _importTaskAdapter!.attach(this);
     }
     unawaited(restoreRecentReadingCache());
+    unawaited(_reloadLibrarySearchHistory());
   }
 
   @override
