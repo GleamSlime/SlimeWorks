@@ -76,7 +76,7 @@ class _FeedbackToastCardState extends State<FeedbackToastCard> {
         },
         child: GlassSurface(
           borderRadius: m.radiusCard,
-          padding: EdgeInsets.fromLTRB(m.kSpace12, m.kSpace10, m.kSpace8, m.kSpace10),
+          padding: EdgeInsets.fromLTRB(m.kSpace12, m.kSpace6, m.kSpace8, m.kSpace6),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
