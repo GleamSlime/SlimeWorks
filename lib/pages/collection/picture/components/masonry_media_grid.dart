@@ -316,6 +316,12 @@ class MasonryMediaGridState extends State<MasonryMediaGrid> {
     }
 
     final isHighlighted = item.id == _highlightId;
+    final remoteNodeId =
+        widget.isRemote
+            ? widget.viewModel.getRemoteNodeId(widget.collectionId)
+            : null;
+    final canSubtitle =
+        (isVideo || isAudio) && (!widget.isRemote || remoteNodeId != null);
     final tile = MediaItemTile(
       key: tileKey,
       item: item,
@@ -369,21 +375,23 @@ class MasonryMediaGridState extends State<MasonryMediaGrid> {
       onSaveToGallery: (PlatformUtil.isMobile && !isVideo && !isAudio && !isBook)
           ? () => saveToGallery(context, fullSource)
           : null,
-      // 识别字幕只对本地音视频开放：远程集合里的 filePath 是节点侧路径，本机读不到
-      onRecognizeSubtitle: (!widget.isRemote && (isVideo || isAudio))
+      // 远程音视频的识别/翻译在节点执行，任务状态由全局任务坞轮询节点回传
+      onRecognizeSubtitle: canSubtitle
           ? (language) => recognizeSubtitleAction(
               context,
               filePath: item.filePath,
               displayName: item.title,
               language: language,
+              nodeId: remoteNodeId,
             )
           : null,
       // 翻译走同名 .srt，字幕还不存在时由动作内部提示"请先识别字幕"
-      onTranslateSubtitle: (!widget.isRemote && (isVideo || isAudio))
+      onTranslateSubtitle: canSubtitle
           ? () => translateSubtitleAction(
               context,
               filePath: item.filePath,
               displayName: item.title,
+              nodeId: remoteNodeId,
             )
           : null,
     );

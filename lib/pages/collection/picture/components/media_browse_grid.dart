@@ -6,6 +6,7 @@ import 'package:get/get.dart';
 
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/index.dart';
+import 'package:slime_works/core/services/asr/subtitle_action.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/pages/collection/picture/components/media_collection_card.dart';
@@ -361,6 +362,10 @@ class _MediaBrowseGridViewState extends State<MediaBrowseGridView> {
     bool isSelected,
   ) {
     final isRemote = data.isRemote;
+    final remoteNodeId = isRemote ? vm.getRemoteNodeId(collection.id) : null;
+    final rawRemoteId =
+        isRemote ? vm.getRemoteRawCollectionId(collection.id) : null;
+    final canSubtitle = !isRemote || remoteNodeId != null;
     final card = MediaCollectionCard(
       collection: collection,
       coverSource: data.coverSource,
@@ -417,6 +422,25 @@ class _MediaBrowseGridViewState extends State<MediaBrowseGridView> {
           ? () => widget.onDeleteNodeLocalFilesForCollection(
               collection.id,
               collection.title,
+            )
+          : null,
+      onRecognizeSubtitles: canSubtitle
+          ? (language) => recognizeCollectionSubtitlesAction(
+              context,
+              collectionId: collection.id,
+              collectionTitle: collection.title,
+              language: language,
+              nodeId: remoteNodeId,
+              rawRemoteCollectionId: rawRemoteId,
+            )
+          : null,
+      onTranslateSubtitles: canSubtitle
+          ? () => translateCollectionSubtitlesAction(
+              context,
+              collectionId: collection.id,
+              collectionTitle: collection.title,
+              nodeId: remoteNodeId,
+              rawRemoteCollectionId: rawRemoteId,
             )
           : null,
       onToggleFavorite: () => vm.toggleFavorite(collection.id),

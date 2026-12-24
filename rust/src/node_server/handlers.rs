@@ -648,6 +648,17 @@ async fn dispatch_action_inner(
             .map_err(|e| format!("压缩后台任务失败: {}", e))?
         }
 
+        // ── 远程字幕后端任务 ────────────────────────────────────────────────
+        action if action.starts_with("subtitle_task_") => {
+            let action = action.to_string();
+            let params = params.clone();
+            tokio::task::spawn_blocking(move || {
+                super::subtitle_tasks::handle(&action, &params)
+            })
+            .await
+            .map_err(|e| format!("字幕任务执行失败: {}", e))?
+        }
+
         // ── Markdown 文档库 ──────────────────────────────────────────────────
         action if action.starts_with("markdown_") => {
             let action = action.to_string();

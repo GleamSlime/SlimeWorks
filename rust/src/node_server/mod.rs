@@ -3,6 +3,7 @@ mod library_search_history;
 pub mod debug_logs;
 pub mod handlers;
 mod novel_read;
+mod subtitle_tasks;
 mod node_stats;
 mod node_action_log;
 mod media_handler;

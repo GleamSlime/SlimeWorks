@@ -33,6 +33,25 @@ void main() {
     expect(options.receiveTimeout, const Duration(seconds: 20));
   });
 
+  test('远程字幕任务 action 与 Rust 分支及请求通道策略一致', () {
+    final handlers = File('rust/src/node_server/handlers.rs').readAsStringSync();
+    final subtitleSource = File('rust/src/node_server/subtitle_tasks.rs').readAsStringSync();
+    expect(handlers, contains('action.starts_with("subtitle_task_")'));
+    for (final action in <String>[
+      NodeActions.subtitleTaskStart,
+      NodeActions.subtitleTaskStatus,
+      NodeActions.subtitleTaskCancel,
+    ]) {
+      expect(subtitleSource, contains('"$action"'));
+      final options = NodeSettingsService().nodeCallOptionsForActionForTest(action);
+      expect(options, isNotNull, reason: '缺少节点调用参数: $action');
+    }
+    // 启动/取消属于控制写操作，不跨 LAN/WAN 重放；状态查询可走只读重试。
+    expect(NodeActionTimeouts.preventsFallback(NodeActions.subtitleTaskStart), isTrue);
+    expect(NodeActionTimeouts.preventsFallback(NodeActions.subtitleTaskCancel), isTrue);
+    expect(NodeActionTimeouts.preventsFallback(NodeActions.subtitleTaskStatus), isFalse);
+  });
+
   test('Markdown action 与 Rust 分发分支一致', () {
     final source = File('rust/src/node_server/handlers.rs').readAsStringSync();
     final markdownSource = File(

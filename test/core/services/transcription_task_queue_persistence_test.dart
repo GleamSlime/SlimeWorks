@@ -32,6 +32,27 @@ void main() {
     expect(prefs.getString('transcription_task_queue_v1'), '[]');
   });
 
+  test('远程节点字幕任务持久化 nodeId 并在恢复后保留', () async {
+    SharedPreferences.setMockInitialValues({});
+    final first = TranscriptionTaskQueue(autoStart: false);
+    final task = first.enqueueSubtitle(
+      mediaFilePath: '/volume/demo.mp3',
+      language: 'ko',
+      displayName: '远程音频',
+      nodeId: 'node-remote-1',
+    );
+    expect(task.isRemoteNode, isTrue);
+    await first.flushPersistence();
+
+    final restored = TranscriptionTaskQueue(autoStart: false);
+    await restored.restore();
+    expect(restored.tasks.length, 1);
+    expect(restored.tasks.single.id, task.id);
+    expect(restored.tasks.single.nodeId, 'node-remote-1');
+    expect(restored.tasks.single.isRemoteNode, isTrue);
+    expect(restored.tasks.single.language, 'ko');
+  });
+
   test('损坏的队列持久化数据被忽略且不阻塞启动', () async {
     SharedPreferences.setMockInitialValues({
       'transcription_task_queue_v1': '{broken json',

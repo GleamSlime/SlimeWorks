@@ -144,6 +144,11 @@ abstract final class NodeActions {
     compressionRemoveDirectory,
   ];
 
+  // ── 远程节点字幕识别/翻译后台任务 ──
+  static const String subtitleTaskStart = 'subtitle_task_start';
+  static const String subtitleTaskStatus = 'subtitle_task_status';
+  static const String subtitleTaskCancel = 'subtitle_task_cancel';
+
   /// 系统 Widget 统一只读快照（电力 / 米家）。
   static const String widgetGetSnapshot = 'widget_get_snapshot';
 
@@ -191,6 +196,8 @@ abstract final class NodeActionTimeouts {
       NodeActions.startNovelTagScan,
       NodeActions.addNovelSearchHistory,
       NodeActions.clearNovelSearchHistory,
+      NodeActions.subtitleTaskStart,
+      NodeActions.subtitleTaskCancel,
     };
     if (sensitiveActions.contains(action)) return true;
     if (action.startsWith('ledger_')) {
@@ -316,6 +323,22 @@ abstract final class NodeActionTimeouts {
       return Options(
         sendTimeout: const Duration(seconds: 20),
         receiveTimeout: const Duration(seconds: 60),
+      );
+    }
+    // 远程节点字幕任务：启动只做路径校验并派发后台线程，状态查询高频但轻量。
+    if (action == NodeActions.subtitleTaskStart ||
+        action == NodeActions.subtitleTaskCancel) {
+      return Options(
+        connectTimeout: const Duration(seconds: 6),
+        sendTimeout: const Duration(seconds: 12),
+        receiveTimeout: const Duration(seconds: 20),
+      );
+    }
+    if (action == NodeActions.subtitleTaskStatus) {
+      return Options(
+        connectTimeout: const Duration(seconds: 6),
+        sendTimeout: const Duration(seconds: 8),
+        receiveTimeout: const Duration(seconds: 12),
       );
     }
     // 远程拖拽导入与重扫都可能遍历数万文件并逐条入库。

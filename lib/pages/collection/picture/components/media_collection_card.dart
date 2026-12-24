@@ -6,6 +6,8 @@ import 'package:smart_context_menu/smart_context_menu.dart';
 
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/services/asr/asr_models.dart';
+import 'package:slime_works/core/services/asr/asr_settings_service.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/pages/collection/picture/components/lost_badge.dart';
@@ -38,6 +40,8 @@ class MediaCollectionCard extends StatefulWidget {
     this.onDeleteFolder,
     this.onPullToLocal,
     this.onDeleteNodeFiles,
+    this.onRecognizeSubtitles,
+    this.onTranslateSubtitles,
     this.hoverCoverSources,
     this.onHoverEnter,
     this.onRequestVideoFrame,
@@ -83,6 +87,12 @@ class MediaCollectionCard extends StatefulWidget {
 
   /// 删除节点本地文件回调（仅远程集合时有意义）。
   final VoidCallback? onDeleteNodeFiles;
+
+  /// 批量识别集合音视频字幕；语言代码同 `kAsrLanguages`。
+  final void Function(String language)? onRecognizeSubtitles;
+
+  /// 批量翻译集合已有字幕为中文。
+  final VoidCallback? onTranslateSubtitles;
 
   /// 悬停预览封面列表，可为空或 null。
   final List<String?>? hoverCoverSources;
@@ -241,6 +251,32 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
             onTap: widget.onSimilarSearch!,
           ),
         ),
+      if (widget.onRecognizeSubtitles != null)
+        SmartContextMenuItem.submenu(
+          id: 'recognize_subtitles',
+          title: '识别字幕',
+          leading: buildMediaCardMenuLeading(
+            StrokeIcons.recordVoiceOver,
+            color: AppSemantic.of(context).textPrimary,
+          ),
+          titleStyle: buildMediaCardMenuTitleStyle(
+            context,
+            color: AppSemantic.of(context).textPrimary,
+          ),
+          padding: kMediaCardMenuItemPadding,
+          childrenGap: kMediaCardMenuItemChildrenGap,
+          children: _subtitleLanguageItems(),
+        ),
+      if (widget.onTranslateSubtitles != null)
+        buildMediaCardMenuAction(
+          context,
+          MediaCardMenuAction(
+            id: 'translate_subtitles',
+            label: '翻译字幕为中文',
+            icon: StrokeIcons.translate,
+            onTap: widget.onTranslateSubtitles!,
+          ),
+        ),
       if (widget.isRemote && widget.onPullToLocal != null)
         buildMediaCardMenuAction(
           context,
@@ -293,6 +329,27 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
             icon: StrokeIcons.cloudOff,
             destructive: true,
             onTap: widget.onDeleteNodeFiles!,
+          ),
+        ),
+    ];
+  }
+
+  /// 识别字幕的语言子菜单，选中态取全局默认识别语言。
+  List<SmartContextMenuItem> _subtitleLanguageItems() {
+    final asr = getIt.isRegistered<AsrSettingsService>()
+        ? getIt<AsrSettingsService>()
+        : null;
+    final preferred = asr?.defaultLanguage.value;
+    return [
+      for (final option in kAsrLanguages)
+        buildMediaCardMenuAction(
+          context,
+          MediaCardMenuAction(
+            id: 'language_${option.code}',
+            label: option.label,
+            icon: StrokeIcons.translate,
+            selected: option.code == preferred,
+            onTap: () => widget.onRecognizeSubtitles?.call(option.code),
           ),
         ),
     ];

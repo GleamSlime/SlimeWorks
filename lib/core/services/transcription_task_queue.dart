@@ -10,6 +10,9 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/asr/asr_models.dart';
 import 'package:slime_works/core/services/asr/asr_service.dart';
 import 'package:slime_works/core/services/asr/asr_settings_service.dart';
+import 'package:slime_works/core/services/asr/subtitle_node_service.dart';
+import 'package:slime_works/core/services/asr/subtitle_node_runner.dart';
+import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_rust/rust/api/asr.dart' as asr_api;
 import 'package:slime_rust/rust/api/whisper.dart' as whisper_api;
@@ -47,6 +50,12 @@ class TranscriptionTask {
   /// 翻译任务的输入字幕路径；为空时按媒体文件同名 .srt 推导
   final String? subtitlePath;
 
+  /// 远程节点 ID；为空表示在本机执行，非空时在对应节点上识别/翻译
+  final String? nodeId;
+
+  /// 节点侧返回的远程任务编号（运行期状态，不持久化）
+  String? remoteTaskId;
+
   /// 任务状态
   final Rx<TranscriptionTaskState> state = TranscriptionTaskState.queued.obs;
 
@@ -78,11 +87,14 @@ class TranscriptionTask {
     required this.displayName,
     this.kind = SpeechJobKind.whisperCue,
     this.subtitlePath,
+    this.nodeId,
   });
 
   bool get isSubtitle => kind == SpeechJobKind.subtitle;
 
   bool get isTranslate => kind == SpeechJobKind.subtitleTranslate;
+
+  bool get isRemoteNode => nodeId != null && nodeId!.isNotEmpty;
 }
 
 /// 识别任务状态
@@ -204,6 +216,11 @@ class TranscriptionTaskQueue {
     if (kind == null) return null;
     final languageRaw = json['language'];
     final subtitleRaw = json['subtitlePath'];
+    final nodeRaw = json['nodeId'];
+    final nodeId =
+        nodeRaw is String && nodeRaw.isNotEmpty && nodeRaw.length <= 256
+        ? nodeRaw
+        : null;
     return TranscriptionTask(
       id: id,
       audioFilePath: path,
@@ -211,6 +228,7 @@ class TranscriptionTaskQueue {
       displayName: name,
       kind: kind,
       subtitlePath: subtitleRaw is String ? subtitleRaw : null,
+      nodeId: nodeId,
     );
   }
 
@@ -229,6 +247,7 @@ class TranscriptionTaskQueue {
         'displayName': task.displayName,
         'kind': task.kind.name,
         'subtitlePath': task.subtitlePath,
+        'nodeId': task.nodeId,
       });
     }
     return jsonEncode(entries);
@@ -272,13 +291,18 @@ class TranscriptionTaskQueue {
     required String mediaFilePath,
     String? language,
     required String displayName,
+    String? nodeId,
   }) {
+    final remotePrefix = nodeId != null && nodeId.isNotEmpty
+        ? '${nodeId}_'
+        : '';
     final task = TranscriptionTask(
-      id: 'srt_${mediaFilePath}_${DateTime.now().millisecondsSinceEpoch}',
+      id: 'srt_$remotePrefix${mediaFilePath}_${DateTime.now().millisecondsSinceEpoch}',
       audioFilePath: mediaFilePath,
       language: language,
       displayName: displayName,
       kind: SpeechJobKind.subtitle,
+      nodeId: nodeId,
     );
     return _enqueue(task);
   }
@@ -291,14 +315,19 @@ class TranscriptionTaskQueue {
     required String displayName,
     String? subtitlePath,
     String? language,
+    String? nodeId,
   }) {
+    final remotePrefix = nodeId != null && nodeId.isNotEmpty
+        ? '${nodeId}_'
+        : '';
     final task = TranscriptionTask(
-      id: 'tr_${subtitlePath ?? mediaFilePath}_${DateTime.now().millisecondsSinceEpoch}',
+      id: 'tr_$remotePrefix${subtitlePath ?? mediaFilePath}_${DateTime.now().millisecondsSinceEpoch}',
       audioFilePath: mediaFilePath,
       displayName: displayName,
       language: language ?? getIt<AsrSettingsService>().defaultLanguage.value,
       kind: SpeechJobKind.subtitleTranslate,
       subtitlePath: subtitlePath,
+      nodeId: nodeId,
     );
     return _enqueue(task);
   }
@@ -361,7 +390,19 @@ class TranscriptionTaskQueue {
   }
 
   void _cancelRunning(TranscriptionTask task) {
-    if (task.isSubtitle || task.isTranslate) {
+    if (task.isRemoteNode) {
+      final remoteTaskId = task.remoteTaskId;
+      task.remoteTaskId = null;
+      final nodeId = task.nodeId;
+      if (remoteTaskId != null && nodeId != null && nodeId.isNotEmpty) {
+        final service = SubtitleNodeService(getIt<NodeSettingsService>());
+        unawaited(
+          service
+              .cancel(nodeId: nodeId, taskId: remoteTaskId)
+              .catchError((_) {}),
+        );
+      }
+    } else if (task.isSubtitle || task.isTranslate) {
       task.cancelToken?.cancel('用户取消');
       if (!task.isTranslate) {
         try {
@@ -430,7 +471,8 @@ class TranscriptionTaskQueue {
     _progressTimer = null;
     task.progress.value = 0.0;
     task.indeterminate.value = false;
-    if (task.isTranslate) return;
+    // 远程节点字幕任务由轮询结果直接写入进度，不轮询本机 Rust 全局进度。
+    if (task.isTranslate || task.isRemoteNode) return;
     _progressTimer = Timer.periodic(const Duration(milliseconds: 300), (_) {
       final rawProgress = task.isSubtitle
           ? _safeAsrProgress()
@@ -479,7 +521,18 @@ class TranscriptionTaskQueue {
     _logger.info('[识别队列] 开始识别: ${task.displayName}');
 
     try {
-      if (task.isTranslate) {
+      if (task.isRemoteNode) {
+        if (task.isTranslate) {
+          await _runRemoteNodeTranslate(task);
+        } else if (task.isSubtitle) {
+          await _runRemoteNodeSubtitle(task);
+          if (task.state.value != TranscriptionTaskState.cancelled) {
+            _chainTranslateIfNeeded(task);
+          }
+        } else {
+          throw Exception('远程节点暂不支持音轨索引识别');
+        }
+      } else if (task.isTranslate) {
         await _runTranslate(task);
       } else if (task.isSubtitle) {
         await _runSubtitle(task);
@@ -622,6 +675,7 @@ class TranscriptionTaskQueue {
         language: task.language,
         kind: SpeechJobKind.subtitleTranslate,
         subtitlePath: srtPath,
+        nodeId: task.nodeId,
       ),
     );
     _logger.info('[识别队列] 已按设置串入翻译任务: $srtPath');
@@ -691,6 +745,26 @@ class TranscriptionTaskQueue {
     _logger.info(
       '[识别队列] 字幕翻译完成: ${task.displayName}, ${segments.length} 段 → ${task.outputPath}',
     );
+  }
+
+  // ── 远程节点字幕任务 ────────────────────────────────────────────────────
+
+  Future<void> _runRemoteNodeSubtitle(TranscriptionTask task) {
+    return SubtitleNodeRunner(
+      task: task,
+      service: SubtitleNodeService(getIt<NodeSettingsService>()),
+      nodeSettings: getIt<NodeSettingsService>(),
+      settings: getIt<AsrSettingsService>(),
+    ).runSubtitle();
+  }
+
+  Future<void> _runRemoteNodeTranslate(TranscriptionTask task) {
+    return SubtitleNodeRunner(
+      task: task,
+      service: SubtitleNodeService(getIt<NodeSettingsService>()),
+      nodeSettings: getIt<NodeSettingsService>(),
+      settings: getIt<AsrSettingsService>(),
+    ).runTranslate();
   }
 }
 

@@ -172,6 +172,49 @@ void main() {
     expect(renamed, 1);
   });
 
+  testWidgets('集合卡：远程集合长按提供识别与翻译字幕入口', (tester) async {
+    String? language;
+    var translateTaps = 0;
+    final card = MediaCollectionCard(
+      collection: media_api.MediaCollection(
+        id: 'remote-c-1',
+        title: '远程番剧集',
+        folderPath: '/volume/番剧集',
+        itemCount: BigInt.from(12),
+        createdAt: 0,
+        updatedAt: 0,
+      ),
+      coverSource: null,
+      isSelected: false,
+      isSelecting: false,
+      isRemote: true,
+      nodeName: '客厅节点',
+      resourceCount: 12,
+      totalSize: BigInt.zero,
+      isFavorited: false,
+      onTap: () {},
+      onLongPress: () {},
+      onRename: () {},
+      onDelete: () {},
+      onMove: () {},
+      onOpenFolder: () {},
+      onToggleFavorite: () {},
+      onRecognizeSubtitles: (code) => language = code,
+      onTranslateSubtitles: () => translateTaps++,
+    );
+    await _mount(tester, card);
+    await _openWithSecondaryClick(tester, find.byType(MediaCollectionCard));
+    await tester.tap(find.text('识别字幕').last);
+    await _settleMenuAnimation(tester);
+    expect(find.text('日语'), findsOneWidget);
+    await _tapMenuItem(tester, '日语');
+    expect(language, 'ja');
+
+    await _openWithSecondaryClick(tester, find.byType(MediaCollectionCard));
+    await _tapMenuItem(tester, '翻译字幕为中文');
+    expect(translateTaps, 1);
+  });
+
   testWidgets('集合卡：右键保留收藏与删除操作', (tester) async {
     var favoriteToggles = 0;
     var deletions = 0;
