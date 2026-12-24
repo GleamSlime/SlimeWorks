@@ -22,11 +22,14 @@ class ReaderPanelHost extends StatefulWidget {
   /// 面板切换回调，供阅读页同步常驻底栏的选中态。
   final ValueChanged<ReaderPanelKind?>? onPanelChanged;
 
-  /// 将面板类型映射为底栏选中项索引，目录/笔记/设置分别为 0/1/2。
-  static int selectedIndexFor(ReaderPanelKind? panel) => switch (panel) {
+  /// 将面板类型映射为底栏选中项索引；隐藏笔记入口时目录/设置顺移为 0/1。
+  static int selectedIndexFor(
+    ReaderPanelKind? panel, {
+    bool showNotes = true,
+  }) => switch (panel) {
     ReaderPanelKind.catalog => 0,
-    ReaderPanelKind.notes => 1,
-    ReaderPanelKind.settings => 2,
+    ReaderPanelKind.notes => showNotes ? 1 : -1,
+    ReaderPanelKind.settings => showNotes ? 2 : 1,
     _ => -1,
   };
 

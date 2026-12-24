@@ -97,9 +97,10 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   bool _allowPop = false;
   bool _leaveScheduled = false;
 
-  /// 远程书籍的离线缓存副本不在本机书库数据库中，批注读写会报书籍不存在；
-  /// 离线阅读时整组批注入口（笔记/书签/划线/写想法）一律隐藏。
+  // 离线缓存副本不在本机书库数据库中，批注读写会报书籍不存在，整组批注入口隐藏。
   bool get _annotationsEnabled => parseRemoteNovelId(novel.id) == null;
+  NovelAnnotationController? get _activeAnnotation => _annotationsEnabled ? annotationController : null;
+  VoidCallback? get _notesAction => _annotationsEnabled ? _showAnnotationPanel : null;
 
   /// 本地沉浸模式状态（替代全局 DesktopScreenProvider.mobileImmersiveMode）
   final RxBool _isImmersive = false.obs;
@@ -212,21 +213,12 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     }
   }
 
-  void _showAnnotationPanel() {
-    if (!_annotationsEnabled) return;
-    _readerPanelKey.currentState?.open(ReaderPanelKind.notes);
-  }
+  void _showAnnotationPanel() =>
+      _readerPanelKey.currentState?.open(ReaderPanelKind.notes);
 
-  int _bottomBarSelectedIndex() {
-    if (_annotationsEnabled) {
-      return ReaderPanelHost.selectedIndexFor(_activePanel);
-    }
-    return switch (_activePanel) {
-      ReaderPanelKind.catalog => 0,
-      ReaderPanelKind.settings => 1,
-      _ => -1,
-    };
-  }
+  String _chapterTitle(int index) => index >= 0 && index < controller.chapters.length
+      ? controller.chapters[index].title
+      : '第 ${index + 1} 章';
 
   void _showReaderSettingsSheet() =>
       _readerPanelKey.currentState?.open(ReaderPanelKind.settings);
@@ -261,14 +253,11 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
       controller: controller,
       currentPage: () => _pageIndex + 1,
       pageCount: () => _pageCount,
-      annotationController: _annotationsEnabled ? annotationController : null,
+      annotationController: _activeAnnotation,
       paperColor: _readerBgColor,
       onClose: () => _readerPanelKey.currentState?.close(),
-      chapterTitle: (index) => index >= 0 && index < controller.chapters.length
-          ? controller.chapters[index].title
-          : '第 ${index + 1} 章',
-      onAnnotationJump: (annotation) async =>
-          annotationController.requestJump(annotation),
+      chapterTitle: _chapterTitle,
+      onAnnotationJump: (annotation) async => annotationController.requestJump(annotation),
       onSearch: (keyword) async {
         final results = await controller.searchReader(keyword);
         if (results.isNotEmpty) await controller.completeReaderSearch(keyword);
@@ -281,12 +270,8 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
         controller: annotationController,
         paperColor: _readerBgColor,
         onClose: () => _readerPanelKey.currentState?.close(),
-        chapterTitle: (index) =>
-            index >= 0 && index < controller.chapters.length
-            ? controller.chapters[index].title
-            : '第 ${index + 1} 章',
-        onJump: (annotation) async =>
-            annotationController.requestJump(annotation),
+        chapterTitle: _chapterTitle,
+        onJump: (annotation) async => annotationController.requestJump(annotation),
       ),
     ReaderPanelKind.settings: (context) => ColoredBox(
       color: _readerBgColor,
@@ -577,9 +562,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                                 child: ReaderContent(
                                   key: _mobileReaderKey,
                                   controller: controller,
-                                  annotationController: _annotationsEnabled
-                                      ? annotationController
-                                      : null,
+                                  annotationController: _activeAnnotation,
                                   backgroundColor: _readerBgColor,
                                   contentPadding:
                                       ReaderMobileLayout.mobileContentPadding(
@@ -719,14 +702,15 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                               : Offset.zero,
                           child: ReaderBottomBar(
                             backgroundColor: _readerBgColor,
-                            selectedIndex: _bottomBarSelectedIndex(),
+                            selectedIndex: ReaderPanelHost.selectedIndexFor(
+                              _activePanel,
+                              showNotes: _annotationsEnabled,
+                            ),
                             onCatalogPressed: () {
                               _exitImmersiveMode();
                               _showCatalogPanel();
                             },
-                            onNotesPressed: _annotationsEnabled
-                                ? _showAnnotationPanel
-                                : null,
+                            onNotesPressed: _notesAction,
                             onSettingsPressed: _showReaderSettingsSheet,
                           ),
                         ),
@@ -780,9 +764,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                             return ReaderContent(
                               key: _desktopReaderKey,
                               controller: controller,
-                              annotationController: _annotationsEnabled
-                                  ? annotationController
-                                  : null,
+                              annotationController: _activeAnnotation,
                               backgroundColor: _readerBgColor,
                               contentPadding: _desktopReaderContentPadding(
                                 context,
@@ -914,11 +896,12 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                         ),
                         ReaderBottomBar(
                           backgroundColor: _readerBgColor,
-                          selectedIndex: _bottomBarSelectedIndex(),
+                          selectedIndex: ReaderPanelHost.selectedIndexFor(
+                            _activePanel,
+                            showNotes: _annotationsEnabled,
+                          ),
                           onCatalogPressed: _showCatalogPanel,
-                          onNotesPressed: _annotationsEnabled
-                              ? _showAnnotationPanel
-                              : null,
+                          onNotesPressed: _notesAction,
                           onSettingsPressed: _showReaderSettingsSheet,
                         ),
                       ],
