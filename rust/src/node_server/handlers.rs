@@ -649,6 +649,8 @@ async fn dispatch_action_inner(
         }
 
         // ── 远程字幕后端任务 ────────────────────────────────────────────────
+        // 本地识别/翻译依赖桌面端 asr_module，移动端不编译该模块。
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         action if action.starts_with("subtitle_task_") => {
             let action = action.to_string();
             let params = params.clone();

@@ -3,6 +3,7 @@ mod library_search_history;
 pub mod debug_logs;
 pub mod handlers;
 mod novel_read;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod subtitle_tasks;
 mod node_stats;
 mod node_action_log;
