@@ -55,11 +55,11 @@ class MarkdownDocumentCodec {
     return document;
   }
 
+  String encodeSelection(Document document, DocumentSelection selection) =>
+      _serialize(document, selection: selection);
+
   String encode(Document document) {
-    final markdown = serializeDocumentToMarkdown(
-      document,
-      customNodeSerializers: [_RawBlockSerializer(), _CodeLanguageSerializer()],
-    );
+    final markdown = _serialize(document);
     final rawBlocks = document
         .whereType<MarkdownRawBlockNode>()
         .map((node) => node.markdown)
@@ -76,6 +76,16 @@ class MarkdownDocumentCodec {
     }
     return restored;
   }
+
+  String _serialize(Document document, {DocumentSelection? selection}) =>
+      serializeDocumentToMarkdown(
+        document,
+        selection: selection,
+        customNodeSerializers: [
+          _RawBlockSerializer(),
+          _CodeLanguageSerializer(),
+        ],
+      );
 
   /// SuperEditor 默认输出单波浪线；统一为 GitHub/CommonMark 常用的 `~~`。
   /// 围栏代码和 raw block 内的字面量不能改写。

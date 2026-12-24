@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_editor/super_editor.dart';
 
@@ -8,6 +9,7 @@ import '../../../core/theme/app_semantics.dart';
 import '../../../core/widgets/page_container.dart';
 import 'markdown_document_codec.dart';
 import 'markdown_image.dart';
+import 'markdown_toolbar.dart';
 
 /// 富文本编辑器的命令适配层。
 ///
@@ -94,6 +96,42 @@ class MarkdownRichEditorController {
   }
 
   String serialize() => _codec.encode(document);
+
+  /// 选区内包含图片或原始块时按 Markdown 复制，避免图片节点只复制出资源路径。
+  bool get selectionHasStructuredContent {
+    final selection = composer.selection;
+    if (selection == null || selection.isCollapsed) return false;
+    return document
+        .getNodesInside(selection.base, selection.extent)
+        .any((node) => node is ImageNode || node is MarkdownRawBlockNode);
+  }
+
+  String serializeSelection() {
+    final selection = composer.selection;
+    if (selection == null || selection.isCollapsed) return '';
+    return _codec.encodeSelection(document, selection);
+  }
+
+  /// 将剪贴板里的图片 Markdown 或资源路径还原为图片节点。
+  bool insertPastedImage(String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return false;
+    final bareRef = resolveMarkdownImageRef(trimmed);
+    if (bareRef != null) {
+      return _insertImage('', bareRef);
+    }
+    final match = RegExp(r'^!\[([^\]\r\n]*)\]\(([^)\r\n]+)\)$').firstMatch(trimmed);
+    if (match == null) return false;
+    final ref = resolveMarkdownImageRef(match.group(2)!.trim());
+    if (ref == null) return false;
+    return _insertImage(match.group(1) ?? '', ref);
+  }
+
+  bool _insertImage(String alt, String ref) {
+    final previous = document.nodeCount;
+    insertMarkdownBlock('![$alt](assets/$ref)');
+    return document.nodeCount > previous;
+  }
 
   void _onEdit(List<EditEvent> events) {
     if (_applyingDocument || _disposed) return;
@@ -388,6 +426,7 @@ class MarkdownRichEditor extends StatefulWidget {
     required this.documentId,
     required this.service,
     required this.padding,
+    this.onPasteImage,
   });
 
   final MarkdownRichEditorController controller;
@@ -395,6 +434,7 @@ class MarkdownRichEditor extends StatefulWidget {
   final String documentId;
   final MarkdownLibraryService service;
   final EdgeInsets padding;
+  final Future<void> Function(List<int> bytes)? onPasteImage;
 
   @override
   State<MarkdownRichEditor> createState() => _MarkdownRichEditorState();
@@ -428,6 +468,12 @@ class _MarkdownRichEditorState extends State<MarkdownRichEditor> {
       editor: activeEditor,
       focusNode: widget.focusNode,
       inputSource: TextInputSource.ime,
+      keyboardActions: [
+        _pasteWhenShortcutPressed,
+        _copyOrCutWhenShortcutPressed(isCut: false),
+        _copyOrCutWhenShortcutPressed(isCut: true),
+        ...defaultImeKeyboardActions,
+      ],
       imeConfiguration: const SuperEditorImeConfiguration(
         keyboardActionButton: TextInputAction.newline,
       ),
@@ -520,6 +566,78 @@ class _MarkdownRichEditorState extends State<MarkdownRichEditor> {
         TaskComponentBuilder(activeEditor),
       ],
     );
+  }
+
+  bool _isPrimaryShortcutPressed() =>
+      HardwareKeyboard.instance.isMetaPressed ||
+      HardwareKeyboard.instance.isControlPressed;
+
+  SuperEditorKeyboardAction _copyOrCutWhenShortcutPressed({required bool isCut}) {
+    final key = isCut ? LogicalKeyboardKey.keyX : LogicalKeyboardKey.keyC;
+    return ({
+      required SuperEditorContext editContext,
+      required KeyEvent keyEvent,
+    }) {
+      if (keyEvent is! KeyDownEvent && keyEvent is! KeyRepeatEvent) {
+        return ExecutionInstruction.continueExecution;
+      }
+      if (!_isPrimaryShortcutPressed() || keyEvent.logicalKey != key) {
+        return ExecutionInstruction.continueExecution;
+      }
+      final selection = editContext.composer.selection;
+      if (selection == null) return ExecutionInstruction.continueExecution;
+      if (selection.isCollapsed) return ExecutionInstruction.haltExecution;
+      if (!widget.controller.selectionHasStructuredContent) {
+        return ExecutionInstruction.continueExecution;
+      }
+      final text = widget.controller.serializeSelection();
+      if (text.isEmpty) return ExecutionInstruction.haltExecution;
+      unawaited(Clipboard.setData(ClipboardData(text: text)));
+      if (isCut) {
+        editContext.commonOps.deleteSelection(TextAffinity.downstream);
+      }
+      return ExecutionInstruction.haltExecution;
+    };
+  }
+
+  ExecutionInstruction _pasteWhenShortcutPressed({
+    required SuperEditorContext editContext,
+    required KeyEvent keyEvent,
+  }) {
+    if (keyEvent is! KeyDownEvent && keyEvent is! KeyRepeatEvent) {
+      return ExecutionInstruction.continueExecution;
+    }
+    if (!_isPrimaryShortcutPressed() ||
+        keyEvent.logicalKey != LogicalKeyboardKey.keyV) {
+      return ExecutionInstruction.continueExecution;
+    }
+    if (editContext.composer.selection == null) {
+      return ExecutionInstruction.continueExecution;
+    }
+    unawaited(_pasteClipboard(editContext));
+    return ExecutionInstruction.haltExecution;
+  }
+
+  Future<void> _pasteClipboard(SuperEditorContext editContext) async {
+    try {
+      final bytes = await readClipboardImage();
+      if (!mounted) return;
+      if (bytes != null && bytes.isNotEmpty) {
+        final onPasteImage = widget.onPasteImage;
+        if (onPasteImage != null) {
+          await onPasteImage(bytes);
+          return;
+        }
+      }
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      if (!mounted) return;
+      final text = data?.text;
+      if (text != null && widget.controller.insertPastedImage(text)) return;
+      editContext.commonOps.paste();
+    } catch (_) {
+      // 剪贴板不可用时保留编辑器原有粘贴行为。
+      if (mounted) editContext.commonOps.paste();
+    }
   }
 }
 

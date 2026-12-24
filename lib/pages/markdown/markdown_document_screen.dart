@@ -400,6 +400,7 @@ class _MarkdownDocumentScreenState
           horizontal: compact ? AppTheme.metrics.kSpace16 : scaleW(44),
           vertical: AppTheme.metrics.kSpace24,
         ),
+        onPasteImage: _pasteClipboardImage,
       ),
     );
   }
@@ -552,9 +553,9 @@ class _MarkdownDocumentScreenState
     );
   }
 
-  Future<void> _pasteClipboardImage() async {
+  Future<void> _pasteClipboardImage([List<int>? clipboardBytes]) async {
     try {
-      final bytes = await readClipboardImage();
+      final bytes = clipboardBytes ?? await readClipboardImage();
       if (bytes == null || bytes.isEmpty) {
         if (mounted) {
           AppFeedback.warning('剪贴板中没有可读取的图片');

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -294,5 +295,83 @@ void main() {
           .toPlainText(),
       '初始正文',
     );
+  });
+
+  testWidgets('复制图片写入 Markdown 图片语法，粘贴资源路径还原为图片节点', (tester) async {
+    const ref = '01234567-89ab-cdef-0123-456789abcdef.png';
+    final service = FakeDocumentService()
+      ..imageBytes = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      );
+    service.current = MarkdownDocumentContent(
+      document: service.current.document,
+      content: '前文\n\n![图](assets/$ref)\n\n后文',
+    );
+    getIt.registerSingleton<MarkdownLibraryService>(service);
+    String? clipboardText = '';
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(const MethodChannel('pasteboard'), (
+      call,
+    ) async => null);
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        clipboardText =
+            (call.arguments as Map<Object?, Object?>)['text'] as String?;
+      } else if (call.method == 'Clipboard.getData') {
+        return <String, dynamic>{'text': clipboardText ?? ''};
+      }
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(const MethodChannel('pasteboard'), null);
+      messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+
+    await pumpPage(tester, 'd1');
+    final state = tester.state<State>(find.byType(MarkdownDocumentScreen));
+    final vm = (state as dynamic).viewModel as MarkdownDocumentViewModel;
+    final image = vm.richEditor.document.whereType<ImageNode>().single;
+    vm.richEditor.editor.execute([
+      ChangeSelectionRequest(
+        DocumentSelection(
+          base: DocumentPosition(
+            nodeId: image.id,
+            nodePosition: const UpstreamDownstreamNodePosition.upstream(),
+          ),
+          extent: DocumentPosition(
+            nodeId: image.id,
+            nodePosition: const UpstreamDownstreamNodePosition.downstream(),
+          ),
+        ),
+        SelectionChangeType.placeCaret,
+        SelectionReason.userInteraction,
+      ),
+    ]);
+    vm.editorFocus.requestFocus();
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    await tester.pump();
+
+    expect(clipboardText, '![图](assets/$ref)');
+
+    clipboardText = 'assets/$ref';
+    final lastParagraph = vm.richEditor.document.whereType<TextNode>().last;
+    await tester.placeCaretInParagraph(
+      lastParagraph.id,
+      lastParagraph.text.length,
+    );
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(vm.richEditor.document.whereType<ImageNode>().length, 2);
+    expect(vm.controller.text, contains('![](assets/$ref)'));
+    expect(tester.takeException(), isNull);
   });
 }
