@@ -108,7 +108,7 @@ class LibraryHomeBookCard extends StatelessWidget {
                         borderRadius: BorderRadius.vertical(bottom: Radius.circular(m.kSpace12)),
                         child: LinearProgressIndicator(
                           value: progress,
-                          minHeight: 4,
+                          minHeight: m.kSpace4,
                           backgroundColor: Colors.black.withValues(alpha: 0.35),
                           valueColor: AlwaysStoppedAnimation<Color>(s.accent),
                         ),

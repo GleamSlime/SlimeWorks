@@ -63,8 +63,8 @@ class MarkdownLibraryTile extends StatelessWidget {
                   DrawIcon(icon, color: s.accentText),
                   if (encrypted)
                     Positioned(
-                      right: 1,
-                      bottom: 1,
+                      right: m.kSpace1,
+                      bottom: m.kSpace1,
                       child: Icon(
                         locked ? Icons.lock_outline : Icons.lock_open_outlined,
                         size: scaleW(12),
@@ -121,7 +121,8 @@ class MarkdownLibraryTile extends StatelessWidget {
                 ],
               ),
             ),
-            trailing ?? const SizedBox(width: 48, height: 48),
+            trailing ??
+                SizedBox(width: m.kSpace48, height: m.kSpace48),
           ],
         ),
       ),
@@ -477,11 +478,12 @@ class MarkdownDocumentTilePreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
     return MarkdownLibraryTile(
       title: title,
       subtitle: subtitle,
       icon: StrokeIcons.description,
-      trailing: const SizedBox(width: 48, height: 48),
+      trailing: SizedBox(width: m.kSpace48, height: m.kSpace48),
     );
   }
 }

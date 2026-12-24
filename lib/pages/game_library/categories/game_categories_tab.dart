@@ -1,6 +1,7 @@
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
@@ -188,8 +189,8 @@ Future<void> _showCategoryEditor(
         ),
       ),
       Builder(
-        builder: (BuildContext dialogContext) => FilledButton(
-          onPressed: () async {
+        builder: (BuildContext dialogContext) => AnimatedButton(
+          onTap: () async {
             if (category != null) {
               await viewModel.updateCategory(
                 category,
@@ -205,7 +206,7 @@ Future<void> _showCategoryEditor(
             if (!dialogContext.mounted) return;
             Navigator.of(dialogContext).pop();
           },
-          child: const Text('保存'),
+          label: '保存',
         ),
       ),
     ],

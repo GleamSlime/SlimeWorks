@@ -22,57 +22,57 @@ class PowerStatsSkeleton extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const _PowerStatsCardSkeleton(
-              key: ValueKey('power-stats-skeleton-hero'),
-              height: 168,
+            _PowerStatsCardSkeleton(
+              key: const ValueKey('power-stats-skeleton-hero'),
+              height: scaleW(168),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      SkeletonLine(width: 64, height: 11),
-                      Spacer(),
-                      SkeletonLine(width: 52, height: 20),
+                      SkeletonLine(width: m.kSpace64, height: scaleW(11)),
+                      const Spacer(),
+                      SkeletonLine(width: scaleW(52), height: m.kSpace20),
                     ],
                   ),
-                  SizedBox(height: 16),
-                  SkeletonLine(width: 132, height: 28),
-                  SizedBox(height: 12),
-                  SkeletonLine(width: double.infinity, height: 32),
+                  SizedBox(height: m.kSpace16),
+                  SkeletonLine(width: scaleW(132), height: scaleW(28)),
+                  SizedBox(height: m.kSpace12),
+                  SkeletonLine(width: double.infinity, height: m.kSpace32),
                 ],
               ),
             ),
             SizedBox(height: m.kSpace12),
-            const _PowerStatsCardSkeleton(
-              key: ValueKey('power-stats-skeleton-status'),
-              height: 72,
+            _PowerStatsCardSkeleton(
+              key: const ValueKey('power-stats-skeleton-status'),
+              height: scaleW(72),
               child: Row(
                 children: [
-                  Expanded(child: SkeletonLine(width: double.infinity, height: 12)),
-                  SizedBox(width: 14),
-                  SkeletonLine(width: 56, height: 26),
-                  SizedBox(width: 14),
-                  SkeletonLine(width: 56, height: 26),
-                  SizedBox(width: 14),
-                  SkeletonLine(width: 56, height: 26),
+                  Expanded(child: SkeletonLine(width: double.infinity, height: m.kSpace12)),
+                  SizedBox(width: m.kSpace14),
+                  SkeletonLine(width: m.kSpace56, height: scaleW(26)),
+                  SizedBox(width: m.kSpace14),
+                  SkeletonLine(width: m.kSpace56, height: scaleW(26)),
+                  SizedBox(width: m.kSpace14),
+                  SkeletonLine(width: m.kSpace56, height: scaleW(26)),
                 ],
               ),
             ),
             SizedBox(height: m.kSpace12),
-            const _PowerStatsCardSkeleton(
-              key: ValueKey('power-stats-skeleton-live'),
-              height: 230,
+            _PowerStatsCardSkeleton(
+              key: const ValueKey('power-stats-skeleton-live'),
+              height: scaleW(230),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      SkeletonLine(width: 88, height: 13),
-                      Spacer(),
-                      SkeletonLine(width: 72, height: 24),
+                      SkeletonLine(width: scaleW(88), height: scaleW(13)),
+                      const Spacer(),
+                      SkeletonLine(width: scaleW(72), height: m.kSpace24),
                     ],
                   ),
-                  SizedBox(height: 16),
+                  SizedBox(height: m.kSpace16),
                   Expanded(
                     child: SkeletonLine(
                       width: double.infinity,
@@ -86,30 +86,30 @@ class PowerStatsSkeleton extends StatelessWidget {
             SizedBox(height: m.kSpace12),
             _PowerStatsCardSkeleton(
               key: const ValueKey('power-stats-skeleton-tape'),
-              height: 220,
+              height: scaleW(220),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      SkeletonLine(width: 88, height: 11),
-                      Spacer(),
-                      SkeletonLine(width: 40, height: 18),
-                      SizedBox(width: 6),
-                      SkeletonLine(width: 40, height: 18),
+                      SkeletonLine(width: scaleW(88), height: scaleW(11)),
+                      const Spacer(),
+                      SkeletonLine(width: m.kSpace40, height: m.kSpace18),
+                      SizedBox(width: m.kSpace6),
+                      SkeletonLine(width: m.kSpace40, height: m.kSpace18),
                     ],
                   ),
-                  SizedBox(height: 14),
+                  SizedBox(height: m.kSpace14),
                   Expanded(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         for (var i = 0; i < 12; i++) ...[
-                          if (i > 0) const SizedBox(width: 4),
+                          if (i > 0) SizedBox(width: m.kSpace4),
                           Expanded(
                             child: FractionallySizedBox(
                               heightFactor: 0.25 + (i % 5) * 0.14,
-                              child: const SkeletonLine(
+                              child: SkeletonLine(
                                 width: double.infinity,
                                 height: double.infinity,
                                 radius: BorderRadius.zero,
@@ -126,18 +126,18 @@ class PowerStatsSkeleton extends StatelessWidget {
             SizedBox(height: m.kSpace12),
             _PowerStatsCardSkeleton(
               key: const ValueKey('power-stats-skeleton-top-slots'),
-              height: 120,
+              height: scaleW(120),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SkeletonLine(width: 88, height: 11),
-                  SizedBox(height: 12),
+                  SkeletonLine(width: scaleW(88), height: scaleW(11)),
+                  SizedBox(height: m.kSpace12),
                   Expanded(
                     child: Row(
                       children: [
                         for (var i = 0; i < 5; i++) ...[
-                          if (i > 0) const SizedBox(width: 8),
-                          const Expanded(
+                          if (i > 0) SizedBox(width: m.kSpace8),
+                          Expanded(
                             child: SkeletonLine(
                               width: double.infinity,
                               height: double.infinity,
@@ -168,17 +168,17 @@ class PowerStatsSkeleton extends StatelessWidget {
                             if (c > 0) SizedBox(width: m.kSpace12),
                             Expanded(
                               child: i + c < 6
-                                  ? const _PowerStatsCardSkeleton(
-                                      height: 104,
+                                  ? _PowerStatsCardSkeleton(
+                                      height: scaleW(104),
                                       child: Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          SkeletonLine(width: 48, height: 11),
-                                          SizedBox(height: 12),
-                                          SkeletonLine(width: 72, height: 18),
-                                          Spacer(),
-                                          SkeletonLine(width: 56, height: 10),
+                                          SkeletonLine(width: m.kSpace48, height: scaleW(11)),
+                                          SizedBox(height: m.kSpace12),
+                                          SkeletonLine(width: scaleW(72), height: m.kSpace18),
+                                          const Spacer(),
+                                          SkeletonLine(width: m.kSpace56, height: m.kSpace10),
                                         ],
                                       ),
                                     )
@@ -194,36 +194,36 @@ class PowerStatsSkeleton extends StatelessWidget {
               },
             ),
             SizedBox(height: m.kSpace16),
-            const _PowerStatsCardSkeleton(
-              key: ValueKey('power-stats-skeleton-config'),
-              height: 180,
+            _PowerStatsCardSkeleton(
+              key: const ValueKey('power-stats-skeleton-config'),
+              height: scaleW(180),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SkeletonLine(width: 88, height: 13),
-                  SizedBox(height: 16),
-                  SkeletonLine(width: double.infinity, height: 40),
-                  SizedBox(height: 10),
-                  SkeletonLine(width: double.infinity, height: 40),
-                  SizedBox(height: 10),
-                  SkeletonLine(width: 120, height: 24),
+                  SkeletonLine(width: scaleW(88), height: scaleW(13)),
+                  SizedBox(height: m.kSpace16),
+                  SkeletonLine(width: double.infinity, height: m.kSpace40),
+                  SizedBox(height: m.kSpace10),
+                  SkeletonLine(width: double.infinity, height: m.kSpace40),
+                  SizedBox(height: m.kSpace10),
+                  SkeletonLine(width: scaleW(120), height: m.kSpace24),
                 ],
               ),
             ),
             SizedBox(height: m.kSpace12),
-            const _PowerStatsCardSkeleton(
-              key: ValueKey('power-stats-skeleton-log'),
-              height: 160,
+            _PowerStatsCardSkeleton(
+              key: const ValueKey('power-stats-skeleton-log'),
+              height: scaleW(160),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SkeletonLine(width: 88, height: 13),
-                  SizedBox(height: 16),
-                  SkeletonLine(width: double.infinity, height: 11),
-                  SizedBox(height: 8),
-                  SkeletonLine(width: double.infinity, height: 11),
-                  SizedBox(height: 8),
-                  SkeletonLine(width: 160, height: 11),
+                  SkeletonLine(width: scaleW(88), height: scaleW(13)),
+                  SizedBox(height: m.kSpace16),
+                  SkeletonLine(width: double.infinity, height: scaleW(11)),
+                  SizedBox(height: m.kSpace8),
+                  SkeletonLine(width: double.infinity, height: scaleW(11)),
+                  SizedBox(height: m.kSpace8),
+                  SkeletonLine(width: scaleW(160), height: scaleW(11)),
                 ],
               ),
             ),

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/services/network_monitor.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:get_it/get_it.dart';
@@ -53,6 +54,7 @@ class _NetworkStatusBannerState extends State<NetworkStatusBanner> {
 
   @override
   Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
     final offline = NetworkMonitor.shared.isOffline;
     return Column(
       children: [
@@ -69,15 +71,15 @@ class _NetworkStatusBannerState extends State<NetworkStatusBanner> {
                     child: SizedBox(
                       width: double.infinity,
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+                        padding: EdgeInsets.symmetric(horizontal: m.kSpace16, vertical: m.kSpace5),
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             Icon(
                               offline ? Icons.cloud_off_rounded : Icons.cloud_done_rounded,
-                              size: 15,
+                              size: m.iconSize15,
                             ),
-                            const SizedBox(width: 6),
+                            SizedBox(width: m.kSpace6),
                             Text(
                               offline ? '当前无网络，已保留页面数据，联网后自动重试' : '网络已恢复',
                               style: Theme.of(context).textTheme.bodySmall,

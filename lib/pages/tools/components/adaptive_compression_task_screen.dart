@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -224,9 +225,9 @@ class _AdaptiveCompressionTaskScreenState
           SizedBox(height: m.kSpace8),
           Align(
             alignment: Alignment.centerLeft,
-            child: FilledButton(
-              onPressed: () => _status.refresh(),
-              child: const Text('重试'),
+            child: AnimatedButton(
+              onTap: () => _status.refresh(),
+              label: '重试',
             ),
           ),
         ],
@@ -718,8 +719,8 @@ class _DeleteCandidatesDialog extends StatelessWidget {
           child: const Text('关闭'),
         ),
         Obx(
-          () => FilledButton(
-            onPressed:
+          () => AnimatedButton(
+            onTap:
                 viewModel.actionBusy.value || viewModel.deleteCandidates.isEmpty
                 ? null
                 : () async {
@@ -729,7 +730,7 @@ class _DeleteCandidatesDialog extends StatelessWidget {
                       Navigator.pop(context);
                     }
                   },
-            child: const Text('确认删除选中项'),
+            label: '确认删除选中项',
           ),
         ),
       ],

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/common/error_banner.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
@@ -402,18 +403,13 @@ class _MijiaScreenState extends State<MijiaScreen>
             Row(
               children: [
                 Expanded(
-                  child: FilledButton.icon(
-                    onPressed: _submitting ? null : () => _doLogin(),
-                    icon: _submitting
-                        ? SizedBox(
-                            width: m.iconSize14,
-                            height: m.iconSize14,
-                            child: CircularProgressIndicator(
-                              strokeWidth: AppTheme.metrics.strokeRegular,
-                            ),
-                          )
-                        : DrawIcon(StrokeIcons.electricBolt, size: m.iconSize14),
-                    label: Text(_submitting ? '登录中…' : '登录'),
+                  child: AnimatedButton(
+                    onTap: _submitting ? null : () => _doLogin(),
+                    icon: StrokeIcons.electricBolt,
+                    iconSize: m.iconSize14,
+                    label: _submitting ? '登录中…' : '登录',
+                    loading: _submitting,
+                    contentAlignment: Alignment.center,
                   ),
                 ),
                 if (viewModel.isLocal && viewModel.username.value.isNotEmpty && !viewModel.loggedIn.value) ...[

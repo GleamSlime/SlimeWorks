@@ -37,7 +37,10 @@ void showLibraryTagFilterMenu({
     useRootNavigator: true,
     position: position,
     // 标签筛选菜单的固有宽度区间：300 是浮层自身的布局约束，不是正文 maxWidth
-    constraints: const BoxConstraints(minWidth: 240, maxWidth: 300),
+    constraints: BoxConstraints(
+      minWidth: scaleW(240),
+      maxWidth: scaleW(300),
+    ),
     items: [
       AppMenuItem<void>(
         enabled: false,
@@ -95,9 +98,14 @@ void showLibraryTagFilterMenu({
                       ),
                     ),
                   ),
-                  Divider(height: 1, color: s.hairline),
+                  Divider(height: m.strokeHairline, color: s.hairline),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
+                    padding: EdgeInsets.fromLTRB(
+                      m.kSpace16,
+                      m.kSpace10,
+                      m.kSpace8,
+                      m.kSpace4,
+                    ),
                     child: Row(
                       children: [
                         Expanded(
@@ -137,13 +145,18 @@ void showLibraryTagFilterMenu({
                     ),
                   ),
                   if (allTags.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(16, 4, 16, 12),
-                      child: Text('暂无标签，请先为书籍添加标签。'),
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        m.kSpace16,
+                        m.kSpace4,
+                        m.kSpace16,
+                        m.kSpace12,
+                      ),
+                      child: const Text('暂无标签，请先为书籍添加标签。'),
                     )
                   else
                     ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 320),
+                      constraints: BoxConstraints(maxHeight: scaleW(320)),
                       child: SingleChildScrollView(
                         child: Column(
                           mainAxisSize: MainAxisSize.min,

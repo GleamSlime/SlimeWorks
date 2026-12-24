@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
 import 'package:slime_works/view_models/media_library_viewmodel.dart';
@@ -89,9 +90,9 @@ Future<void> showMediaItemTagDialog({
                 onPressed: () => Navigator.of(dialogContext).pop(false),
                 child: const Text('取消'),
               ),
-              FilledButton(
-                onPressed: () => Navigator.of(dialogContext).pop(true),
-                child: const Text('保存'),
+              AnimatedButton(
+                onTap: () => Navigator.of(dialogContext).pop(true),
+                label: '保存',
               ),
             ],
           );

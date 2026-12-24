@@ -80,7 +80,7 @@ abstract final class MediaCutoutGeometry {
     final body = m.fontSize11 * bodyLineHeight * (withFoot ? 2 : 1) * scale;
     if (!withFoot) return pad * 2 + title + titleGap + body;
     final foot = math.max(avatarSize, m.fontSize13 * 1.4 * scale);
-    return pad * 2 + title + titleGap + body + blockGap + 1 + blockGap + foot;
+    return pad * 2 + title + titleGap + body + blockGap + m.kSpace1 + blockGap + foot;
   }
 
   /// 定宽网格：按真实格宽反推卡片总高

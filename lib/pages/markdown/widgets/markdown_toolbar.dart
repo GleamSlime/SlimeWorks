@@ -78,7 +78,9 @@ class MarkdownToolbar extends StatelessWidget {
               SizedBox(
                 width: scaleW(16),
                 height: scaleW(16),
-                child: const CircularProgressIndicator(strokeWidth: 2),
+                child: CircularProgressIndicator(
+                  strokeWidth: AppTheme.metrics.strokeRegular,
+                ),
               ),
               SizedBox(width: AppTheme.metrics.kSpace4),
               Text(

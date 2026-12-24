@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:window_manager/window_manager.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
@@ -279,7 +280,7 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
         title: const Text('已切换为无头模式'),
         content: Text('${result.message}\n\n点击下方按钮结束界面进程，节点会继续在后台运行。'),
         actions: [
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('退出界面')),
+          AnimatedButton(onTap: () => Navigator.of(ctx).pop(), label: '退出界面'),
         ],
       ),
     );
@@ -455,9 +456,9 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
                   SizedBox(height: m.kSpace12),
                   Align(
                     alignment: Alignment.centerRight,
-                    child: FilledButton(
-                      onPressed: () => _saveLocalSettings(service.localNodeEnabled.value),
-                      child: const Text('保存本机节点设置'),
+                    child: AnimatedButton(
+                      onTap: () => _saveLocalSettings(service.localNodeEnabled.value),
+                      label: '保存本机节点设置',
                     ),
                   ),
                   SizedBox(height: m.kSpace12),
@@ -556,15 +557,10 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
                           child: const Text('自动查找'),
                         ),
                         const Spacer(),
-                        FilledButton(
-                          onPressed: _headlessBusy ? null : _switchToHeadless,
-                          child: _headlessBusy
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              : const Text('切换为无头模式并退出'),
+                        AnimatedButton(
+                          onTap: _headlessBusy ? null : _switchToHeadless,
+                          label: '切换为无头模式并退出',
+                          loading: _headlessBusy,
                         ),
                       ],
                     ),

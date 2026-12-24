@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -82,8 +83,6 @@ class AppDialog {
     required String destructiveLabel,
     String cancelLabel = '取消',
   }) {
-    final semantic = AppSemantic.of(context);
-    final danger = semantic.danger.color;
     return show<bool>(
       context,
       title: title,
@@ -102,13 +101,10 @@ class AppDialog {
           ),
         ),
         Builder(
-          builder: (dialogContext) => FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: danger,
-              foregroundColor: semantic.onStatusBadge,
-            ),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(destructiveLabel),
+          builder: (dialogContext) => AnimatedButton(
+            variant: AnimatedButtonVariant.danger,
+            onTap: () => Navigator.of(dialogContext).pop(true),
+            label: destructiveLabel,
           ),
         ),
       ],
@@ -131,9 +127,9 @@ class AppDialog {
       body: _ErrorDetailsText(details: details),
       actions: [
         Builder(
-          builder: (context) => FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(confirmLabel),
+          builder: (context) => AnimatedButton(
+            onTap: () => Navigator.of(context).pop(true),
+            label: confirmLabel,
           ),
         ),
       ],
@@ -333,7 +329,6 @@ class _AppConfirmDialogState extends State<AppConfirmDialog> {
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
     final color =
         widget.confirmColor ?? (widget.destructive ? s.danger.color : null);
 
@@ -360,24 +355,13 @@ class _AppConfirmDialogState extends State<AppConfirmDialog> {
                   onPressed: _submitting ? null : _cancel,
                   child: Text(widget.cancelLabel),
                 ),
-                FilledButton(
+                AnimatedButton(
                   key: const ValueKey('app-dialog-confirm'),
-                  onPressed: _submitting ? null : _confirm,
-                  style: color == null
-                      ? null
-                      : FilledButton.styleFrom(
-                          backgroundColor: color,
-                          foregroundColor: s.onStatusBadge,
-                        ),
-                  child: _submitting
-                      ? SizedBox(
-                          width: m.iconSize16,
-                          height: m.iconSize16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: scaleW(2),
-                          ),
-                        )
-                      : Text(widget.confirmLabel),
+                  onTap: _confirm,
+                  label: widget.confirmLabel,
+                  loading: _submitting,
+                  backgroundColor: color,
+                  foregroundColor: color == null ? null : s.onStatusBadge,
                 ),
               ],
             ),

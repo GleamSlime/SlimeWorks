@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 
@@ -23,11 +24,6 @@ class AppUpdateActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    final buttonTheme = Theme.of(context).filledButtonTheme.style;
-    final buttonFill =
-        buttonTheme?.backgroundColor?.resolve(<WidgetState>{}) ?? s.accentSolid;
-    final buttonOn =
-        buttonTheme?.foregroundColor?.resolve(<WidgetState>{}) ?? s.accentOn;
     final downloading = stage == AppUpdateActionStage.downloading;
     final fraction = progress?.clamp(0.0, 1.0).toDouble();
     final label = switch (stage) {
@@ -37,44 +33,28 @@ class AppUpdateActionButton extends StatelessWidget {
       AppUpdateActionStage.installing => '安装中……',
     };
 
-    return FilledButton(
-      onPressed: onPressed,
-      style: FilledButton.styleFrom(
-        padding: EdgeInsets.zero,
-        backgroundColor: buttonFill,
-        foregroundColor: buttonOn,
-        disabledBackgroundColor: buttonFill,
-        disabledForegroundColor: buttonOn,
+    return AnimatedButton(
+      onTap: onPressed,
+      label: label,
+      height: m.kSpace44,
+      padding: EdgeInsets.symmetric(
+        horizontal: m.kSpace18,
+        vertical: m.kSpace10,
       ),
-      child: ClipRRect(
-        borderRadius: m.radiusControl,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            if (downloading && fraction != null)
-              Positioned.fill(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: FractionallySizedBox(
-                    key: const ValueKey('app-update-download-fill'),
-                    widthFactor: fraction,
-                    heightFactor: 1,
-                    child: ColoredBox(
-                      color: s.scrim.withValues(alpha: 0.18),
-                    ),
-                  ),
+      keepColorsWhenDisabled: true,
+      background: downloading && fraction != null
+          ? Align(
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
+                key: const ValueKey('app-update-download-fill'),
+                widthFactor: fraction,
+                heightFactor: 1,
+                child: ColoredBox(
+                  color: s.scrim.withValues(alpha: 0.18),
                 ),
               ),
-            Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: m.kSpace18,
-                vertical: m.kSpace10,
-              ),
-              child: Text(label, maxLines: 1),
-            ),
-          ],
-        ),
-      ),
+            )
+          : null,
     );
   }
 }

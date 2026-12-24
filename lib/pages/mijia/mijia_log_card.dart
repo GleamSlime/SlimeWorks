@@ -64,7 +64,7 @@ class MijiaLogCard extends StatelessWidget {
                   shrinkWrap: true,
                   itemCount: logs.length,
                   separatorBuilder: (context, index) =>
-                      Divider(height: 1, color: p.ink.withAlpha(20)),
+                      Divider(height: m.strokeHairline, color: p.ink.withAlpha(20)),
                   itemBuilder: (context, i) {
                     final log = logs[i];
                     final success = log['success'] as bool? ?? false;

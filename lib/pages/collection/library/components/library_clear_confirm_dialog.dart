@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 
@@ -56,16 +56,13 @@ Future<ClearLibraryDialogResult?> showClearLibraryConfirmDialog(
             onPressed: () => Navigator.of(dlgCtx, rootNavigator: true).pop(),
             child: const Text('取消'),
           ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppSemantic.of(dlgCtx).danger.color,
-              foregroundColor: AppSemantic.of(dlgCtx).onStatusBadge,
-            ),
-            onPressed: () => Navigator.of(
+          AnimatedButton(
+            variant: AnimatedButtonVariant.danger,
+            onTap: () => Navigator.of(
               dlgCtx,
               rootNavigator: true,
             ).pop(ClearLibraryDialogResult(clearAiCache: clearAiCache)),
-            child: const Text('确认清空'),
+            label: '确认清空',
           ),
         ],
       ),

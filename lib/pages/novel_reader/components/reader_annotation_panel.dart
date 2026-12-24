@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -575,9 +576,9 @@ class _PanelMessage extends StatelessWidget {
                   ),
                   if (actionLabel != null && onAction != null) ...[
                     SizedBox(height: metrics.kSpace16),
-                    FilledButton(
-                      onPressed: onAction,
-                      child: Text(actionLabel!),
+                    AnimatedButton(
+                      onTap: onAction,
+                      label: actionLabel!,
                     ),
                   ],
                 ],
@@ -1649,7 +1650,7 @@ class _AnnotationEditorState extends State<_AnnotationEditor>
                                 color: _color == color
                                     ? semantic.accent
                                     : Colors.transparent,
-                                width: 2,
+                                width: metrics.strokeRegular,
                               ),
                             ),
                           ),
@@ -1683,19 +1684,10 @@ class _AnnotationEditorState extends State<_AnnotationEditor>
                   child: Row(
                     children: [
                       const Spacer(),
-                      FilledButton(
-                        onPressed: text.trim().isEmpty || _saving
-                            ? null
-                            : _save,
-                        child: _saving
-                            ? SizedBox(
-                                width: metrics.iconSize20,
-                                height: metrics.iconSize20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: metrics.strokeRegular,
-                                ),
-                              )
-                            : const Text('保存'),
+                      AnimatedButton(
+                        onTap: text.trim().isEmpty ? null : _save,
+                        label: '保存',
+                        loading: _saving,
                       ),
                     ],
                   ),

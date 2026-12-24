@@ -383,7 +383,7 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: appMetrics.radius8,
-          side: widget.isSelected ? BorderSide(color: s.accent, width: 2) : BorderSide.none,
+          side: widget.isSelected ? BorderSide(color: s.accent, width: appMetrics.strokeRegular) : BorderSide.none,
         ),
         child: InkWell(
           onTap: _onTap,

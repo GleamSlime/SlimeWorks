@@ -184,9 +184,9 @@ class _NovelCardSkeleton extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const SkeletonLine(
+                      SkeletonLine(
                         width: double.infinity,
-                        height: 12,
+                        height: m.kSpace12,
                       ),
                       SizedBox(height: m.kSpace6),
                       SkeletonLine(width: scaleW(72), height: m.fontSize10),
@@ -206,7 +206,7 @@ class _NovelCardSkeleton extends StatelessWidget {
             decoration: BoxDecoration(
               border: Border(top: BorderSide(color: s.hairline)),
             ),
-            child: const SkeletonCircle(size: 20),
+            child: SkeletonCircle(size: m.iconSize20),
           ),
         ],
       ),

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/feedback/feedback_store.dart';
@@ -112,9 +113,9 @@ class _NodeDirectoryPickerState extends State<NodeDirectoryPicker> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('取消')),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-            child: const Text('确定'),
+          AnimatedButton(
+            onTap: () => Navigator.of(ctx).pop(controller.text.trim()),
+            label: '确定',
           ),
         ],
       ),
@@ -310,9 +311,9 @@ class _NodeDirectoryPickerState extends State<NodeDirectoryPicker> {
       ),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_currentPath),
-          child: const Text('选择此目录'),
+        AnimatedButton(
+          onTap: () => Navigator.of(context).pop(_currentPath),
+          label: '选择此目录',
         ),
       ],
     );

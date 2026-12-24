@@ -376,15 +376,13 @@ class _ImageViewerState extends State<_ImageViewer> {
                 borderRadius: AppTheme.metrics.radius22,
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: AppGlass.blurSoft, sigmaY: AppGlass.blurSoft),
-                  child: FilledButton.icon(
-                    onPressed: _reset,
-                    icon: Icon(Icons.zoom_out_map_rounded, size: AppTheme.metrics.iconSize18),
-                    label: const Text('重置缩放'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: s.mediaStage.withAlpha(42),
-                      foregroundColor: s.onMedia,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
+                  child: AnimatedButton(
+                    onTap: _reset,
+                    icon: StrokeIcons.zoomOutMap,
+                    iconSize: AppTheme.metrics.iconSize18,
+                    label: '重置缩放',
+                    backgroundColor: s.mediaStage.withAlpha(42),
+                    foregroundColor: s.onMedia,
                   ),
                 ),
               ),

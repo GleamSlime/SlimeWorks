@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_theme.dart';
 
 /// 更多面板上的单个大图标入口。
@@ -38,7 +40,7 @@ Future<void> showReaderMorePanel(
     backgroundColor: Colors.transparent,
     barrierLabel: '关闭更多功能',
     builder: (_) => ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(scaleR(20))),
       child: ReaderPaperTheme(
         paperColor: paperColor,
         child: ReaderMorePanel(
@@ -78,21 +80,27 @@ class ReaderMorePanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final semantic = AppSemantic.of(context);
+    final m = AppTheme.metrics;
     return ColoredBox(
       color: paperColor,
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 20, 12, 8),
+          padding: EdgeInsets.fromLTRB(
+            m.kSpace12,
+            m.kSpace20,
+            m.kSpace12,
+            m.kSpace8,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               _buildBookCard(context, semantic),
               Padding(
-                padding: const EdgeInsets.only(top: 16, bottom: 12),
+                padding: EdgeInsets.only(top: m.kSpace16, bottom: m.kSpace12),
                 child: Divider(
-                  height: 1,
-                  thickness: 0.5,
+                  height: m.kSpace1,
+                  thickness: m.strokeUltraThin,
                   color: semantic.hairline,
                 ),
               ),
@@ -110,19 +118,24 @@ class ReaderMorePanel extends StatelessWidget {
   }
 
   Widget _buildBookCard(BuildContext context, AppSemantic s) {
+    final m = AppTheme.metrics;
     return InkWell(
       onTap: onBookInfo,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(scaleR(8)),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        padding: EdgeInsets.symmetric(horizontal: m.kSpace4, vertical: m.kSpace4),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: SizedBox(width: 80, height: 110, child: _buildCover(s)),
+              borderRadius: BorderRadius.circular(scaleR(8)),
+              child: SizedBox(
+                width: m.kSpace80,
+                height: scaleW(110),
+                child: _buildCover(s),
+              ),
             ),
-            const SizedBox(width: 16),
+            SizedBox(width: m.kSpace16),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -132,28 +145,38 @@ class ReaderMorePanel extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 16,
+                      fontSize: m.fontSize16,
                       fontWeight: FontWeight.w600,
                       height: 1.4,
                       color: s.textPrimary,
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  SizedBox(height: m.kSpace8),
                   Text(
                     author ?? '',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: s.textSecondary),
+                    style: TextStyle(
+                      fontSize: m.fontSize12,
+                      color: s.textSecondary,
+                    ),
                   ),
                   if (onBookInfo != null) ...[
-                    const SizedBox(height: 12),
+                    SizedBox(height: m.kSpace12),
                     Row(
                       children: [
                         Text(
                           '书籍详情',
-                          style: TextStyle(fontSize: 12, color: s.accent),
+                          style: TextStyle(
+                            fontSize: m.fontSize12,
+                            color: s.accent,
+                          ),
                         ),
-                        Icon(Icons.chevron_right, size: 16, color: s.accent),
+                        Icon(
+                          Icons.chevron_right,
+                          size: m.iconSize16,
+                          color: s.accent,
+                        ),
                       ],
                     ),
                   ],
@@ -203,34 +226,44 @@ class ReaderMorePanel extends StatelessWidget {
 
   Widget _buildPlaceholder(AppSemantic s) => ColoredBox(
     color: s.surface,
-    child: Center(child: Icon(Icons.book, size: 40, color: s.textTertiary)),
+    child: Center(
+      child: Icon(
+        Icons.book,
+        size: AppTheme.metrics.iconSize40,
+        color: s.textTertiary,
+      ),
+    ),
   );
 
   Widget _buildAction(ReaderMoreAction action, AppSemantic s) {
+    final m = AppTheme.metrics;
     return InkWell(
       onTap: action.onTap,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(scaleR(12)),
       child: SizedBox(
-        width: 100,
+        width: scaleW(100),
         child: Padding(
-          padding: const EdgeInsets.only(top: 4),
+          padding: EdgeInsets.only(top: m.kSpace4),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 60,
-                height: 60,
+                width: scaleW(60),
+                height: scaleW(60),
                 decoration: BoxDecoration(
                   color: s.surfaceHover,
-                  borderRadius: BorderRadius.circular(32),
+                  borderRadius: BorderRadius.circular(scaleR(32)),
                 ),
                 alignment: Alignment.center,
                 child: action.icon,
               ),
-              const SizedBox(height: 6),
+              SizedBox(height: m.kSpace6),
               Text(
                 action.label,
-                style: TextStyle(fontSize: 12, color: s.textSecondary),
+                style: TextStyle(
+                  fontSize: m.fontSize12,
+                  color: s.textSecondary,
+                ),
               ),
             ],
           ),

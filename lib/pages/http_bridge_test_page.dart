@@ -221,7 +221,7 @@ class _HttpBridgeTestPageState extends State<HttpBridgeTestPage> {
         // 左侧：请求配置
         Expanded(flex: 1, child: _buildRequestPanel()),
 
-        const VerticalDivider(width: 1),
+        VerticalDivider(width: AppTheme.metrics.kSpace1),
 
         // 右侧：响应显示
         Expanded(flex: 1, child: _buildResponsePanel()),
@@ -235,7 +235,11 @@ class _HttpBridgeTestPageState extends State<HttpBridgeTestPage> {
         Expanded(
           child: SingleChildScrollView(
             child: Column(
-              children: [_buildRequestPanel(), const Divider(height: 1), _buildResponsePanel()],
+              children: [
+                _buildRequestPanel(),
+                Divider(height: AppTheme.metrics.kSpace1),
+                _buildResponsePanel(),
+              ],
             ),
           ),
         ),

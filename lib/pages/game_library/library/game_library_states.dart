@@ -1,5 +1,6 @@
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/common/error_banner.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -124,13 +125,13 @@ class _GameCardSkeleton extends StatelessWidget {
                       SizedBox(width: m.kSpace2),
                       SkeletonLine(width: scaleW(22), height: m.fontSize11),
                       SizedBox(width: m.kSpace8),
-                      const Expanded(
+                      Expanded(
                         child: SkeletonLine(
                           width: double.infinity,
-                          height: 10,
+                          height: m.kSpace10,
                         ),
                       ),
-                      const SkeletonCircle(size: 12),
+                      SkeletonCircle(size: m.iconSize12),
                     ],
                   ),
                 ],
@@ -282,14 +283,12 @@ class GameSelectionBar extends StatelessWidget {
                       label: const Text('刷新元数据'),
                     ),
                     SizedBox(width: m.kSpace8),
-                    FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: s.danger.color,
-                        foregroundColor: s.onStatusBadge,
-                      ),
-                      onPressed: onDelete,
-                      icon: DrawIcon(StrokeIcons.deleteOutline, size: m.iconSize18),
-                      label: const Text('批量删除'),
+                    AnimatedButton(
+                      variant: AnimatedButtonVariant.danger,
+                      onTap: onDelete,
+                      icon: StrokeIcons.deleteOutline,
+                      iconSize: m.iconSize18,
+                      label: '批量删除',
                     ),
                     SizedBox(width: m.kSpace8),
                     IconButton(

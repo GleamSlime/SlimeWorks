@@ -3,6 +3,7 @@ import 'package:smart_context_menu/smart_context_menu.dart';
 
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
 
 /// 概览卡片统一的智能上下文菜单。
 ///
@@ -71,7 +72,7 @@ class DashboardCardContextMenuState extends State<DashboardCardContextMenu> {
         activationMode: widget.gestureActivation
             ? SmartContextMenuActivationMode.longPress
             : SmartContextMenuActivationMode.manual,
-        menuWidth: 232,
+        menuWidth: scaleW(232),
         menuHeightFactor: SmartContextMenuDefaults.menuHeightFactor,
         menuGap: SmartContextMenuDefaults.menuGap,
         screenPadding: SmartContextMenuDefaults.screenPadding,

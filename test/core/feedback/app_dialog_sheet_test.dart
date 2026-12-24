@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/feedback/app_sheet.dart';
 import 'package:slime_works/core/feedback/feedback_center.dart';
@@ -86,10 +87,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('app-dialog-confirm')));
     await tester.pump();
-    final confirmButton = tester.widget<FilledButton>(
+    final confirmButton = tester.widget<AnimatedButton>(
       find.byKey(const ValueKey('app-dialog-confirm')),
     );
-    expect(confirmButton.onPressed, isNull);
+    expect(confirmButton.loading, isTrue);
     await tester.tap(
       find.byKey(const ValueKey('app-dialog-confirm')),
       warnIfMissed: false,

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/dialogs/confirm_dialog.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -213,9 +214,10 @@ class _LedgerOrganizeScreenState
                   style: AppTextStyles.caption(context),
                 ),
                 SizedBox(height: m.kSpace12),
-                FilledButton.tonal(
-                  onPressed: () => _editTagGroup(),
-                  child: const Text('添加第一个分组'),
+                AnimatedButton(
+                  onTap: () => _editTagGroup(),
+                  label: '添加第一个分组',
+                  variant: AnimatedButtonVariant.secondary,
                 ),
               ],
             ),

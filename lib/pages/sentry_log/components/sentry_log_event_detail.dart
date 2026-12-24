@@ -174,7 +174,7 @@ class SentryLogEventDetail extends StatelessWidget {
           end: Alignment.bottomRight,
           colors: [role.color.withAlpha(30), role.color.withAlpha(8)],
         ),
-        border: Border(bottom: BorderSide(color: s.border, width: 0.5)),
+        border: Border(bottom: BorderSide(color: s.border, width: m.strokeUltraThin)),
       ),
       child: Row(
         children: [

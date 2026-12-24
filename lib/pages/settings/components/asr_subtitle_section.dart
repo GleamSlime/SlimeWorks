@@ -8,6 +8,7 @@ import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
@@ -287,7 +288,7 @@ class AsrSubtitleSection extends StatelessWidget {
         content: Text('确定删除「${server.name}」吗？'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('删除')),
+          AnimatedButton(onTap: () => Navigator.pop(ctx, true), label: '删除'),
         ],
       ),
     );
@@ -371,8 +372,8 @@ class AsrSubtitleSection extends StatelessWidget {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('取消')),
-            FilledButton(
-              onPressed: () {
+            AnimatedButton(
+              onTap: () {
                 final url = urlCtrl.text.trim();
                 if (url.isEmpty) {
                   urlError.value = '请填写服务地址';
@@ -389,7 +390,7 @@ class AsrSubtitleSection extends StatelessWidget {
                   ),
                 );
               },
-              child: const Text('保存'),
+              label: '保存',
             ),
           ],
         );
@@ -594,7 +595,7 @@ class AsrSubtitleSection extends StatelessWidget {
         content: Text('确定删除「${server.name}」吗？'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('删除')),
+          AnimatedButton(onTap: () => Navigator.pop(ctx, true), label: '删除'),
         ],
       ),
     );
@@ -674,8 +675,8 @@ class AsrSubtitleSection extends StatelessWidget {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('取消')),
-            FilledButton(
-              onPressed: () {
+            AnimatedButton(
+              onTap: () {
                 final url = urlCtrl.text.trim();
                 if (url.isEmpty) {
                   urlError.value = '请填写服务地址';
@@ -691,7 +692,7 @@ class AsrSubtitleSection extends StatelessWidget {
                   ),
                 );
               },
-              child: const Text('保存'),
+              label: '保存',
             ),
           ],
         );
@@ -772,9 +773,10 @@ class AsrSubtitleSection extends StatelessWidget {
                   child: const Text('删除部署'),
                 ),
               SizedBox(width: m.kSpace8),
-              FilledButton.tonal(
-                onPressed: deploying ? null : () => _deploy(context),
-                child: Text(deploying ? '部署中…' : (ready ? '重新部署' : '一键部署')),
+              AnimatedButton(
+                onTap: deploying ? null : () => _deploy(context),
+                label: deploying ? '部署中…' : (ready ? '重新部署' : '一键部署'),
+                variant: AnimatedButtonVariant.secondary,
               ),
             ],
           ),
@@ -816,7 +818,7 @@ class AsrSubtitleSection extends StatelessWidget {
         content: const Text('将删除已下载的运行时与模型文件以释放磁盘空间，确定继续吗？'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('删除')),
+          AnimatedButton(onTap: () => Navigator.pop(ctx, true), label: '删除'),
         ],
       ),
     );

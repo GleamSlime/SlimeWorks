@@ -48,6 +48,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -608,7 +609,7 @@ Future<MarkdownFolder> _createFolderViaUi(
   await tester.tap(
     find.descendant(
       of: dialog,
-      matching: find.widgetWithText(FilledButton, '创建'),
+      matching: find.widgetWithText(AnimatedButton, '创建'),
     ),
   );
   await _pumpReal(tester, 2);
@@ -673,7 +674,7 @@ Future<String> _createDocumentViaUi(
   await tester.tap(
     find.descendant(
       of: dialog,
-      matching: find.widgetWithText(FilledButton, '创建'),
+      matching: find.widgetWithText(AnimatedButton, '创建'),
     ),
   );
   await _pumpReal(tester, 2);
@@ -747,7 +748,7 @@ Future<void> _saveViaUiAndWaitNodeContent(
     () {
       final buttons = save.evaluate();
       if (buttons.isEmpty) return false;
-      return tester.widget<FilledButton>(save).onPressed != null;
+      return !tester.widget<AnimatedButton>(save).loading;
     },
     what: '保存按钮可点击（不在 saving 状态）',
     timeoutMs: 30000,

@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_theme.dart';
 
@@ -119,6 +121,7 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
   @override
   Widget build(BuildContext context) {
     final semantic = AppSemantic.of(context);
+    final m = AppTheme.metrics;
     return SafeArea(
       top: false,
       child: SizedBox(
@@ -134,11 +137,11 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
               ),
               child: Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       '在本书中搜索',
                       style: TextStyle(
-                        fontSize: 16,
+                        fontSize: m.fontSize16,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -179,17 +182,10 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
                     ),
                   ),
                   SizedBox(width: scaleW(8)),
-                  FilledButton(
-                    onPressed: _loading
-                        ? null
-                        : () => _search(_controller.text),
-                    child: _loading
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Text('搜索'),
+                  AnimatedButton(
+                    onTap: () => _search(_controller.text),
+                    label: '搜索',
+                    loading: _loading,
                   ),
                 ],
               ),
@@ -236,7 +232,7 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
                   child: Text(
                     '本书包含“$_query”的搜索结果 · ${_results.length}',
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: m.fontSize12,
                       color: semantic.textTertiary,
                     ),
                   ),
@@ -280,7 +276,7 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
                                       .replaceAll(RegExp(r'<[^>]+>'), '')
                                       .trim(),
                                   style: TextStyle(
-                                    fontSize: 13,
+                                    fontSize: m.fontSize13,
                                     fontWeight: FontWeight.w600,
                                     color: semantic.accent,
                                   ),
@@ -297,7 +293,7 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
                               ),
                               onTap: () => widget.onSelected(result),
                             ),
-                            const Divider(height: 1),
+                            Divider(height: m.kSpace1),
                           ],
                         );
                       },

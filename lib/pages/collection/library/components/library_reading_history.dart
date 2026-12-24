@@ -65,14 +65,14 @@ class LibraryReadingHistoryDialog extends StatelessWidget {
                 ],
               ),
             ),
-            Divider(height: 1, color: s.hairline),
+            Divider(height: appMetrics.strokeHairline, color: s.hairline),
             Flexible(
               child: ListView.separated(
                 shrinkWrap: true,
                 padding: EdgeInsets.symmetric(vertical: appMetrics.kSpace4),
                 itemCount: novels.length,
                 separatorBuilder: (context, index) => Divider(
-                  height: 1,
+                  height: appMetrics.strokeHairline,
                   indent: appMetrics.kSpace16,
                   endIndent: appMetrics.kSpace16,
                   color: s.hairline.withAlpha(140),
@@ -155,7 +155,7 @@ class _ReadingHistoryTile extends StatelessWidget {
                         borderRadius: appMetrics.radius999,
                         child: LinearProgressIndicator(
                           value: progress,
-                          minHeight: 3,
+                          minHeight: appMetrics.kSpace3,
                           backgroundColor: s.hairline,
                           valueColor: AlwaysStoppedAnimation<Color>(s.accent),
                         ),

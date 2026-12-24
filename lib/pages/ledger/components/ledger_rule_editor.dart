@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/index.dart';
@@ -571,9 +572,10 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
                         padding: EdgeInsets.only(top: m.kSpace8),
                         child: Align(
                           alignment: Alignment.centerLeft,
-                          child: FilledButton.tonal(
-                            onPressed: busy ? null : _parseSample,
-                            child: const Text('解析这段 HTML'),
+                          child: AnimatedButton(
+                            onTap: busy ? null : _parseSample,
+                            label: '解析这段 HTML',
+                            variant: AnimatedButtonVariant.secondary,
                           ),
                         ),
                       ),
@@ -602,9 +604,9 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
                       child: const Text('取消'),
                     ),
                     SizedBox(width: m.kSpace8),
-                    FilledButton(
-                      onPressed: busy ? null : _save,
-                      child: const Text('保存规则'),
+                    AnimatedButton(
+                      onTap: busy ? null : _save,
+                      label: '保存规则',
                     ),
                   ],
                 ),

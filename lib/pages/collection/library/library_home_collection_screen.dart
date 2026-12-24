@@ -207,7 +207,7 @@ class _LibraryHomeCollectionScreenState
       ),
       itemCount: items.length + 1,
       separatorBuilder: (_, _) => Divider(
-        height: 1,
+        height: m.strokeHairline,
         indent: m.kSpace16,
         endIndent: m.kSpace16,
         color: s.border.withValues(alpha: 0.5),

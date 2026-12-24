@@ -414,7 +414,7 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
             // ── 保存按钮 ──
             SizedBox(
               width: double.infinity,
-              child: FilledButton(onPressed: _save, child: const Text('保存')),
+              child: AnimatedButton(onTap: _save, label: '保存'),
             ),
           ],
         ),
@@ -447,10 +447,10 @@ class _NextChapterBanner extends StatelessWidget {
           SizedBox(height: m.kSpace16),
           Text('本章已读完', style: AppTextStyles.body(context)),
           SizedBox(height: m.kSpace12),
-          FilledButton.icon(
-            onPressed: onTap,
-            icon: DrawIcon(StrokeIcons.navigateNext),
-            label: Text('下一章：第 ${nextEps.order} 话'),
+          AnimatedButton(
+            onTap: onTap,
+            icon: StrokeIcons.navigateNext,
+            label: '下一章：第 ${nextEps.order} 话',
           ),
           SizedBox(height: m.kSpace8),
         ],

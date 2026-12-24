@@ -171,10 +171,10 @@ mixin PictureScreenDialogs
           ),
           actions: [
             TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-            FilledButton(
-              onPressed: () =>
+            AnimatedButton(
+              onTap: () =>
                   Navigator.of(context).pop((generateThumbnails, preserveStructure, softLink)),
-              child: const Text('选择文件夹'),
+              label: '选择文件夹',
             ),
           ],
         );
@@ -308,8 +308,8 @@ mixin PictureScreenDialogs
           ),
           actions: [
             TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-            FilledButton(
-              onPressed: () async {
+            AnimatedButton(
+              onTap: () async {
                 final path = controller.text.trim();
                 Navigator.of(context).pop();
                 // 持久化本次选择的路径
@@ -332,7 +332,7 @@ mixin PictureScreenDialogs
                   );
                 }
               },
-              child: const Text('执行'),
+              label: '执行',
             ),
           ],
         );
@@ -404,15 +404,15 @@ mixin PictureScreenDialogs
           ),
           actions: [
             TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-            FilledButton(
-              onPressed: () async {
+            AnimatedButton(
+              onTap: () async {
                 Navigator.of(context).pop();
                 await viewModel.createFolderWithName(
                   controller.text,
                   targetNodeId: !inFolder && target != '__local__' ? target : null,
                 );
               },
-              child: const Text('确定'),
+              label: '确定',
             ),
           ],
         );
@@ -553,8 +553,8 @@ mixin PictureScreenDialogs
               ),
               actions: [
                 TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-                FilledButton(
-                  onPressed: () async {
+                AnimatedButton(
+                  onTap: () async {
                     Navigator.of(context).pop();
                     await viewModel.createSmartFolder(
                       nameCtrl.text,
@@ -566,7 +566,7 @@ mixin PictureScreenDialogs
                       targetNodeId: targetNodeId,
                     );
                   },
-                  child: const Text('创建'),
+                  label: '创建',
                 ),
               ],
             );
@@ -591,12 +591,12 @@ mixin PictureScreenDialogs
           ),
           actions: [
             TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-            FilledButton(
-              onPressed: () async {
+            AnimatedButton(
+              onTap: () async {
                 Navigator.of(context).pop();
                 await viewModel.renameSmartFolder(id, ctrl.text);
               },
-              child: const Text('确定'),
+              label: '确定',
             ),
           ],
         );
@@ -704,8 +704,8 @@ mixin PictureScreenDialogs
               ),
               actions: [
                 TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-                FilledButton(
-                  onPressed: () async {
+                AnimatedButton(
+                  onTap: () async {
                     Navigator.of(context).pop();
                     if (isRemote) {
                       await viewModel.editRemoteSmartFolder(
@@ -729,7 +729,7 @@ mixin PictureScreenDialogs
                       );
                     }
                   },
-                  child: const Text('确定'),
+                  label: '确定',
                 ),
               ],
             );
@@ -847,12 +847,12 @@ mixin PictureScreenDialogs
           ),
           actions: [
             TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-            FilledButton(
-              onPressed: () async {
+            AnimatedButton(
+              onTap: () async {
                 Navigator.of(context).pop();
                 await viewModel.renameCollection(collectionId, controller.text);
               },
-              child: const Text('确定'),
+              label: '确定',
             ),
           ],
         );
@@ -879,12 +879,12 @@ mixin PictureScreenDialogs
           ),
           actions: [
             TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-            FilledButton(
-              onPressed: () async {
+            AnimatedButton(
+              onTap: () async {
                 Navigator.of(context).pop();
                 await viewModel.renameFolder(folderId, controller.text);
               },
-              child: const Text('确定'),
+              label: '确定',
             ),
           ],
         );
@@ -959,12 +959,12 @@ mixin PictureScreenDialogs
           ),
           actions: [
             TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-            FilledButton(
-              onPressed: () async {
+            AnimatedButton(
+              onTap: () async {
                 Navigator.of(context).pop();
                 await viewModel.moveCollectionToFolder(collectionId, selectedFolderId);
               },
-              child: const Text('移动'),
+              label: '移动',
             ),
           ],
         );
@@ -1014,16 +1014,16 @@ mixin PictureScreenDialogs
               ),
               actions: [
                 TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-                FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: AppSemantic.of(context).danger.color, foregroundColor: AppSemantic.of(context).onStatusBadge),
-                  onPressed: () async {
+                AnimatedButton(
+                  variant: AnimatedButtonVariant.danger,
+                  onTap: () async {
                     Navigator.of(context).pop();
                     await viewModel.clearLocalLibrary(
                       clearAppThumbnailCache: clearAppCache,
                       clearResourceThumbnailCache: clearResourceCache,
                     );
                   },
-                  child: const Text('清空'),
+                  label: '清空',
                 ),
               ],
             );
@@ -1042,12 +1042,12 @@ mixin PictureScreenDialogs
           content: Text('确定将“$title”从媒体库中移除吗？不会删除原始文件。'),
           actions: [
             TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-            FilledButton(
-              onPressed: () async {
+            AnimatedButton(
+              onTap: () async {
                 Navigator.of(context).pop();
                 await viewModel.deleteCollection(collectionId);
               },
-              child: const Text('移除'),
+              label: '移除',
             ),
           ],
         );
@@ -1066,12 +1066,12 @@ mixin PictureScreenDialogs
             content: Text('确定删除“$title”吗？文件夹内集合会移动到上一级目录。'),
             actions: [
               TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-              FilledButton(
-                onPressed: () async {
+              AnimatedButton(
+                onTap: () async {
                   Navigator.of(context).pop();
                   await viewModel.deleteFolder(folderId);
                 },
-                child: const Text('删除'),
+                label: '删除',
               ),
             ],
           );
@@ -1099,13 +1099,13 @@ mixin PictureScreenDialogs
             ),
             actions: [
               TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-              FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: AppSemantic.of(context).danger.color, foregroundColor: AppSemantic.of(context).onStatusBadge),
-                onPressed: () async {
+              AnimatedButton(
+                variant: AnimatedButtonVariant.danger,
+                onTap: () async {
                   Navigator.of(context).pop();
                   await viewModel.deleteLocalFolderSubtree(folderId);
                 },
-                child: const Text('删除整棵子树'),
+                label: '删除整棵子树',
               ),
             ],
           );
@@ -1138,12 +1138,12 @@ mixin PictureScreenDialogs
               },
               child: const Text('移到上一级'),
             ),
-            FilledButton(
-              onPressed: () async {
+            AnimatedButton(
+              onTap: () async {
                 Navigator.of(context).pop();
                 await viewModel.deleteFolderWithCollections(folderId);
               },
-              child: const Text('直接全部删除(不删原文件)'),
+              label: '直接全部删除(不删原文件)',
             ),
           ],
         );
@@ -1169,13 +1169,13 @@ mixin PictureScreenDialogs
           ),
           actions: [
             TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: AppSemantic.of(context).danger.color, foregroundColor: AppSemantic.of(context).onStatusBadge),
-              onPressed: () async {
+            AnimatedButton(
+              variant: AnimatedButtonVariant.danger,
+              onTap: () async {
                 Navigator.of(context).pop();
                 await _deleteCollectionFolder(collectionId, folderPath);
               },
-              child: const Text('永久删除'),
+              label: '永久删除',
             ),
           ],
         );
@@ -1206,12 +1206,12 @@ mixin PictureScreenDialogs
           content: Text('确定从媒体库移除已选中的 ${viewModel.selectedIds.length} 个项目吗？原始文件不会被删除。'),
           actions: [
             TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-            FilledButton(
-              onPressed: () async {
+            AnimatedButton(
+              onTap: () async {
                 Navigator.of(context).pop();
                 await viewModel.deleteSelectedItems();
               },
-              child: const Text('删除'),
+              label: '删除',
             ),
           ],
         );

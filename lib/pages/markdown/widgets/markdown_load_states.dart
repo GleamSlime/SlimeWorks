@@ -39,7 +39,10 @@ class MarkdownLibrarySkeleton extends StatelessWidget {
             subtitle: '文档摘要信息占位',
             icon: StrokeIcons.description,
             placeholder: true,
-            trailing: const SizedBox(width: 48, height: 48),
+            trailing: SizedBox(
+              width: AppTheme.metrics.kSpace48,
+              height: AppTheme.metrics.kSpace48,
+            ),
           );
         },
       ),

@@ -102,7 +102,7 @@ class SentryLogFilterBar extends StatelessWidget {
             enabledBorder: OutlineInputBorder(borderRadius: m.radiusField, borderSide: BorderSide.none),
             focusedBorder: OutlineInputBorder(
               borderRadius: m.radiusField,
-              borderSide: BorderSide(color: s.accent, width: 1.5),
+              borderSide: BorderSide(color: s.accent, width: m.strokeThin),
             ),
           ),
           icon: DrawIcon(StrokeIcons.unfoldMore, size: m.iconSize16, color: s.textTertiary),
@@ -206,7 +206,7 @@ class SentryLogFilterBar extends StatelessWidget {
             enabledBorder: OutlineInputBorder(borderRadius: m.radiusField, borderSide: BorderSide.none),
             focusedBorder: OutlineInputBorder(
               borderRadius: m.radiusField,
-              borderSide: BorderSide(color: s.accent, width: 1.5),
+              borderSide: BorderSide(color: s.accent, width: m.strokeThin),
             ),
             suffixIcon: viewModel.selectedEnvironment.value.isNotEmpty
                 ? GestureDetector(
@@ -246,7 +246,7 @@ class SentryLogFilterBar extends StatelessWidget {
             enabledBorder: OutlineInputBorder(borderRadius: m.radiusField, borderSide: BorderSide.none),
             focusedBorder: OutlineInputBorder(
               borderRadius: m.radiusField,
-              borderSide: BorderSide(color: s.accent, width: 1.5),
+              borderSide: BorderSide(color: s.accent, width: m.strokeThin),
             ),
             suffixIcon: viewModel.searchQuery.value.isNotEmpty
                 ? GestureDetector(

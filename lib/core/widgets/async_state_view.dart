@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -64,6 +65,7 @@ class AsyncErrorView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
     final appError = AppError.from(error);
     final (icon, heading) = switch (appError.kind) {
       AppErrorKind.offline => (StrokeIcons.wifiFind, '当前网络不可用'),
@@ -85,10 +87,11 @@ class AsyncErrorView extends StatelessWidget {
       compact: compact,
       action: onRetry == null
           ? null
-          : FilledButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: Text(appError.retryable ? '重新加载' : '检查设置'),
+          : AnimatedButton(
+              onTap: onRetry,
+              icon: StrokeIcons.refresh,
+              iconSize: m.iconSize18,
+              label: appError.retryable ? '重新加载' : '检查设置',
             ),
     );
   }
@@ -169,10 +172,11 @@ class ListLoadMoreFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
     final theme = Theme.of(context);
     if (error != null) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 20),
+        padding: EdgeInsets.symmetric(vertical: m.kSpace12, horizontal: m.kSpace20),
         child: Column(
           children: [
             Text(
@@ -182,7 +186,7 @@ class ListLoadMoreFooter extends StatelessWidget {
             ),
             TextButton.icon(
               onPressed: onRetry,
-              icon: const Icon(Icons.refresh_rounded, size: 16),
+              icon: Icon(Icons.refresh_rounded, size: m.iconSize16),
               label: const Text('重试加载'),
             ),
           ],
@@ -190,20 +194,20 @@ class ListLoadMoreFooter extends StatelessWidget {
       );
     }
     if (loading) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 18),
+      return Padding(
+        padding: EdgeInsets.symmetric(vertical: m.kSpace18),
         child: Center(
           child: SizedBox(
-            width: 20,
-            height: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
+            width: m.kSpace20,
+            height: m.kSpace20,
+            child: CircularProgressIndicator(strokeWidth: m.strokeRegular),
           ),
         ),
       );
     }
     if (!hasMore) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 18),
+        padding: EdgeInsets.symmetric(vertical: m.kSpace18),
         child: Center(
           child: Text(
             endLabel,
@@ -214,6 +218,6 @@ class ListLoadMoreFooter extends StatelessWidget {
         ),
       );
     }
-    return const SizedBox(height: 12);
+    return SizedBox(height: m.kSpace12);
   }
 }

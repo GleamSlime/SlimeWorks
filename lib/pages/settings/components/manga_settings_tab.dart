@@ -5,6 +5,7 @@ import 'package:slime_works/core/services/manga_service.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/pages/manga/components/manga_login_dialog.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -235,9 +236,10 @@ class _MangaSettingsTabState extends State<MangaSettingsTab> {
                                 ),
                               ),
                               SizedBox(width: m.kSpace8),
-                              FilledButton.tonal(
-                                onPressed: () => _applyChannel(MangaChannelMode.cdnIp),
-                                child: const Text('应用'),
+                              AnimatedButton(
+                                onTap: () => _applyChannel(MangaChannelMode.cdnIp),
+                                label: '应用',
+                                variant: AnimatedButtonVariant.secondary,
                               ),
                             ],
                           ),
@@ -267,9 +269,10 @@ class _MangaSettingsTabState extends State<MangaSettingsTab> {
                                     ),
                                   ),
                                   SizedBox(width: m.kSpace8),
-                                  FilledButton.tonal(
-                                    onPressed: () => _applyChannel(MangaChannelMode.lanRelay),
-                                    child: const Text('应用'),
+                                  AnimatedButton(
+                                    onTap: () => _applyChannel(MangaChannelMode.lanRelay),
+                                    label: '应用',
+                                    variant: AnimatedButtonVariant.secondary,
                                   ),
                                 ],
                               ),
@@ -329,7 +332,11 @@ class _MangaSettingsTabState extends State<MangaSettingsTab> {
                       ),
                     ),
                     SizedBox(width: m.kSpace8),
-                    FilledButton.tonal(onPressed: _applyProxy, child: const Text('保存')),
+                    AnimatedButton(
+                      onTap: _applyProxy,
+                      label: '保存',
+                      variant: AnimatedButtonVariant.secondary,
+                    ),
                   ],
                 ),
               ],
@@ -468,10 +475,11 @@ class _AccountCard extends StatelessWidget {
                 ],
               ),
             ),
-            FilledButton.icon(
-              icon: DrawIcon(StrokeIcons.login, size: AppTheme.metrics.iconSize16),
-              label: const Text('登录'),
-              onPressed: () async {
+            AnimatedButton(
+              icon: StrokeIcons.login,
+              iconSize: AppTheme.metrics.iconSize16,
+              label: '登录',
+              onTap: () async {
                 final ok = await showMangaLoginDialog(context);
                 if (ok) onChanged();
               },

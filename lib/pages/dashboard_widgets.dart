@@ -541,6 +541,7 @@ class _SparklinePainter extends CustomPainter {
 
     final glowPaint = Paint()
       ..color = viz.base.withValues(alpha: 0.15)
+      // 折线光晕宽度比六档描边粗，随几何保留
       ..strokeWidth = 6
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round

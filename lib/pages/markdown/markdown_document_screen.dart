@@ -18,6 +18,7 @@ import '../../core/widgets/page_container.dart';
 import '../../core/widgets/screen_chrome_title.dart';
 import '../../core/provider/screen_chrome.dart';
 import '../../components/window/screen_chrome.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import '../../components/icons/draw_icon.dart';
 import '../../components/icons/stroke_icons.g.dart';
 import '../../view_models/markdown/markdown_document_viewmodel.dart';
@@ -146,19 +147,13 @@ class _MarkdownDocumentScreenState
               _SaveStatusLabel(status: vm.saveStatus.value),
               SizedBox(width: AppTheme.metrics.kSpace8),
             ],
-            FilledButton.icon(
+            AnimatedButton(
               key: const ValueKey('markdown-save'),
-              onPressed: vm.saveStatus.value == MarkdownSaveStatus.saving
-                  ? null
-                  : vm.saveNow,
-              icon: vm.saveStatus.value == MarkdownSaveStatus.saving
-                  ? SizedBox(
-                      width: scaleW(15),
-                      height: scaleW(15),
-                      child: const CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.check, size: 18),
-              label: const Text('保存'),
+              onTap: vm.saveNow,
+              icon: StrokeIcons.check,
+              iconSize: 18,
+              label: '保存',
+              loading: vm.saveStatus.value == MarkdownSaveStatus.saving,
             ),
             SizedBox(width: AppTheme.metrics.kSpace8),
           ],
@@ -225,11 +220,11 @@ class _MarkdownDocumentScreenState
                               icon: const Icon(Icons.arrow_back),
                               label: const Text('返回文档库'),
                             ),
-                            FilledButton.icon(
+                            AnimatedButton(
                               key: const ValueKey('markdown-retry-load'),
-                              onPressed: vm.discardLocalDraftAndReload,
-                              icon: const Icon(Icons.refresh),
-                              label: const Text('重试'),
+                              onTap: vm.discardLocalDraftAndReload,
+                              icon: StrokeIcons.refresh,
+                              label: '重试',
                             ),
                           ],
                         ),
@@ -597,7 +592,7 @@ class _MarkdownDocumentScreenState
       builder: (context) => AlertDialog(
         title: const Text('文档已有新版本'),
         content: SizedBox(
-          width: 440,
+          width: scaleW(440),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -642,9 +637,9 @@ class _MarkdownDocumentScreenState
             onPressed: () => Navigator.pop(context, 'external'),
             child: const Text('放弃我的修改并使用外部版本'),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, 'cancel'),
-            child: const Text('继续编辑'),
+          AnimatedButton(
+            onTap: () => Navigator.pop(context, 'cancel'),
+            label: '继续编辑',
           ),
         ],
       ),
@@ -791,19 +786,12 @@ class _VaultUnlockPanelState extends State<_VaultUnlockPanel> {
                     onPressed: widget.unlocking ? null : widget.onBack,
                     child: const Text('返回文档库'),
                   ),
-                  FilledButton.icon(
+                  AnimatedButton(
                     key: const ValueKey('markdown-document-unlock-submit'),
-                    onPressed: widget.unlocking ? null : _submit,
-                    icon: widget.unlocking
-                        ? SizedBox(
-                            width: scaleW(16),
-                            height: scaleW(16),
-                            child: const CircularProgressIndicator(
-                              strokeWidth: 2,
-                            ),
-                          )
-                        : const Icon(Icons.lock_open),
-                    label: Text(widget.unlocking ? '解锁中…' : '解锁'),
+                    onTap: _submit,
+                    icon: StrokeIcons.lockOpen,
+                    label: widget.unlocking ? '解锁中…' : '解锁',
+                    loading: widget.unlocking,
                   ),
                 ],
               ),
@@ -829,6 +817,7 @@ class _DocumentFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
     return Container(
       height: scaleW(30),
       padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace16),
@@ -858,14 +847,14 @@ class _DocumentFooter extends StatelessWidget {
               style: TextButton.styleFrom(
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: EdgeInsets.symmetric(horizontal: m.kSpace6, vertical: m.kSpace2),
                 visualDensity: VisualDensity.compact,
               ),
               icon: Icon(switch (mode) {
                 MarkdownEditorMode.edit => Icons.edit_outlined,
                 MarkdownEditorMode.render => Icons.visibility_outlined,
                 MarkdownEditorMode.source => Icons.code,
-              }, size: 13),
+              }, size: m.iconSize13),
               label: Text(switch (mode) {
                 MarkdownEditorMode.edit => '编辑',
                 MarkdownEditorMode.render => '渲染',
@@ -873,7 +862,7 @@ class _DocumentFooter extends StatelessWidget {
               }, style: Theme.of(context).textTheme.labelSmall),
             ),
           ),
-          const SizedBox(width: 8),
+          SizedBox(width: m.kSpace8),
           Text(
             mode == MarkdownEditorMode.render
                 ? '渲染模式 · 点击切换到源码'

@@ -109,11 +109,11 @@ class LedgerHomeSkeleton extends StatelessWidget {
           Expanded(
             child: _listShell(context, [
               SizedBox(height: m.kSpace12),
-              const SkeletonCard(height: 196),
+              SkeletonCard(height: scaleW(196)),
               SizedBox(height: m.kSpace20),
               const SectionHeader(title: '最近流水'),
               SizedBox(height: m.kSpace8),
-              const SkeletonCard(height: 280),
+              SkeletonCard(height: scaleW(280)),
             ]),
           ),
         ],
@@ -146,7 +146,7 @@ class LedgerPendingSkeleton extends StatelessWidget {
         ),
         SizedBox(height: m.kSpace12),
         for (var i = 0; i < 3; i++) ...[
-          const SkeletonCard(height: 176),
+          SkeletonCard(height: scaleW(176)),
           if (i < 2) SizedBox(height: m.kSpace12),
         ],
       ]),
@@ -165,9 +165,9 @@ class LedgerDataSkeleton extends StatelessWidget {
       title: '导入与导出',
       showBack: true,
       child: _listShell(context, [
-        const SkeletonCard(height: 260),
+        SkeletonCard(height: scaleW(260)),
         SizedBox(height: m.kSpace24),
-        const SkeletonCard(height: 240),
+        SkeletonCard(height: scaleW(240)),
       ]),
     );
   }
@@ -186,15 +186,15 @@ class LedgerOrganizeSkeleton extends StatelessWidget {
       child: _listShell(context, [
         const SectionHeader(title: '支出类别'),
         SizedBox(height: m.kSpace4),
-        const SkeletonCard(height: 264),
+        SkeletonCard(height: scaleW(264)),
         SizedBox(height: m.kSpace20),
         const SectionHeader(title: '收入类别'),
         SizedBox(height: m.kSpace4),
-        const SkeletonCard(height: 220),
+        SkeletonCard(height: scaleW(220)),
         SizedBox(height: m.kSpace24),
         const SectionHeader(title: '标签分组'),
         SizedBox(height: m.kSpace4),
-        const SkeletonCard(height: 180),
+        SkeletonCard(height: scaleW(180)),
       ]),
     );
   }
@@ -213,15 +213,15 @@ class LedgerAccountsSkeleton extends StatelessWidget {
       child: _listShell(context, [
         const SectionHeader(title: '账户'),
         for (var i = 0; i < 3; i++) ...[
-          const SkeletonCard(height: 96),
+          SkeletonCard(height: scaleW(96)),
           SizedBox(height: m.kSpace10),
         ],
         SizedBox(height: m.kSpace12),
-        const SkeletonCard(height: 64),
+        SkeletonCard(height: m.kSpace64),
         SizedBox(height: m.kSpace20),
         const SectionHeader(title: '自动归类习惯'),
         SizedBox(height: m.kSpace4),
-        const SkeletonCard(height: 140),
+        SkeletonCard(height: scaleW(140)),
       ]),
     );
   }
@@ -255,13 +255,13 @@ class LedgerStatsSkeleton extends StatelessWidget {
           ),
         ),
         SizedBox(height: m.kSpace12),
-        const SkeletonCard(height: 180),
+        SkeletonCard(height: scaleW(180)),
         SizedBox(height: m.kSpace16),
-        const SkeletonCard(height: 240),
+        SkeletonCard(height: scaleW(240)),
         SizedBox(height: m.kSpace16),
-        const SkeletonCard(height: 220),
+        SkeletonCard(height: scaleW(220)),
         SizedBox(height: m.kSpace16),
-        const SkeletonCard(height: 180),
+        SkeletonCard(height: scaleW(180)),
       ]),
     );
   }
@@ -281,14 +281,14 @@ class LedgerTemplatesSkeleton extends StatelessWidget {
         const SectionHeader(title: '模板'),
         SizedBox(height: m.kSpace4),
         for (var i = 0; i < 3; i++) ...[
-          const SkeletonCard(height: 116),
+          SkeletonCard(height: scaleW(116)),
           SizedBox(height: m.kSpace10),
         ],
         SizedBox(height: m.kSpace24),
         const SectionHeader(title: '定时记账'),
         SizedBox(height: m.kSpace12),
         for (var i = 0; i < 2; i++) ...[
-          const SkeletonCard(height: 140),
+          SkeletonCard(height: scaleW(140)),
           if (i == 0) SizedBox(height: m.kSpace12),
         ],
       ]),
@@ -307,23 +307,23 @@ class LedgerSettingsSkeleton extends StatelessWidget {
       title: '账单邮箱',
       tabPath: '/ledger/settings',
       child: _listShell(context, [
-        const SkeletonCard(height: 160),
+        SkeletonCard(height: scaleW(160)),
         SizedBox(height: m.kSpace20),
         const SectionHeader(title: '邮箱规则'),
         SizedBox(height: m.kSpace8),
         for (var i = 0; i < 3; i++) ...[
-          const SkeletonCard(height: 176),
+          SkeletonCard(height: scaleW(176)),
           SizedBox(height: m.kSpace12),
         ],
         SizedBox(height: m.kSpace8),
         for (var i = 0; i < 4; i++) ...[
-          const SkeletonCard(height: 64),
+          SkeletonCard(height: m.kSpace64),
           SizedBox(height: m.kSpace4),
         ],
         SizedBox(height: m.kSpace20),
         const SectionHeader(title: '收取日志'),
         SizedBox(height: m.kSpace8),
-        const SkeletonCard(height: 140),
+        SkeletonCard(height: scaleW(140)),
       ]),
     );
   }

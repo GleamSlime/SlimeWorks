@@ -83,7 +83,9 @@ class LibrarySearchExpandedPanel extends StatelessWidget {
             SizedBox(
               width: metrics.kSpace12,
               height: metrics.kSpace12,
-              child: const CircularProgressIndicator(strokeWidth: 2),
+              child: CircularProgressIndicator(
+                strokeWidth: metrics.strokeRegular,
+              ),
             ),
             SizedBox(width: metrics.kSpace8),
             Text('正在加载正文结果…', style: AppTextStyles.caption(context)),

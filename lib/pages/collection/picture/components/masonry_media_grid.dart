@@ -412,7 +412,7 @@ class MasonryMediaGridState extends State<MasonryMediaGrid> {
                   borderRadius: appMetrics.radiusCard,
                   border: Border.all(
                     color: AppSemantic.of(context).accent.withValues(alpha: 0.9),
-                    width: 3,
+                    width: appMetrics.strokeBold,
                   ),
                 ),
               ),

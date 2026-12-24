@@ -6,6 +6,7 @@ library;
 /// 撑出与完成态相同的高度，数据返回后不会重排。
 
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/services/manga_service.dart';
@@ -149,9 +150,10 @@ class MangaSettingsSkeleton extends StatelessWidget {
                     ),
                     SizedBox(width: m.kSpace8),
                     SkeletonSlot(
-                      placeholder: FilledButton.tonal(
-                        onPressed: () {},
-                        child: const Text('保存'),
+                      placeholder: AnimatedButton(
+                        onTap: () {},
+                        label: '保存',
+                        variant: AnimatedButtonVariant.secondary,
                       ),
                       child: Center(
                         child: SkeletonLine(width: scaleW(32)),
@@ -251,10 +253,11 @@ class _AccountSkeletonContent extends StatelessWidget {
               ],
             ),
           ),
-          FilledButton.icon(
-            icon: DrawIcon(StrokeIcons.login, size: m.iconSize16),
-            label: const Text('登录'),
-            onPressed: () {},
+          AnimatedButton(
+            icon: StrokeIcons.login,
+            iconSize: m.iconSize16,
+            label: '登录',
+            onTap: () {},
           ),
         ],
       ),

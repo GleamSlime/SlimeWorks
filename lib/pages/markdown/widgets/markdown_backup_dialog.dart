@@ -1,8 +1,10 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import '../../../core/services/markdown_library_service.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/size_utils.dart';
 import '../models/markdown_backup_models.dart';
 import '../models/markdown_models.dart';
 import 'markdown_backup_dialog_sections.dart';
@@ -306,10 +308,10 @@ class _MarkdownBackupDialogState extends State<_MarkdownBackupDialog> {
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text('取消'),
           ),
-          FilledButton(
+          AnimatedButton(
             key: const ValueKey('markdown-backup-confirm-run'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('确认立即备份'),
+            onTap: () => Navigator.of(context).pop(true),
+            label: '确认立即备份',
           ),
         ],
       ),
@@ -434,7 +436,7 @@ class _MarkdownBackupDialogState extends State<_MarkdownBackupDialog> {
     return Dialog(
       insetPadding: EdgeInsets.all(m.kSpace16),
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: ContentWidth.medium.rawMaxWidth, maxHeight: 900),
+        constraints: BoxConstraints(maxWidth: ContentWidth.medium.rawMaxWidth, maxHeight: scaleW(900)),
         child: SizedBox(
           key: const ValueKey('markdown-backup-dialog'),
           width: ContentWidth.medium.rawMaxWidth,
@@ -467,7 +469,7 @@ class _MarkdownBackupDialogState extends State<_MarkdownBackupDialog> {
                   ],
                 ),
               ),
-              const Divider(height: 1),
+              Divider(height: m.kSpace1),
               if (_loading)
                 Padding(
                   padding: EdgeInsets.all(m.kSpace56),
@@ -512,7 +514,7 @@ class _MarkdownBackupDialogState extends State<_MarkdownBackupDialog> {
                     ),
                   ),
                 ),
-              const Divider(height: 1),
+              Divider(height: m.kSpace1),
               Padding(
                 padding: EdgeInsets.all(m.kSpace16),
                 child: Row(
@@ -527,8 +529,8 @@ class _MarkdownBackupDialogState extends State<_MarkdownBackupDialog> {
                             ? SizedBox(
                                 width: m.kSpace16,
                                 height: m.kSpace16,
-                                child: const CircularProgressIndicator(
-                                  strokeWidth: 2,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: m.strokeRegular,
                                 ),
                               )
                             : const Icon(Icons.backup_outlined),
@@ -543,20 +545,13 @@ class _MarkdownBackupDialogState extends State<_MarkdownBackupDialog> {
                       child: const Text('关闭'),
                     ),
                     SizedBox(width: m.kSpace8),
-                    FilledButton(
+                    AnimatedButton(
                       key: const ValueKey('markdown-backup-save'),
-                      onPressed: _saving || _testing || _running || _unsupported
+                      onTap: _saving || _testing || _running || _unsupported
                           ? null
                           : _save,
-                      child: _saving
-                          ? SizedBox(
-                              width: m.kSpace18,
-                              height: m.kSpace18,
-                              child: const CircularProgressIndicator(
-                                strokeWidth: 2,
-                              ),
-                            )
-                          : const Text('保存设置'),
+                      label: '保存设置',
+                      loading: _saving,
                     ),
                   ],
                 ),
@@ -618,6 +613,7 @@ class _MarkdownBackupDialogState extends State<_MarkdownBackupDialog> {
   }
 
   Widget _buildSmtp(BuildContext context) {
+    final m = AppTheme.metrics;
     return buildBackupSection(context, '邮箱', [
       buildBackupResponsiveFields([
         buildBackupTextField(
@@ -687,10 +683,12 @@ class _MarkdownBackupDialogState extends State<_MarkdownBackupDialog> {
           key: const ValueKey('markdown-backup-test-smtp'),
           onPressed: _testing || _saving || _unsupported ? null : _testSmtp,
           icon: _testing
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+              ? SizedBox(
+                  width: m.kSpace16,
+                  height: m.kSpace16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: m.strokeRegular,
+                  ),
                 )
               : const Icon(Icons.send_outlined),
           label: Text(_testing ? '正在测试…' : '测试 SMTP'),

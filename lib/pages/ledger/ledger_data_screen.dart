@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/dialogs/confirm_dialog.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -333,10 +334,11 @@ class _ExportCard extends StatelessWidget {
             style: AppTextStyles.caption(context),
           ),
           SizedBox(height: m.kSpace12),
-          FilledButton.icon(
-            onPressed: vm.busy.value ? null : onExport,
-            icon: DrawIcon(StrokeIcons.download, size: m.iconSize16),
-            label: Text(vm.asJson.value ? '导出 JSON' : '导出 CSV'),
+          AnimatedButton(
+            onTap: vm.busy.value ? null : onExport,
+            icon: StrokeIcons.download,
+            iconSize: m.iconSize16,
+            label: vm.asJson.value ? '导出 JSON' : '导出 CSV',
           ),
         ],
       ),
@@ -419,10 +421,11 @@ class _ImportCard extends StatelessWidget {
             Row(
               children: <Widget>[
                 Expanded(
-                  child: FilledButton.icon(
-                    onPressed: vm.busy.value ? null : onImport,
-                    icon: DrawIcon(StrokeIcons.checkCircle, size: m.iconSize16),
-                    label: Text(vm.busy.value ? '正在导入…' : '导入 ${preview.rows.length} 笔'),
+                  child: AnimatedButton(
+                    onTap: vm.busy.value ? null : onImport,
+                    icon: StrokeIcons.checkCircle,
+                    iconSize: m.iconSize16,
+                    label: vm.busy.value ? '正在导入…' : '导入 ${preview.rows.length} 笔',
                   ),
                 ),
                 SizedBox(width: m.kSpace10),

@@ -255,7 +255,7 @@ class NovelCard extends StatelessWidget {
   }
 
   Widget _buildDefaultCover(BuildContext context) {
-    return NovelTextCover(title: title, fontSize: 64);
+    return NovelTextCover(title: title, fontSize: scaleS(64));
   }
 
   Future<void> _showDeleteDialog(BuildContext context) async {

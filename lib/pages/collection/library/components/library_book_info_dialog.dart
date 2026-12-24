@@ -11,6 +11,7 @@ import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/pages/collection/library/library_search_screen.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/utils/novel_cover_cache_paths.dart';
@@ -165,7 +166,7 @@ class _LibraryBookInfoDialogState extends State<LibraryBookInfoDialog> {
   Widget _coverPlaceholder({bool privacyHidden = false}) {
     return NovelTextCover(
       title: privacyHidden ? '' : widget.metadata.title,
-      fontSize: 64,
+      fontSize: scaleS(64),
     );
   }
 
@@ -386,7 +387,7 @@ class _LibraryBookInfoDialogState extends State<LibraryBookInfoDialog> {
               ),
             ),
 
-            const Divider(height: 1),
+            Divider(height: AppTheme.metrics.strokeHairline),
 
             // ── 滚动信息区 ────────────────────────────────────────────────
             Flexible(
@@ -401,7 +402,7 @@ class _LibraryBookInfoDialogState extends State<LibraryBookInfoDialog> {
               ),
             ),
 
-            const Divider(height: 1),
+            Divider(height: AppTheme.metrics.strokeHairline),
 
             // ── 底部按钮 ──────────────────────────────────────────────────
             Padding(
@@ -427,23 +428,12 @@ class _LibraryBookInfoDialogState extends State<LibraryBookInfoDialog> {
                       child: const Text('取消'),
                     ),
                     SizedBox(width: AppTheme.metrics.kSpace8),
-                    FilledButton.icon(
-                      onPressed: _saving ? null : _save,
-                      icon: _saving
-                          ? SizedBox(
-                              width: AppTheme.metrics.kSpace14,
-                              height: AppTheme.metrics.kSpace14,
-                              // 转圈压在实心强调底上，颜色跟着强调底反相
-                              child: CircularProgressIndicator(
-                                strokeWidth: AppTheme.metrics.strokeRegular,
-                                color: s.accentOn,
-                              ),
-                            )
-                          : DrawIcon(
-                              StrokeIcons.save,
-                              size: AppTheme.metrics.iconSize16,
-                            ),
-                      label: const Text('保存'),
+                    AnimatedButton(
+                      onTap: _save,
+                      loading: _saving,
+                      icon: StrokeIcons.save,
+                      iconSize: AppTheme.metrics.iconSize16,
+                      label: '保存',
                     ),
                   ] else ...[
                     if (privacyModeEnabled()) ...[
@@ -467,13 +457,11 @@ class _LibraryBookInfoDialogState extends State<LibraryBookInfoDialog> {
                     ),
                     SizedBox(width: AppTheme.metrics.kSpace8),
                     if (!privacyLocked)
-                    FilledButton.icon(
-                      onPressed: () => setState(() => _editing = true),
-                        icon: DrawIcon(
-                          StrokeIcons.edit,
-                          size: AppTheme.metrics.iconSize16,
-                        ),
-                      label: const Text('编辑'),
+                    AnimatedButton(
+                      onTap: () => setState(() => _editing = true),
+                      icon: StrokeIcons.edit,
+                      iconSize: AppTheme.metrics.iconSize16,
+                      label: '编辑',
                     ),
                   ],
                 ],

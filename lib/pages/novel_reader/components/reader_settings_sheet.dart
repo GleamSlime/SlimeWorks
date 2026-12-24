@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/core/services/reader_preferences.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_mobile_layout.dart';
 
@@ -47,8 +49,9 @@ class _ReaderSettingsSliderState extends State<ReaderSettingsSlider> {
 
   @override
   Widget build(BuildContext context) {
-    const height = 32.0;
-    const diameter = 32.0;
+    final m = AppTheme.metrics;
+    final height = m.kSpace32;
+    final diameter = m.kSpace32;
     final foreground = AppReaderPaper.foregroundFor(widget.paperColor);
     final accent = AppReaderPaper.accentFor(widget.paperColor);
     final thumbText = AppReaderPaper.secondaryForegroundFor(widget.paperColor);
@@ -80,19 +83,19 @@ class _ReaderSettingsSliderState extends State<ReaderSettingsSlider> {
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: foreground.withValues(alpha: 0.06),
-                      borderRadius: BorderRadius.circular(20),
+                      borderRadius: BorderRadius.circular(scaleR(20)),
                     ),
                   ),
                 ),
                 Positioned(
                   left: 0,
                   bottom: 0,
-                  width: (center + 12).clamp(0.0, width),
+                  width: (center + m.kSpace12).clamp(0.0, width),
                   height: height,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: accent.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(20),
+                      borderRadius: BorderRadius.circular(scaleR(20)),
                     ),
                   ),
                 ),
@@ -100,11 +103,11 @@ class _ReaderSettingsSliderState extends State<ReaderSettingsSlider> {
                   if (widget.divisions <= 33 &&
                       (i % ((widget.divisions - 1) ~/ 4) == 0))
                     Positioned(
-                      left: width * (i / (widget.divisions - 1)) - 2,
-                      bottom: 14,
+                      left: width * (i / (widget.divisions - 1)) - m.kSpace2,
+                      bottom: m.kSpace14,
                       child: Container(
-                        width: 4,
-                        height: 4,
+                        width: m.kSpace4,
+                        height: m.kSpace4,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: foreground.withValues(alpha: 0.12),
@@ -137,13 +140,13 @@ class _ReaderSettingsSliderState extends State<ReaderSettingsSlider> {
                       shape: BoxShape.circle,
                       border: Border.all(
                         color: foreground.withValues(alpha: 0.18),
-                        width: 2,
+                        width: m.strokeRegular,
                       ),
                     ),
                     child: Text(
                       widget.thumbLabel ?? '',
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: m.fontSize13,
                         color: thumbText,
                         fontWeight: FontWeight.w500,
                       ),
@@ -248,7 +251,7 @@ class _ReaderColorPickerDialogState extends State<_ReaderColorPickerDialog> {
         onPressed: () => Navigator.of(context).pop(),
         child: const Text('取消'),
       ),
-      FilledButton(onPressed: _apply, child: const Text('应用')),
+      AnimatedButton(onTap: _apply, label: '应用'),
     ],
   );
 }
@@ -275,6 +278,7 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
   @override
   Widget build(BuildContext context) {
     final semantic = AppSemantic.of(context);
+    final m = AppTheme.metrics;
     final accent = AppReaderPaper.accentFor(_paperColor);
     return SafeArea(
       top: false,
@@ -302,7 +306,7 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
                   child: Text(
                     'A',
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: m.fontSize13,
                       fontWeight: FontWeight.bold,
                       color: semantic.textTertiary,
                     ),
@@ -315,7 +319,7 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
                   child: Text(
                     'A',
                     style: TextStyle(
-                      fontSize: 20,
+                      fontSize: m.fontSize20,
                       fontWeight: FontWeight.bold,
                       color: semantic.textTertiary,
                     ),
@@ -338,7 +342,7 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
                   child: Text(
                     '紧',
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: m.fontSize14,
                       color: semantic.textTertiary,
                     ),
                   ),
@@ -350,7 +354,7 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
                   child: Text(
                     '松',
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: m.fontSize14,
                       color: semantic.textTertiary,
                     ),
                   ),
@@ -396,7 +400,7 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
                 onPressed: () => _showCustomColorPicker(context),
-                icon: const Icon(Icons.palette_outlined, size: 18),
+                icon: Icon(Icons.palette_outlined, size: m.iconSize18),
                 label: const Text('自定义背景'),
               ),
             ),
@@ -416,7 +420,7 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
                       child: Text(
                         '仿真翻页',
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: m.fontSize15,
                           fontWeight: FontWeight.w500,
                           color: semantic.textPrimary,
                         ),
@@ -452,7 +456,7 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
   Widget _title(String text, AppSemantic semantic) => Text(
     text,
     style: TextStyle(
-      fontSize: 16,
+      fontSize: AppTheme.metrics.fontSize16,
       fontWeight: FontWeight.w500,
       color: semantic.textPrimary,
     ),

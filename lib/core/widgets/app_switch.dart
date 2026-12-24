@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
 
 /// 高密度设置行使用的紧凑开关。
 ///
@@ -30,16 +32,17 @@ class AppSwitch extends StatelessWidget {
         padding: EdgeInsets.zero,
       ),
     );
+    final m = AppTheme.metrics;
     if (isMobile) {
       // 视觉可以紧凑，但触屏命中区不能跟着缩到 44px 以下。
       return SizedBox(
-        width: 48,
-        height: 48,
+        width: m.kSpace48,
+        height: m.kSpace48,
         child: Center(
-          child: SizedBox(width: 42, height: 28, child: control),
+          child: SizedBox(width: scaleW(42), height: scaleW(28), child: control),
         ),
       );
     }
-    return SizedBox(width: 42, height: 28, child: control);
+    return SizedBox(width: scaleW(42), height: scaleW(28), child: control);
   }
 }

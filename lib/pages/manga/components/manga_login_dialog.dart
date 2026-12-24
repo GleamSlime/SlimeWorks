@@ -7,6 +7,7 @@ import 'package:slime_works/core/services/manga_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/page_container.dart';
@@ -219,18 +220,11 @@ class _MangaLoginDialogState extends State<_MangaLoginDialog> {
                   SizedBox(height: metrics.kSpace12),
                 ],
 
-                FilledButton(
-                  onPressed: _isLoading ? null : _onLogin,
-                  style: FilledButton.styleFrom(
-                    padding: EdgeInsets.symmetric(vertical: metrics.kSpace14),
-                  ),
-                  child: _isLoading
-                      ? SizedBox(
-                          height: AppTheme.metrics.kSpace20,
-                          width: AppTheme.metrics.kSpace20,
-                          child: CircularProgressIndicator(strokeWidth: AppTheme.metrics.strokeRegular),
-                        )
-                      : const Text('登录'),
+                AnimatedButton(
+                  onTap: _onLogin,
+                  label: '登录',
+                  loading: _isLoading,
+                  padding: EdgeInsets.symmetric(vertical: metrics.kSpace14),
                 ),
               ],
             ),

@@ -274,13 +274,13 @@ class GameSettingsSkeleton extends StatelessWidget {
           ),
           SizedBox(height: m.kSpace16),
           SkeletonCard(
-            height: 140,
+            height: scaleW(140),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const SkeletonLine(width: double.infinity, height: 12),
+                SkeletonLine(width: double.infinity, height: m.kSpace12),
                 SizedBox(height: m.kSpace6),
-                const SkeletonLine(width: 200, height: 12),
+                SkeletonLine(width: scaleW(200), height: m.kSpace12),
                 const Spacer(),
                 Row(
                   children: [

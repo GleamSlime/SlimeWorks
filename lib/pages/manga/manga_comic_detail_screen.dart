@@ -32,6 +32,7 @@ import 'package:slime_works/pages/manga/models/manga_models.dart';
 import 'package:slime_works/pages/manga/view_models/manga_comic_detail_viewmodel.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
@@ -127,10 +128,10 @@ class _MangaComicDetailScreenState
               icon: StrokeIcons.cloudOff,
               title: '漫画加载失败',
               description: '连不上服务器或登录已过期，重试一下',
-              action: FilledButton.icon(
-                icon: DrawIcon(StrokeIcons.refresh),
-                label: const Text('重试'),
-                onPressed: () => viewModel.loadDetail(widget.comicId),
+              action: AnimatedButton(
+                icon: StrokeIcons.refresh,
+                label: '重试',
+                onTap: () => viewModel.loadDetail(widget.comicId),
               ),
             );
           }
@@ -1105,39 +1106,40 @@ class _MangaComicDetailScreenState
                           horizontal: AppTheme.metrics.kSpace16,
                           vertical: AppTheme.metrics.kSpace8,
                         ),
-                        child: FilledButton(
-                          onPressed: selected.isEmpty ||
-                                  (destMode == 'node' &&
-                                      (pickedNode == null ||
-                                          nodeTargetDir == null))
-                              ? null
-                              : () {
-                                  Navigator.of(ctx).pop();
-                                  final selectedEps = viewModel.eps
-                                      .where((e) => selected.contains(e.order))
-                                      .toList();
-                                  if (destMode == 'node') {
-                                    _startNodePush(
-                                      context,
-                                      dl,
-                                      comic,
-                                      selectedEps,
-                                      pickedNode!.id,
-                                      nodeTargetDir!,
-                                      nodeBaseFolderId,
-                                    );
-                                  } else {
-                                    dl.downloadEpsMultiple(comic, selectedEps);
-                                    AppFeedback.success(
-                                      '已加入下载队列：${selectedEps.length} 章',
-                                    );
-                                  }
-                                },
-                          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(44)),
-                          child: Text(
-                            destMode == 'node'
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: AnimatedButton(
+                            onTap: selected.isEmpty ||
+                                    (destMode == 'node' &&
+                                        (pickedNode == null ||
+                                            nodeTargetDir == null))
+                                ? null
+                                : () {
+                                    Navigator.of(ctx).pop();
+                                    final selectedEps = viewModel.eps
+                                        .where((e) => selected.contains(e.order))
+                                        .toList();
+                                    if (destMode == 'node') {
+                                      _startNodePush(
+                                        context,
+                                        dl,
+                                        comic,
+                                        selectedEps,
+                                        pickedNode!.id,
+                                        nodeTargetDir!,
+                                        nodeBaseFolderId,
+                                      );
+                                    } else {
+                                      dl.downloadEpsMultiple(comic, selectedEps);
+                                      AppFeedback.success(
+                                        '已加入下载队列：${selectedEps.length} 章',
+                                      );
+                                    }
+                                  },
+                            label: destMode == 'node'
                                 ? '下载并推送 ${selected.length} 章'
                                 : '下载选中的 ${selected.length} 章',
+                            contentAlignment: Alignment.center,
                           ),
                         ),
                       ),
@@ -1366,10 +1368,10 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                     title: '评论加载失败',
                     description: _error!,
                     compact: true,
-                    action: FilledButton.icon(
-                      icon: DrawIcon(StrokeIcons.refresh),
-                      label: const Text('重试'),
-                      onPressed: _load,
+                    action: AnimatedButton(
+                      icon: StrokeIcons.refresh,
+                      label: '重试',
+                      onTap: _load,
                     ),
                   )
                 : _comments == null

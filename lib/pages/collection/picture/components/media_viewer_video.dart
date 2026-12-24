@@ -912,12 +912,12 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
                     );
                     return SliderTheme(
                       data: SliderTheme.of(context).copyWith(
-                        trackHeight: 3.2,
-                        thumbShape: const RoundSliderThumbShape(
-                          enabledThumbRadius: 7,
+                        trackHeight: scaleW(3.2),
+                        thumbShape: RoundSliderThumbShape(
+                          enabledThumbRadius: scaleW(7),
                         ),
-                        overlayShape: const RoundSliderOverlayShape(
-                          overlayRadius: 14,
+                        overlayShape: RoundSliderOverlayShape(
+                          overlayRadius: AppTheme.metrics.kSpace14,
                         ),
                         activeTrackColor: s.info.color,
                         inactiveTrackColor: s.onMedia.withValues(alpha: 0.18),
@@ -1504,10 +1504,10 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
                 ),
               ),
               SizedBox(height: AppTheme.metrics.kSpace16),
-              FilledButton.icon(
-                onPressed: _retryPlayback,
-                icon: const Icon(Icons.refresh_rounded),
-                label: const Text('重新加载'),
+              AnimatedButton(
+                onTap: _retryPlayback,
+                icon: StrokeIcons.refresh,
+                label: '重新加载',
               ),
             ],
           ),

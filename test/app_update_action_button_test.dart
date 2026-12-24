@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/core/widgets/app_update_action_button.dart';
 
 void main() {
@@ -22,8 +23,8 @@ void main() {
       find.byKey(const ValueKey('app-update-download-fill')),
     );
     expect(fill.widthFactor, closeTo(0.1, 0.0001));
-    final button = tester.widget<FilledButton>(find.byType(FilledButton));
-    expect(button.onPressed, isNull);
+    final button = tester.widget<AnimatedButton>(find.byType(AnimatedButton));
+    expect(button.onTap, isNull);
   });
 
   testWidgets('总大小未知时不显示虚假的 0%', (tester) async {
@@ -63,7 +64,7 @@ void main() {
 
     expect(find.text('安装中……'), findsOneWidget);
     expect(find.text('下载中……100%'), findsNothing);
-    final button = tester.widget<FilledButton>(find.byType(FilledButton));
-    expect(button.onPressed, isNull);
+    final button = tester.widget<AnimatedButton>(find.byType(AnimatedButton));
+    expect(button.onTap, isNull);
   });
 }

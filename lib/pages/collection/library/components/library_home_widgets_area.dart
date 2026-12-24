@@ -114,7 +114,7 @@ class _LibraryHomeWidgetsAreaState extends State<LibraryHomeWidgetsArea> {
             return AlertDialog(
               title: const Text('管理首页小组件'),
               content: SizedBox(
-                width: 360,
+                width: scaleW(360),
                 child: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,

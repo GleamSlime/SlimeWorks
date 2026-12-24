@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
@@ -149,36 +150,24 @@ class _GameDetailLaunchTabState extends State<GameDetailLaunchTab> {
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: <Widget>[
                     Expanded(
-                      child: FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: m.kSpace16,
-                            vertical: m.kSpace12,
-                          ),
+                      child: AnimatedButton(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: m.kSpace16,
+                          vertical: m.kSpace12,
                         ),
-                        onPressed:
+                        onTap:
                             (game.path.trim().isNotEmpty || exePaths.isNotEmpty) &&
                                 !running
                             ? () => launchGameWithFeedback(widget.viewModel)
                             : null,
-                        icon: running
-                            ? SizedBox(
-                                width: m.kSpace18,
-                                height: m.kSpace18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: m.strokeRegular,
-                                  color: s.accentOn,
-                                ),
-                              )
-                            : DrawIcon(StrokeIcons.playArrow),
-                        label: Text(
-                          running
-                              ? '游戏运行中...'
-                              : exePaths.isEmpty
-                              ? '启动游戏'
-                              : '启动游戏（${exeDisplayName(game.path.isNotEmpty ? game.path : exePaths.first)}）',
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        icon: StrokeIcons.playArrow,
+                        iconSize: m.iconSize18,
+                        loading: running,
+                        label: running
+                            ? '游戏运行中...'
+                            : exePaths.isEmpty
+                            ? '启动游戏'
+                            : '启动游戏（${exeDisplayName(game.path.isNotEmpty ? game.path : exePaths.first)}）',
                       ),
                     ),
                     SizedBox(width: m.kSpace8),

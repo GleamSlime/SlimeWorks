@@ -248,7 +248,9 @@ class _EmbeddedNodeSectionState extends State<EmbeddedNodeSection> {
                 SizedBox(
                   width: m.iconSize14,
                   height: m.iconSize14,
-                  child: const CircularProgressIndicator(strokeWidth: 2),
+                  child: CircularProgressIndicator(
+                    strokeWidth: m.strokeRegular,
+                  ),
                 ),
             ],
           ),

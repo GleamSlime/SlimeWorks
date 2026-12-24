@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -178,25 +179,21 @@ class _ActionRow extends StatelessWidget {
         Obx(() {
           final bool running = viewModel.processTracker.isRunning(game.id);
           if (running) {
-            return FilledButton.icon(
-              onPressed: null,
-              icon: SizedBox(
-                width: m.kSpace16,
-                height: m.kSpace16,
-                child: CircularProgressIndicator(
-                  strokeWidth: m.strokeRegular,
-                  color: s.success.color,
-                ),
-              ),
-              label: const Text('游戏运行中...'),
+            return AnimatedButton(
+              onTap: null,
+              loading: true,
+              label: '游戏运行中...',
+              iconSize: m.iconSize16,
+              iconColor: s.success.color,
             );
           }
 
           final List<String> exePaths = viewModel.gameExePaths;
-          final Widget launchButton = FilledButton.icon(
-            onPressed: () => launchGameWithFeedback(viewModel),
-            icon: DrawIcon(StrokeIcons.playArrow, size: m.iconSize18),
-            label: const Text('启动游戏'),
+          final Widget launchButton = AnimatedButton(
+            onTap: () => launchGameWithFeedback(viewModel),
+            icon: StrokeIcons.playArrow,
+            iconSize: m.iconSize18,
+            label: '启动游戏',
           );
           if (exePaths.length <= 1) return launchButton;
 

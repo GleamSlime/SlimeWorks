@@ -45,6 +45,7 @@ import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:slime_works/core/provider/main.dart';
@@ -329,7 +330,7 @@ void main() {
       // ── 真点确认弹窗按钮 ────────────────────────────────────────────
       // 文案来自 picture_screen_dialogs.dart 的 _confirmDeleteSingle
       expect(find.text('移除媒体集合'), findsOneWidget, reason: '删除前必须弹确认框');
-      await tester.tap(find.widgetWithText(FilledButton, '移除'));
+      await tester.tap(find.widgetWithText(AnimatedButton, '移除'));
       await tester.pump();
       await pumpRealIo(tester);
 
@@ -378,7 +379,7 @@ void main() {
       await rightClick(tester, find.byType(MediaCollectionCard).first);
       await tester.tap(find.text('删除集合'));
       await pumpFrames(tester, 8);
-      await tester.tap(find.widgetWithText(FilledButton, '移除'));
+      await tester.tap(find.widgetWithText(AnimatedButton, '移除'));
       await tester.pump();
       await pumpRealIo(tester);
 
@@ -431,7 +432,7 @@ void main() {
       await tester.pump();
 
       // ── 真点「确定」──────────────────────────────────────────────────
-      await tester.tap(find.widgetWithText(FilledButton, '确定'));
+      await tester.tap(find.widgetWithText(AnimatedButton, '确定'));
       await tester.pump();
       await pumpRealIo(tester);
 
@@ -476,7 +477,7 @@ void main() {
       await pumpFrames(tester, 10);
       await tester.enterText(find.byType(AppTextField).last, '改不动的夹');
       await tester.pump();
-      await tester.tap(find.widgetWithText(FilledButton, '确定'));
+      await tester.tap(find.widgetWithText(AnimatedButton, '确定'));
       await tester.pump();
       await pumpRealIo(tester);
 
@@ -515,7 +516,7 @@ void main() {
       await pumpFrames(tester, 10);
 
       // ── 真点确认按钮：文案是「删除文件」（ConfirmDialog）────────────
-      await tester.tap(find.widgetWithText(FilledButton, '删除文件'));
+      await tester.tap(find.widgetWithText(AnimatedButton, '删除文件'));
       await tester.pump();
       await pumpRealIo(tester);
 

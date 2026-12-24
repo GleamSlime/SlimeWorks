@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/widgets/app_dropdown.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
@@ -64,17 +65,14 @@ class _DeviceLogViewState extends State<DeviceLogView> {
           icon: StrokeIcons.errorOutline,
           title: '暂时无法读取设备日志',
           message: vm.errorText.value,
-          action: FilledButton(
-            onPressed: vm.loadInitial,
-            child: const Text('重新连接'),
-          ),
+          action: AnimatedButton(onTap: vm.loadInitial, label: '重新连接'),
         );
       }
       return Column(
         children: [
           _filters(context),
           if (vm.loading.value)
-            const LinearProgressIndicator(minHeight: 2)
+            LinearProgressIndicator(minHeight: m.kSpace2)
           else
             SizedBox(height: m.kSpace2),
           if (vm.truncated.value)
@@ -190,9 +188,9 @@ class _DeviceLogViewState extends State<DeviceLogView> {
               );
               final search = TextField(
                 controller: _search,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   hintText: '搜索消息、页面或错误',
-                  prefixIcon: Icon(Icons.search, size: 18),
+                  prefixIcon: Icon(Icons.search, size: m.iconSize18),
                   isDense: true,
                 ),
                 onSubmitted: (v) {
@@ -206,7 +204,7 @@ class _DeviceLogViewState extends State<DeviceLogView> {
                   IconButton(
                     tooltip: '自定义起止时间',
                     onPressed: () => _pickTimeRange(context, vm),
-                    icon: const Icon(Icons.date_range, size: 18),
+                    icon: Icon(Icons.date_range, size: m.iconSize18),
                   ),
                   IconButton(
                     tooltip: '筛选最近 1 小时',
@@ -214,7 +212,7 @@ class _DeviceLogViewState extends State<DeviceLogView> {
                       vm.setQuickRange(const Duration(hours: 1));
                       vm.query();
                     },
-                    icon: const Icon(Icons.schedule, size: 18),
+                    icon: Icon(Icons.schedule, size: m.iconSize18),
                   ),
                   IconButton(
                     tooltip: '清除时间范围',
@@ -222,7 +220,7 @@ class _DeviceLogViewState extends State<DeviceLogView> {
                       vm.setQuickRange(null);
                       vm.query();
                     },
-                    icon: const Icon(Icons.event_busy, size: 18),
+                    icon: Icon(Icons.event_busy, size: m.iconSize18),
                   ),
                 ],
               );
@@ -289,19 +287,19 @@ class _DeviceLogViewState extends State<DeviceLogView> {
                 },
                 icon: Icon(
                   vm.descending.value ? Icons.south : Icons.north,
-                  size: 16,
+                  size: m.iconSize16,
                 ),
                 label: Text(vm.descending.value ? '最新在前' : '最早在前'),
               ),
               TextButton.icon(
                 onPressed: _exporting ? null : () => _exportFile(context, vm),
                 icon: _exporting
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                    ? SizedBox(
+                        width: m.kSpace14,
+                        height: m.kSpace14,
+                        child: CircularProgressIndicator(strokeWidth: m.strokeRegular),
                       )
-                    : const Icon(Icons.download, size: 16),
+                    : Icon(Icons.download, size: m.iconSize16),
                 label: Text(_exporting ? '正在导出' : '导出全部'),
               ),
               if (!vm.isLocalSource)
@@ -309,7 +307,7 @@ class _DeviceLogViewState extends State<DeviceLogView> {
                   onPressed: _copyingWebUrl
                       ? null
                       : () => _copyWebAddress(context, vm),
-                  icon: const Icon(Icons.link, size: 16),
+                  icon: Icon(Icons.link, size: m.iconSize16),
                   label: Text(_copyingWebUrl ? '生成中' : '网页地址'),
                 ),
               TextButton.icon(
@@ -317,7 +315,7 @@ class _DeviceLogViewState extends State<DeviceLogView> {
                   Clipboard.setData(ClipboardData(text: vm.exportText()));
                   AppFeedback.success('当前日志已复制为文本');
                 },
-                icon: const Icon(Icons.copy, size: 16),
+                icon: Icon(Icons.copy, size: m.iconSize16),
                 label: const Text('复制'),
               ),
               Row(
@@ -487,9 +485,9 @@ class _DeviceLogViewState extends State<DeviceLogView> {
               ),
               child: SelectableText(
                 event.detail.isEmpty ? '无更多上下文' : event.detail,
-                style: const TextStyle(
+                style: TextStyle(
                   fontFamily: 'monospace',
-                  fontSize: 11,
+                  fontSize: m.fontSize11,
                   height: 1.5,
                 ),
               ),

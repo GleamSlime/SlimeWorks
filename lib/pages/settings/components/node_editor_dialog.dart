@@ -114,7 +114,7 @@ class _NodeEditorDialogState extends State<_NodeEditorDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('取消'),
         ),
-        FilledButton(onPressed: _submit, child: const Text('保存')),
+        AnimatedButton(onTap: _submit, label: '保存'),
       ],
     );
   }

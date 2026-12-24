@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/ollama/ollama_models.dart';
@@ -164,9 +165,11 @@ class _NovelImportDialogState extends State<_NovelImportDialog> {
                   padding: EdgeInsets.only(top: m.kSpace8),
                   child: Row(
                     children: [
-                      const SizedBox.square(
-                        dimension: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                      SizedBox.square(
+                        dimension: m.kSpace14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: m.strokeRegular,
+                        ),
                       ),
                       SizedBox(width: m.kSpace8),
                       Text(
@@ -218,8 +221,8 @@ class _NovelImportDialogState extends State<_NovelImportDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('取消'),
         ),
-        FilledButton(
-          onPressed: _loading
+        AnimatedButton(
+          onTap: _loading
               ? null
               : () => Navigator.of(context).pop(
                   NovelImportDialogResult(
@@ -229,7 +232,7 @@ class _NovelImportDialogState extends State<_NovelImportDialog> {
                     ignoreTagCache: selected != null && _ignoreTagCache,
                   ),
                 ),
-          child: Text(widget.scanFolder ? '选择文件夹' : '选择文件'),
+          label: widget.scanFolder ? '选择文件夹' : '选择文件',
         ),
       ],
     );

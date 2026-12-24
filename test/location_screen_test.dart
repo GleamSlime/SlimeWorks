@@ -4,6 +4,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:slime_works/core/feedback/feedback_portal.dart';
@@ -326,7 +327,7 @@ void main() {
       ),
       '公司',
     );
-    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.tap(find.widgetWithText(AnimatedButton, '保存'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 

@@ -16,6 +16,7 @@ import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/core/widgets/section_header.dart';
 import 'package:slime_works/core/widgets/fake_cover.dart';
 import 'package:slime_works/pages/settings/components/asr_subtitle_section.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
@@ -770,20 +771,12 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
                 ),
               ),
               SizedBox(width: m.kSpace16),
-              _clearing
-                  ? SizedBox(
-                      width: scaleW(36),
-                      height: scaleW(36),
-                      child: CircularProgressIndicator(strokeWidth: m.strokeEmphasis),
-                    )
-                  : FilledButton.tonal(
-                      onPressed: _clearCache,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: s.danger.container,
-                        foregroundColor: s.danger.onContainer,
-                      ),
-                      child: const Text('清空'),
-                    ),
+              AnimatedButton(
+                onTap: _clearCache,
+                label: '清空',
+                variant: AnimatedButtonVariant.dangerTonal,
+                loading: _clearing,
+              ),
             ],
           ),
         ),

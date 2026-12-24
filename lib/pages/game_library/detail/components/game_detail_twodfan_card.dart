@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
@@ -136,21 +137,14 @@ class _GameDetailTwodfanCardState extends State<GameDetailTwodfanCard> {
               children: <Widget>[
                 Row(
                   children: <Widget>[
-                    FilledButton.icon(
-                      onPressed: processing
+                    AnimatedButton(
+                      onTap: processing
                           ? null
                           : () => widget.viewModel.downloadTwodfanSave(),
-                      icon: processing
-                          ? SizedBox(
-                              width: m.kSpace16,
-                              height: m.kSpace16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: m.strokeRegular,
-                                color: s.accentOn,
-                              ),
-                            )
-                          : DrawIcon(StrokeIcons.download, size: m.iconSize16),
-                      label: Text(processing ? '处理中...' : '一键下载存档'),
+                      icon: StrokeIcons.download,
+                      iconSize: m.iconSize16,
+                      loading: processing,
+                      label: processing ? '处理中...' : '一键下载存档',
                     ),
                     SizedBox(width: m.kSpace8),
                     Tooltip(

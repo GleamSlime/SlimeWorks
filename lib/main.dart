@@ -216,13 +216,13 @@ Future<void> main([List<String> args = const []]) async {
     return ColoredBox(
       color: const Color(0xFF1E1E1E),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
         child: SingleChildScrollView(
           child: Text(
             '页面渲染异常：${details.exceptionAsString()}',
-            style: const TextStyle(
-              color: Color(0xFFFF8A80),
-              fontSize: 12,
+            style: TextStyle(
+              color: const Color(0xFFFF8A80),
+              fontSize: AppTheme.metrics.fontSize12,
               decoration: TextDecoration.none,
             ),
           ),

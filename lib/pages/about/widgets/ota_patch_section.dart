@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
+import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/services/app_info_service.dart';
 import 'package:slime_works/core/services/ota_update_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
@@ -104,23 +106,23 @@ class OtaPatchSection extends StatelessWidget {
                             onPressed: () => _confirmRollback(context),
                             child: const Text('恢复完整应用'),
                           ),
-                        FilledButton.tonalIcon(
-                          onPressed:
+                        AnimatedButton(
+                          onTap:
                               state == OtaPatchState.checking ||
                                   state == OtaPatchState.downloading
                               ? null
                               : () => service.checkForUpdate(),
-                          icon: const Icon(Icons.refresh, size: 18),
-                          label: Text(
-                            state == OtaPatchState.checking ? '检查中…' : '检查补丁',
-                          ),
+                          icon: StrokeIcons.refresh,
+                          iconSize: 18,
+                          label: state == OtaPatchState.checking ? '检查中…' : '检查补丁',
+                          variant: AnimatedButtonVariant.secondary,
                         ),
                         if (state == OtaPatchState.available ||
                             (state == OtaPatchState.error &&
                                 service.hasPendingPatch))
-                          FilledButton(
-                            onPressed: () => service.downloadAndInstall(),
-                            child: const Text('下载并安装'),
+                          AnimatedButton(
+                            onTap: () => service.downloadAndInstall(),
+                            label: '下载并安装',
                           ),
                       ],
                     ),
@@ -161,9 +163,9 @@ class OtaPatchSection extends StatelessWidget {
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('取消'),
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('确认恢复'),
+          AnimatedButton(
+            onTap: () => Navigator.of(dialogContext).pop(true),
+            label: '确认恢复',
           ),
         ],
       ),

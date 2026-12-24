@@ -36,6 +36,7 @@ import 'package:slime_works/pages/manga/components/image_viewer/manga_image_view
 import 'package:slime_works/pages/manga/components/manga_image_view.dart';
 import 'package:slime_works/pages/manga/models/manga_models.dart';
 import 'package:slime_works/pages/manga/view_models/manga_reader_viewmodel.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
@@ -895,8 +896,8 @@ class _MangaReaderScreenState extends BasePageState<MangaReaderViewModel, MangaR
                           top: false,
                           child: SizedBox(
                             width: double.infinity,
-                            child: FilledButton(
-                              onPressed:
+                            child: AnimatedButton(
+                              onTap:
                                   selected.isEmpty ||
                                       (destMode == 'node' &&
                                           (pickedNode == null || nodeTargetDir == null))
@@ -920,11 +921,9 @@ class _MangaReaderScreenState extends BasePageState<MangaReaderViewModel, MangaR
                                         dl.downloadEpsMultiple(comic, eps);
                                       }
                                     },
-                              child: Text(
-                                destMode == 'node'
-                                    ? '下载并推送 ${selected.isEmpty ? '' : selected.length} 章'
-                                    : '下载 ${selected.isEmpty ? '' : selected.length} 章',
-                              ),
+                              label: destMode == 'node'
+                                  ? '下载并推送 ${selected.isEmpty ? '' : selected.length} 章'
+                                  : '下载 ${selected.isEmpty ? '' : selected.length} 章',
                             ),
                           ),
                         ),
@@ -1122,9 +1121,9 @@ class _MangaReaderScreenState extends BasePageState<MangaReaderViewModel, MangaR
               textAlign: TextAlign.center,
             ),
             SizedBox(height: AppTheme.metrics.kSpace16),
-            FilledButton(
-              onPressed: () => viewModel.loadPages(widget.comicId, widget.epsOrder),
-              child: const Text('重试'),
+            AnimatedButton(
+              onTap: () => viewModel.loadPages(widget.comicId, widget.epsOrder),
+              label: '重试',
             ),
           ],
         ),

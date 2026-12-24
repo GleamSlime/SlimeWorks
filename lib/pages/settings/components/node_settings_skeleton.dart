@@ -57,10 +57,10 @@ class NodeSettingsSkeleton extends StatelessWidget {
                         radius: m.radius8,
                       ),
                       SizedBox(width: m.kSpace10),
-                      const Expanded(
+                      Expanded(
                         child: SkeletonLine(
                           width: double.infinity,
-                          height: 14,
+                          height: m.kSpace14,
                         ),
                       ),
                       SkeletonLine(

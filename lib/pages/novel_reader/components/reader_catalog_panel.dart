@@ -10,6 +10,7 @@ import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_search_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_theme.dart';
@@ -302,6 +303,7 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
   @override
   Widget build(BuildContext context) {
     final semantic = _semantic;
+    final m = AppTheme.metrics;
     return ClipRRect(
       borderRadius: BorderRadius.zero,
       child: ColoredBox(
@@ -313,10 +315,10 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
             child: Column(
               children: [
                 _buildSearch(semantic),
-                const SizedBox(height: 10),
+                SizedBox(height: m.kSpace10),
                 if (widget.annotationController != null) ...[
                   _buildTabs(),
-                  const SizedBox(height: 4),
+                  SizedBox(height: m.kSpace4),
                 ],
                 Expanded(
                   child: widget.annotationController == null
@@ -338,25 +340,26 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
   }
 
   Widget _buildSearch(AppSemantic s) {
+    final m = AppTheme.metrics;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: EdgeInsets.fromLTRB(m.kSpace16, m.kSpace12, m.kSpace16, 0),
       child: Container(
-        height: 44,
-        padding: const EdgeInsets.only(left: 12, right: 4),
+        height: m.kSpace44,
+        padding: EdgeInsets.only(left: m.kSpace12, right: m.kSpace4),
         decoration: BoxDecoration(
           color: s.surfaceSunken,
-          borderRadius: BorderRadius.circular(_searchRadius),
+          borderRadius: BorderRadius.circular(scaleR(_searchRadius)),
         ),
         child: Row(
           children: [
-            DrawIcon(StrokeIcons.search, size: 18, color: s.textTertiary),
-            const SizedBox(width: 8),
+            DrawIcon(StrokeIcons.search, size: m.iconSize18, color: s.textTertiary),
+            SizedBox(width: m.kSpace8),
             Expanded(
               child: TextField(
                 controller: _search,
                 onChanged: _onSearchChanged,
                 textInputAction: TextInputAction.search,
-                style: const TextStyle(fontSize: 14),
+                style: TextStyle(fontSize: m.fontSize14),
                 decoration: InputDecoration(
                   hintText: widget.annotationController == null
                       ? '搜索正文或目录'
@@ -373,10 +376,10 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
               IconButton(
                 tooltip: '清空搜索',
                 onPressed: _clearSearch,
-                icon: const Icon(Icons.close, size: 18),
+                icon: Icon(Icons.close, size: m.iconSize18),
               )
             else
-              const SizedBox(width: 12),
+              SizedBox(width: m.kSpace12),
           ],
         ),
       ),
@@ -385,7 +388,7 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
 
   Widget _buildTabs() {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace16),
       child: AppPillTabBar(
         controller: _tabs,
         items: const <AppTabItem>[
@@ -419,7 +422,7 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
               if (widget.currentPage != null && widget.pageCount != null)
                 Text(
                   '正在阅读 · ${widget.currentPage!()}/${widget.pageCount!()} 页',
-                  style: TextStyle(fontSize: 12, color: _textSecondary),
+                  style: TextStyle(fontSize: m.fontSize12, color: _textSecondary),
                 ),
               Align(
                 alignment: Alignment.centerRight,
@@ -430,12 +433,12 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
                     children: [
                       Text(
                         _atBottom ? '去顶部' : '去底部',
-                        style: TextStyle(fontSize: 12, color: _textSecondary),
+                        style: TextStyle(fontSize: m.fontSize12, color: _textSecondary),
                       ),
-                      const SizedBox(width: 4),
+                      SizedBox(width: m.kSpace4),
                       Icon(
                         _atBottom ? Icons.arrow_upward : Icons.arrow_downward,
-                        size: 16,
+                        size: m.iconSize16,
                         color: _textSecondary,
                       ),
                     ],
@@ -450,12 +453,12 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
               ? Center(
                   child: Text(
                     _keyword.isEmpty ? '暂无章节' : '无匹配目录',
-                    style: TextStyle(fontSize: 16, color: _textSecondary),
+                    style: TextStyle(fontSize: m.fontSize16, color: _textSecondary),
                   ),
                 )
               : ListView.builder(
                   controller: _catalogScroll,
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                  padding: EdgeInsets.fromLTRB(m.kSpace16, 0, m.kSpace16, m.kSpace24),
                   itemCount: indices.length,
                   itemBuilder: (context, position) {
                     final index = indices[position];
@@ -466,14 +469,14 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
                         key: _chapterKeys.putIfAbsent(index, GlobalKey.new),
                         onTap: () => _selectChapter(index),
                         child: Padding(
-                          padding: const EdgeInsets.only(top: 20, bottom: 12),
+                          padding: EdgeInsets.only(top: m.kSpace20, bottom: m.kSpace12),
                           child: Row(
                             children: [
                               Expanded(
                                 child: Text(
                                   _plainTitle(titles[index]),
                                   style: TextStyle(
-                                    fontSize: 16,
+                                    fontSize: m.fontSize16,
                                     fontWeight: current ? FontWeight.w600 : FontWeight.w400,
                                     color: current ? _accent : s.textPrimary,
                                   ),
@@ -482,12 +485,12 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
                               if (index < _currentIndex())
                                 Container(
                                   key: ValueKey<String>('reader-catalog-read-$index'),
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  padding: EdgeInsets.symmetric(horizontal: m.kSpace6, vertical: m.kSpace2),
                                   decoration: BoxDecoration(
                                     color: _accent.withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(4),
+                                    borderRadius: BorderRadius.circular(scaleR(4)),
                                   ),
-                                  child: Text('已读', style: TextStyle(fontSize: 10, color: _accent)),
+                                  child: Text('已读', style: TextStyle(fontSize: m.fontSize10, color: _accent)),
                                 ),
                             ],
                           ),
@@ -502,6 +505,7 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
   }
 
   Widget _buildBodySearchResults(AppSemantic s) {
+    final m = AppTheme.metrics;
     if (_searchLoading) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -510,23 +514,23 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
     }
     if (_searchResults.isEmpty) {
       return Center(
-        child: Text('无匹配正文', style: TextStyle(fontSize: 14, color: _textSecondary)),
+        child: Text('无匹配正文', style: TextStyle(fontSize: m.fontSize14, color: _textSecondary)),
       );
     }
     return ListView.builder(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(m.kSpace16),
       itemCount: _searchResults.length,
       itemBuilder: (context, index) {
         final result = _searchResults[index];
         return Card(
           key: ValueKey<String>('reader-catalog-result-$index'),
           color: s.surface,
-          margin: const EdgeInsets.only(bottom: 12),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          margin: EdgeInsets.only(bottom: m.kSpace12),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(scaleR(8))),
           child: ListTile(
             title: Text(
               result.chapterTitle.replaceAll(RegExp(r'<[^>]+>'), ''),
-              style: TextStyle(fontSize: 13, color: _accent),
+              style: TextStyle(fontSize: m.fontSize13, color: _accent),
             ),
             subtitle: Text(result.snippet, maxLines: 3, overflow: TextOverflow.ellipsis),
             onTap: () {
@@ -540,6 +544,7 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
   }
 
   Widget _buildBookmarks(AppSemantic s) {
+    final m = AppTheme.metrics;
     final controller = widget.annotationController;
     if (controller == null) return const SizedBox.shrink();
     return Obx(() {
@@ -551,7 +556,7 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
         return Center(
           child: Text(
             _keyword.isEmpty ? '暂无书签' : '无匹配书签',
-            style: TextStyle(fontSize: 14, color: _textSecondary),
+            style: TextStyle(fontSize: m.fontSize14, color: _textSecondary),
           ),
         );
       }
@@ -560,39 +565,39 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
         groups.putIfAbsent(bookmark.chapterIndex, () => []).add(bookmark);
       }
       return ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(m.kSpace16),
         children: [
           for (final entry in groups.entries) ...[
             Text(
               widget.chapterTitle(entry.key),
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: _textPrimary),
+              style: TextStyle(fontSize: m.fontSize16, fontWeight: FontWeight.w600, color: _textPrimary),
             ),
-            const SizedBox(height: 10),
+            SizedBox(height: m.kSpace10),
             for (final bookmark in entry.value)
               Padding(
-                padding: const EdgeInsets.only(bottom: 10),
+                padding: EdgeInsets.only(bottom: m.kSpace10),
                 child: Material(
                   color: s.surface,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(scaleR(8)),
                   child: InkWell(
                     key: ValueKey<String>('reader-catalog-bookmark-${bookmark.id}'),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(scaleR(8)),
                     onTap: () => unawaited(_openBookmark(bookmark)),
                     child: Padding(
-                      padding: const EdgeInsets.all(12),
+                      padding: EdgeInsets.all(m.kSpace12),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Padding(
-                            padding: EdgeInsets.only(top: 2, right: 8),
-                            child: Icon(Icons.bookmark, size: 20, color: _cardPurple),
+                          Padding(
+                            padding: EdgeInsets.only(top: m.kSpace2, right: m.kSpace8),
+                            child: Icon(Icons.bookmark, size: m.iconSize20, color: _cardPurple),
                           ),
                           Expanded(
                             child: Text(
                               bookmark.quote,
                               maxLines: 3,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 14, height: 1.5, color: _textPrimary),
+                              style: TextStyle(fontSize: m.fontSize14, height: 1.5, color: _textPrimary),
                             ),
                           ),
                         ],
@@ -601,7 +606,7 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
                   ),
                 ),
               ),
-            const SizedBox(height: 14),
+            SizedBox(height: m.kSpace14),
           ],
         ],
       );

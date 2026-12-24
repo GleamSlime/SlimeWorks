@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/glass_menu.dart';
 import 'package:slime_works/view_models/power_stats_viewmodel.dart';
 import 'package:slime_works/core/widgets/app_menu.dart';
@@ -60,7 +61,7 @@ class PowerStatsExportMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppPopupMenuButton<String>(
       tooltip: '导出电力数据',
-      icon: DrawIcon(StrokeIcons.download, size: 20),
+      icon: DrawIcon(StrokeIcons.download, size: AppTheme.metrics.iconSize20),
       onSelected: (format) => _export(context, format),
       itemBuilder: (context) => [
         GlassMenuItem<String>(

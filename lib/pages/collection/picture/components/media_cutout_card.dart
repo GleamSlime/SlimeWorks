@@ -498,7 +498,10 @@ class _CutoutContent extends StatelessWidget {
             ),
             if (withFoot) ...[
               SizedBox(height: MediaCutoutGeometry.blockGap),
-              SizedBox(height: 1, child: ColoredBox(color: s.hairline)),
+              SizedBox(
+                height: appMetrics.strokeHairline,
+                child: ColoredBox(color: s.hairline),
+              ),
               SizedBox(height: MediaCutoutGeometry.blockGap),
               Row(
                 children: [
@@ -875,7 +878,7 @@ class _CoverLoading extends StatelessWidget {
           width: scaleW(28),
           height: scaleW(28),
           child: CircularProgressIndicator(
-            strokeWidth: 2.5,
+            strokeWidth: appMetrics.strokeEmphasis,
             color: AppSemantic.of(context).textTertiary,
           ),
         ),

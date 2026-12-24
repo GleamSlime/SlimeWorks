@@ -28,6 +28,7 @@ import 'package:slime_works/pages/manga/components/manga_comic_card_layout.dart'
 import 'package:slime_works/pages/manga/components/manga_list_skeleton.dart';
 import 'package:slime_works/pages/manga/models/manga_models.dart';
 import 'package:slime_works/pages/manga/view_models/manga_search_viewmodel.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
@@ -671,12 +672,12 @@ class _CategoryFilterSheetState extends State<_CategoryFilterSheet> {
                   child: const Text('清空'),
                 ),
                 SizedBox(width: metrics.kSpace8),
-                FilledButton(
-                  onPressed: () {
+                AnimatedButton(
+                  onTap: () {
                     Navigator.pop(context);
                     widget.onApply(List<String>.from(_selected));
                   },
-                  child: const Text('应用'),
+                  label: '应用',
                 ),
               ],
             ),

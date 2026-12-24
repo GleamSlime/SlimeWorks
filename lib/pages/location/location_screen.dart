@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
+import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
@@ -15,6 +17,7 @@ import 'package:slime_works/core/services/location/location_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/pages/location/widgets/location_body.dart';
@@ -349,7 +352,7 @@ class _LocationScreenState extends State<LocationScreen> with WidgetsBindingObse
                 '${coordinate.latitude.toStringAsFixed(6)}, '
                 '${coordinate.longitude.toStringAsFixed(6)}（WGS84）',
               ),
-              const SizedBox(height: 12),
+              SizedBox(height: AppTheme.metrics.kSpace12),
               AppTextField(
                 controller: nameController,
                 autofocus: true,
@@ -368,9 +371,9 @@ class _LocationScreenState extends State<LocationScreen> with WidgetsBindingObse
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('取消'),
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('保存'),
+          AnimatedButton(
+            onTap: () => Navigator.of(dialogContext).pop(true),
+            label: '保存',
           ),
         ],
       ),
@@ -587,6 +590,7 @@ class _LocationScreenState extends State<LocationScreen> with WidgetsBindingObse
   }
 
   Widget _buildMap(BuildContext context) {
+    final m = AppTheme.metrics;
     final s = AppSemantic.of(context);
     final tileUrl = _capabilities?.tileUrl ?? LocationMapConfig.desktopTileUrl;
     return Container(
@@ -612,14 +616,14 @@ class _LocationScreenState extends State<LocationScreen> with WidgetsBindingObse
             }),
           ),
           Positioned(
-            left: 12,
-            right: 12,
-            top: 12,
+            left: m.kSpace12,
+            right: m.kSpace12,
+            top: m.kSpace12,
             child: Column(
               children: [
                 Material(
                   elevation: 3,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(scaleR(12)),
                   child: Row(
                     children: [
                       Expanded(
@@ -635,11 +639,11 @@ class _LocationScreenState extends State<LocationScreen> with WidgetsBindingObse
                       IconButton(
                         onPressed: _searching ? null : _search,
                         icon: _searching
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
+                            ? SizedBox(
+                                width: m.kSpace18,
+                                height: m.kSpace18,
                                 child: CircularProgressIndicator(
-                                  strokeWidth: 2,
+                                  strokeWidth: m.strokeRegular,
                                 ),
                               )
                             : const Icon(Icons.arrow_forward),
@@ -649,18 +653,18 @@ class _LocationScreenState extends State<LocationScreen> with WidgetsBindingObse
                 ),
                 if (_suggestions.isNotEmpty)
                   Container(
-                    margin: const EdgeInsets.only(top: 6),
-                    constraints: const BoxConstraints(maxHeight: 240),
+                    margin: EdgeInsets.only(top: m.kSpace6),
+                    constraints: BoxConstraints(maxHeight: scaleW(240)),
                     decoration: BoxDecoration(
                       color: s.surfaceRaised,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(scaleR(12)),
                       border: Border.all(color: s.border),
                     ),
                     child: ListView.separated(
                       shrinkWrap: true,
                       itemCount: _suggestions.length,
                       separatorBuilder: (_, _) =>
-                          Divider(height: 1, color: s.hairline),
+                          Divider(height: m.strokeHairline, color: s.hairline),
                       itemBuilder: (context, index) {
                         final place = _suggestions[index];
                         return ListTile(
@@ -685,14 +689,19 @@ class _LocationScreenState extends State<LocationScreen> with WidgetsBindingObse
           ),
           if (_tileFailed)
             Positioned(
-              left: 12,
-              right: 12,
-              bottom: 36,
+              left: m.kSpace12,
+              right: m.kSpace12,
+              bottom: scaleW(36),
               child: Material(
                 color: s.surface.withValues(alpha: 0.94),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(scaleR(10)),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+                  padding: EdgeInsets.fromLTRB(
+                    m.kSpace12,
+                    m.kSpace8,
+                    m.kSpace4,
+                    m.kSpace8,
+                  ),
                   child: Row(
                     children: [
                       Expanded(
@@ -714,12 +723,15 @@ class _LocationScreenState extends State<LocationScreen> with WidgetsBindingObse
               ),
             ),
           Positioned(
-            right: 10,
-            bottom: 8,
+            right: m.kSpace10,
+            bottom: m.kSpace8,
             child: ColoredBox(
               color: s.surface.withValues(alpha: 0.82),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: EdgeInsets.symmetric(
+                  horizontal: m.kSpace6,
+                  vertical: m.kSpace2,
+                ),
                 child: Text(
                   _capabilities?.attribution ??
                       LocationCapabilities.defaultAttribution,
@@ -781,25 +793,25 @@ class _LocationScreenState extends State<LocationScreen> with WidgetsBindingObse
             ],
             SizedBox(height: m.kSpace8),
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: m.kSpace8,
+              runSpacing: m.kSpace8,
               children: [
                 OutlinedButton.icon(
                   onPressed: _busy ? null : _loadAll,
-                  icon: const Icon(Icons.usb, size: 18),
+                  icon: Icon(Icons.usb, size: m.iconSize18),
                   label: const Text('检测设备'),
                 ),
                 if (device?.usesWirelessBackend != true &&
                     _capabilities?.toolInstalled != true)
                   OutlinedButton.icon(
                     onPressed: _busy ? null : _installTool,
-                    icon: const Icon(Icons.download, size: 18),
+                    icon: Icon(Icons.download, size: m.iconSize18),
                     label: const Text('安装组件'),
                   )
                 else
                   OutlinedButton.icon(
                     onPressed: _busy || device == null ? null : _prepareDevice,
-                    icon: const Icon(Icons.build_outlined, size: 18),
+                    icon: Icon(Icons.build_outlined, size: m.iconSize18),
                     label: const Text('准备设备'),
                   ),
               ],
@@ -862,20 +874,16 @@ class _LocationScreenState extends State<LocationScreen> with WidgetsBindingObse
             SizedBox(height: m.kSpace16),
             OutlinedButton.icon(
               onPressed: _busy ? null : _createFavorite,
-              icon: const Icon(Icons.star_border, size: 18),
+              icon: Icon(Icons.star_border, size: m.iconSize18),
               label: const Text('新建收藏'),
             ),
             SizedBox(height: m.kSpace8),
-            FilledButton.icon(
-              onPressed: _busy || device == null ? null : _apply,
-              icon: _busy
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.my_location),
-              label: const Text('应用到 iPhone'),
+            AnimatedButton(
+              onTap: _busy || device == null ? null : _apply,
+              icon: StrokeIcons.myLocation,
+              label: '应用到 iPhone',
+              loading: _busy,
+              contentAlignment: Alignment.center,
             ),
             SizedBox(height: m.kSpace8),
             OutlinedButton.icon(
@@ -972,6 +980,7 @@ class _SessionStatus extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
     final s = AppSemantic.of(context);
     final color = active ? s.success.color : s.textTertiary;
     final text = session == null
@@ -983,10 +992,10 @@ class _SessionStatus extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(top: 3),
-          child: Icon(Icons.circle, size: 9, color: color),
+          padding: EdgeInsets.only(top: m.kSpace3),
+          child: Icon(Icons.circle, size: scaleS(9), color: color),
         ),
-        const SizedBox(width: 7),
+        SizedBox(width: scaleW(7)),
         Expanded(
           child: Text(
             session?.lastError == null ? text : '$text\n${session!.lastError}',
@@ -1035,13 +1044,13 @@ class _PlaceTile extends StatelessWidget {
             onPressed: onFavorite,
             icon: Icon(
               place.favorite ? Icons.star : Icons.star_border,
-              size: 19,
+              size: scaleS(19),
             ),
           ),
           IconButton(
             visualDensity: VisualDensity.compact,
             onPressed: onDelete,
-            icon: const Icon(Icons.close, size: 17),
+            icon: Icon(Icons.close, size: scaleS(17)),
           ),
         ],
       ),

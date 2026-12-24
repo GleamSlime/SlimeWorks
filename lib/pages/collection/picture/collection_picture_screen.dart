@@ -8,6 +8,7 @@ import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/dialogs/confirm_dialog.dart';
 import 'package:slime_works/components/dialogs/node_directory_picker.dart';
 import 'package:slime_works/components/window/mobile_navigation.dart';
@@ -658,7 +659,10 @@ class _CollectionPictureScreenState
                             child: DecoratedBox(
                               decoration: BoxDecoration(
                                 color: s.accent.withAlpha(40),
-                                border: Border.all(color: s.accent, width: 2),
+                                border: Border.all(
+                                  color: s.accent,
+                                  width: AppTheme.metrics.strokeRegular,
+                                ),
                               ),
                               child: Center(
                                 child: Column(

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
@@ -84,10 +85,10 @@ class _LocalToolsScreenState extends State<LocalToolsScreen> {
           spacing: m.kSpace8,
           runSpacing: m.kSpace8,
           children: [
-            FilledButton(
+            AnimatedButton(
               key: const ValueKey('local-tools-base64-encode'),
-              onPressed: () => _runBase64(encode: true),
-              child: const Text('编码'),
+              onTap: () => _runBase64(encode: true),
+              label: '编码',
             ),
             OutlinedButton(
               key: const ValueKey('local-tools-base64-decode'),
@@ -133,10 +134,10 @@ class _LocalToolsScreenState extends State<LocalToolsScreen> {
                 selected: _hashAlgorithm == algorithm,
                 onSelected: (_) => setState(() => _hashAlgorithm = algorithm),
               ),
-            FilledButton(
+            AnimatedButton(
               key: const ValueKey('local-tools-hash-run'),
-              onPressed: _runHash,
-              child: const Text('计算'),
+              onTap: _runHash,
+              label: '计算',
             ),
           ],
         ),
@@ -168,10 +169,10 @@ class _LocalToolsScreenState extends State<LocalToolsScreen> {
           spacing: m.kSpace8,
           runSpacing: m.kSpace8,
           children: [
-            FilledButton(
+            AnimatedButton(
               key: const ValueKey('local-tools-json-format'),
-              onPressed: () => _runJson(format: true),
-              child: const Text('格式化'),
+              onTap: () => _runJson(format: true),
+              label: '格式化',
             ),
             OutlinedButton(
               key: const ValueKey('local-tools-json-minify'),

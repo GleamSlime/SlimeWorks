@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
@@ -119,10 +120,10 @@ class _GameLibraryScreenState extends BasePageState<GameLibraryViewModel, GameLi
             icon: DrawIcon(StrokeIcons.driveFolderUpload),
             label: const Text('批量导入'),
           ),
-          FilledButton.icon(
-            onPressed: () => showGameAddDialog(context, viewModel),
-            icon: DrawIcon(StrokeIcons.add),
-            label: const Text('添加游戏'),
+          AnimatedButton(
+            onTap: () => showGameAddDialog(context, viewModel),
+            icon: StrokeIcons.add,
+            label: '添加游戏',
           ),
         ]);
         toolbar = GameLibraryFilterBar(viewModel: viewModel);
@@ -130,10 +131,10 @@ class _GameLibraryScreenState extends BasePageState<GameLibraryViewModel, GameLi
         break;
       case GameLibraryTab.categories:
         actions.add(
-          FilledButton.icon(
-            onPressed: () => showCategoryCreateDialog(context, _catVm),
-            icon: DrawIcon(StrokeIcons.createNewFolder),
-            label: const Text('新增分类'),
+          AnimatedButton(
+            onTap: () => showCategoryCreateDialog(context, _catVm),
+            icon: StrokeIcons.createNewFolder,
+            label: '新增分类',
           ),
         );
         toolbar = SizedBox(
@@ -152,10 +153,10 @@ class _GameLibraryScreenState extends BasePageState<GameLibraryViewModel, GameLi
         break;
       case GameLibraryTab.stats:
         actions.add(
-          FilledButton.icon(
-            onPressed: () => pickStatsRange(context, _statsVm),
-            icon: DrawIcon(StrokeIcons.dateRange),
-            label: const Text('选择区间'),
+          AnimatedButton(
+            onTap: () => pickStatsRange(context, _statsVm),
+            icon: StrokeIcons.dateRange,
+            label: '选择区间',
           ),
         );
         break;

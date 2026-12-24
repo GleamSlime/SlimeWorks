@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -183,9 +184,9 @@ class _NodeMediaFolderPickerState extends State<NodeMediaFolderPicker> {
       ),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop((_currentId, _pathLabel)),
-          child: const Text('选择此文件夹'),
+        AnimatedButton(
+          onTap: () => Navigator.of(context).pop((_currentId, _pathLabel)),
+          label: '选择此文件夹',
         ),
       ],
     );

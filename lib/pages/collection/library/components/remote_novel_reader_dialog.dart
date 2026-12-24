@@ -280,7 +280,7 @@ class _RemoteNovelReaderDialogState extends State<RemoteNovelReaderDialog> {
                           child: ListView.separated(
                             itemCount: _chapters.length,
                             separatorBuilder: (_, _) =>
-                                const Divider(height: 1),
+                                Divider(height: appMetrics.strokeHairline),
                             itemBuilder: (context, index) {
                               final title =
                                   (_chapters[index]['title'] ??
@@ -305,7 +305,7 @@ class _RemoteNovelReaderDialogState extends State<RemoteNovelReaderDialog> {
                             },
                           ),
                         ),
-                        const VerticalDivider(width: 1),
+                        VerticalDivider(width: appMetrics.strokeHairline),
                         Expanded(
                           child: Padding(
                             padding: EdgeInsets.all(appMetrics.kSpace12),
@@ -1566,12 +1566,12 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       },
       actions: [
         ReaderMoreAction(
-          icon: const DrawIcon(StrokeIcons.list, size: 24),
+          icon: DrawIcon(StrokeIcons.list, size: appMetrics.iconSize24),
           label: '章节列表',
           onTap: _openCatalog,
         ),
         ReaderMoreAction(
-          icon: const DrawIcon(StrokeIcons.search, size: 24),
+          icon: DrawIcon(StrokeIcons.search, size: appMetrics.iconSize24),
           label: '搜索正文',
           onTap: _showInBookSearch,
         ),

@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/services/novel_annotation.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_panel.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
 
@@ -398,7 +400,7 @@ class _ReaderBubbleOverlayState extends State<_ReaderBubbleOverlay> {
   final GlobalKey _bubbleKey = GlobalKey();
   Offset _position = Offset.zero;
   Size _bubbleSize = Size.zero;
-  double _arrowX = 24;
+  double _arrowX = scaleW(24);
   bool _above = true;
 
   void _schedulePosition() {
@@ -409,8 +411,9 @@ class _ReaderBubbleOverlayState extends State<_ReaderBubbleOverlay> {
       final size = box.size;
       final media = MediaQuery.of(context);
       final viewport = media.size;
-      const edge = 8.0;
-      const distance = 11.0;
+      final m = AppTheme.metrics;
+      final edge = m.kSpace8;
+      final distance = scaleW(11);
       final topSafe = media.padding.top + edge;
       final bottomSafe = viewport.height - media.padding.bottom - edge;
       final anchor = widget.anchors.primaryAnchor;
@@ -424,7 +427,8 @@ class _ReaderBubbleOverlayState extends State<_ReaderBubbleOverlay> {
       final left = (anchor.dx - size.width / 2)
           .clamp(edge, math.max(viewport.width - edge - size.width, edge))
           .toDouble();
-      final arrowX = (anchor.dx - left).clamp(18.0, size.width - 18).toDouble();
+      final arrowInset = m.kSpace18;
+      final arrowX = (anchor.dx - left).clamp(arrowInset, size.width - arrowInset).toDouble();
       if (_position != Offset(left, top) ||
           _above != above ||
           _arrowX != arrowX) {
@@ -456,24 +460,25 @@ class _ReaderBubbleOverlayState extends State<_ReaderBubbleOverlay> {
 
   @override
   Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
     final bubble = Material(
       type: MaterialType.transparency,
       child: Container(
         key: _bubbleKey,
         constraints: BoxConstraints(
-          maxWidth: MediaQuery.sizeOf(context).width - 16,
+          maxWidth: MediaQuery.sizeOf(context).width - m.kSpace16,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             _bubbleLayer(
               radius: 18,
-              padding: const EdgeInsets.all(8),
+              padding: EdgeInsets.all(m.kSpace8),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   for (var i = 0; i < _bubbleColors.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 8),
+                    if (i > 0) SizedBox(width: m.kSpace8),
                     _BubbleColor(
                       color: _bubbleColors[i],
                       selected:
@@ -485,11 +490,11 @@ class _ReaderBubbleOverlayState extends State<_ReaderBubbleOverlay> {
                 ],
               ),
             ),
-            const SizedBox(height: 8),
+            SizedBox(height: m.kSpace8),
             _bubbleLayer(
               radius: 10,
               padding: EdgeInsets.symmetric(
-                horizontal: widget.hasHighlight ? 0 : 16,
+                horizontal: widget.hasHighlight ? 0 : m.kSpace16,
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -528,10 +533,12 @@ class _ReaderBubbleOverlayState extends State<_ReaderBubbleOverlay> {
       children: [
         Positioned(left: _position.dx, top: _position.dy, child: bubble),
         Positioned(
-          left: _position.dx + _arrowX - 6,
-          top: _above ? _position.dy + _bubbleSize.height : _position.dy - 8,
+          left: _position.dx + _arrowX - m.kSpace6,
+          top: _above
+              ? _position.dy + _bubbleSize.height
+              : _position.dy - m.kSpace8,
           child: CustomPaint(
-            size: const Size(12, 8),
+            size: Size(m.kSpace12, m.kSpace8),
             painter: _BubbleArrowPainter(up: !_above),
           ),
         ),
@@ -544,13 +551,13 @@ class _ReaderBubbleOverlayState extends State<_ReaderBubbleOverlay> {
     required EdgeInsetsGeometry padding,
     required Widget child,
   }) => ClipRRect(
-    borderRadius: BorderRadius.circular(radius),
+    borderRadius: BorderRadius.circular(scaleR(radius)),
     child: BackdropFilter(
       filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
       child: Container(
         decoration: BoxDecoration(
           color: const Color(0xCC000000),
-          borderRadius: BorderRadius.circular(radius),
+          borderRadius: BorderRadius.circular(scaleR(radius)),
         ),
         padding: padding,
         child: child,
@@ -571,25 +578,28 @@ class _BubbleColor extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => Tooltip(
-    message: '划线颜色',
-    child: Semantics(
-      button: true,
-      selected: selected,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          width: 16,
-          height: 16,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          child: selected
-              ? const Icon(Icons.check, size: 12, color: Colors.white)
-              : null,
+  Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
+    return Tooltip(
+      message: '划线颜色',
+      child: Semantics(
+        button: true,
+        selected: selected,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Container(
+            width: m.kSpace16,
+            height: m.kSpace16,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            child: selected
+                ? Icon(Icons.check, size: m.iconSize12, color: Colors.white)
+                : null,
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _BubbleAction extends StatelessWidget {
@@ -604,26 +614,29 @@ class _BubbleAction extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => Tooltip(
-    message: label,
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SvgPicture.asset(asset, width: 14, height: 14),
-            const SizedBox(width: 4),
-            Text(
-              label,
-              style: const TextStyle(fontSize: 12, color: Colors.white),
-            ),
-          ],
+  Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
+    return Tooltip(
+      message: label,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: m.kSpace8, vertical: m.kSpace8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SvgPicture.asset(asset, width: m.kSpace14, height: m.kSpace14),
+              SizedBox(width: m.kSpace4),
+              Text(
+                label,
+                style: TextStyle(fontSize: m.fontSize12, color: Colors.white),
+              ),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _BubbleArrowPainter extends CustomPainter {

@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -101,10 +102,10 @@ class GameHubTab extends StatelessWidget {
                   description: '先去添加游戏，开始记录游玩时间吧。',
                   icon: StrokeIcons.sportsEsports,
                   compact: true,
-                  action: FilledButton.icon(
-                    onPressed: onBrowseLibrary,
-                    icon: DrawIcon(StrokeIcons.libraryBooks),
-                    label: const Text('浏览游戏库'),
+                  action: AnimatedButton(
+                    onTap: onBrowseLibrary,
+                    icon: StrokeIcons.libraryBooks,
+                    label: '浏览游戏库',
                   ),
                 ),
               )
@@ -197,10 +198,11 @@ class _RecentGameCard extends StatelessWidget {
                   spacing: m.kSpace8,
                   runSpacing: m.kSpace8,
                   children: <Widget>[
-                    FilledButton.icon(
-                      onPressed: () => viewModel.launchGame(game),
-                      icon: DrawIcon(StrokeIcons.playArrow, size: m.iconSize16),
-                      label: const Text('继续游玩'),
+                    AnimatedButton(
+                      onTap: () => viewModel.launchGame(game),
+                      icon: StrokeIcons.playArrow,
+                      iconSize: m.iconSize16,
+                      label: '继续游玩',
                     ),
                     if (game.status != GameStatus.notStarted)
                       StatusChip(

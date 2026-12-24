@@ -393,11 +393,13 @@ class MediaCollectionDetailView extends StatelessWidget {
                   gridWidget,
                   // 后台刷新保留旧内容，顶部细进度条表示请求仍在进行。
                   if (isLoading)
-                    const Positioned(
+                    Positioned(
                       top: 0,
                       left: 0,
                       right: 0,
-                      child: LinearProgressIndicator(minHeight: 2),
+                      child: LinearProgressIndicator(
+                        minHeight: AppTheme.metrics.kSpace2,
+                      ),
                     ),
                 ],
               ),

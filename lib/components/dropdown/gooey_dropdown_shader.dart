@@ -623,6 +623,8 @@ class _DropdownOverlayState extends State<_DropdownOverlay> {
                                     spacing: original.spacing,
                                     iconColor: original.iconColor,
                                     loading: original.loading,
+                                    background: original.background,
+                                    contentAlignment: original.contentAlignment,
                                   );
                                 }
 

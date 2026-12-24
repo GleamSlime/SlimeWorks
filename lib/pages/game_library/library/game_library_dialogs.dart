@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
@@ -126,8 +127,8 @@ Future<void> showGameAddDialog(
         ),
       ),
       Builder(
-        builder: (BuildContext dialogContext) => FilledButton(
-          onPressed: () async {
+        builder: (BuildContext dialogContext) => AnimatedButton(
+          onTap: () async {
             final double rating = double.tryParse(ratingController.text.trim()) ?? 0;
             final GameItem? game = await viewModel.addGame(
               name: nameController.text,
@@ -142,7 +143,7 @@ Future<void> showGameAddDialog(
             if (game == null || !dialogContext.mounted) return;
             Navigator.of(dialogContext).pop();
           },
-          child: const Text('保存'),
+          label: '保存',
         ),
       ),
     ],

@@ -47,7 +47,7 @@ class _AppMenuItemState<T> extends PopupMenuItemState<T, AppMenuItem<T>> {
         : baseStyle.copyWith(color: theme.disabledColor);
     final EdgeInsetsGeometry padding =
         widget.padding ??
-        EdgeInsets.symmetric(horizontal: theme.useMaterial3 ? 12.0 : 16.0);
+        EdgeInsets.symmetric(horizontal: theme.useMaterial3 ? m.kSpace12 : m.kSpace16);
 
     // 与框架默认结构保持一致，只在 InkWell 上补圆角与统一悬停色，
     // 让水洗层贴合菜单面板圆角而不是铺成越界方块。

@@ -321,7 +321,7 @@ class _AliyunSettingsTabState extends State<AliyunSettingsTab> {
                                 color: isSelected
                                     ? s.accentContainerBorder
                                     : s.hairline,
-                                width: 1,
+                                width: m.strokeHairline,
                               ),
                             ),
                             child: Text(

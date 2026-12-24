@@ -409,7 +409,7 @@ class _SentryLogScreenState extends State<SentryLogScreen>
               color: _showAppLogs
                   ? activeRole.containerBorder
                   : (_appLogToggleHovered ? s.accent.withAlpha(40) : s.border),
-              width: _showAppLogs ? 1 : 0.5,
+              width: _showAppLogs ? m.strokeHairline : m.strokeUltraThin,
             ),
             boxShadow: _showAppLogs
                 ? [

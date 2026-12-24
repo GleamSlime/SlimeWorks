@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
@@ -227,10 +228,10 @@ class _GameSettingsTabState extends State<GameSettingsTab> {
                 Wrap(
                   spacing: m.kSpace8,
                   children: <Widget>[
-                    FilledButton.icon(
-                      onPressed: _exportBackup,
-                      icon: DrawIcon(StrokeIcons.download),
-                      label: const Text('导出备份'),
+                    AnimatedButton(
+                      onTap: _exportBackup,
+                      icon: StrokeIcons.download,
+                      label: '导出备份',
                     ),
                     OutlinedButton.icon(
                       onPressed: _importBackup,

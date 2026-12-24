@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/core/services/markdown_library_service.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/pages/markdown/models/markdown_backup_models.dart';
@@ -258,10 +259,10 @@ void main() {
           .enabled,
       isFalse,
     );
-    final save = tester.widget<FilledButton>(
+    final save = tester.widget<AnimatedButton>(
       find.byKey(const ValueKey('markdown-backup-save')),
     );
-    expect(save.onPressed, isNull);
+    expect(save.onTap, isNull);
   });
 
   testWidgets('vault 密码逐文件夹保存和清除，空白不提交', (tester) async {

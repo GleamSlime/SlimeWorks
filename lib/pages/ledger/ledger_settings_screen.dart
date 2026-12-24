@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/dialogs/confirm_dialog.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -96,10 +97,11 @@ class _LedgerSettingsScreenState
         SizedBox(height: m.kSpace20),
         SectionHeader(
           title: '邮箱规则',
-          trailing: FilledButton.icon(
-            onPressed: () => _openEditor(),
-            icon: DrawIcon(StrokeIcons.add, size: m.iconSize16),
-            label: const Text('添加规则'),
+          trailing: AnimatedButton(
+            onTap: () => _openEditor(),
+            icon: StrokeIcons.add,
+            iconSize: m.iconSize16,
+            label: '添加规则',
           ),
         ),
         if (viewModel.lastMessage.value.isNotEmpty)
@@ -120,7 +122,11 @@ class _LedgerSettingsScreenState
                   style: AppTextStyles.caption(context),
                 ),
                 SizedBox(height: m.kSpace12),
-                FilledButton.tonal(onPressed: _openEditor, child: const Text('添加第一条规则')),
+                AnimatedButton(
+                  onTap: _openEditor,
+                  label: '添加第一条规则',
+                  variant: AnimatedButtonVariant.secondary,
+                ),
               ],
             ),
           )

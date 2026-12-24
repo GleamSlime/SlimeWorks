@@ -7,6 +7,7 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
 
 /// 唱片与唱臂的材质色（恒定材质调色板）
 ///
@@ -101,12 +102,13 @@ class _VinylDiscAnimationState extends State<VinylDiscAnimation> with TickerProv
 
   @override
   Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
     final discSize = widget.size;
     final coverSize = discSize * 0.58;
 
     return SizedBox(
-      width: discSize + 40,
-      height: discSize + 40,
+      width: discSize + m.kSpace40,
+      height: discSize + m.kSpace40,
       child: Stack(
         alignment: Alignment.center,
         children: [
@@ -128,6 +130,7 @@ class _VinylDiscAnimationState extends State<VinylDiscAnimation> with TickerProv
   /// 黑胶唱片
   Widget _buildDisc(double discSize, double coverSize) {
     // 盘面上的投影与沟槽高光都是"压在 art 上的墨"，走媒体令牌（恒白/恒黑，不随明暗）
+    final m = AppTheme.metrics;
     final s = AppSemantic.of(context);
     return Container(
       width: discSize,
@@ -159,7 +162,7 @@ class _VinylDiscAnimationState extends State<VinylDiscAnimation> with TickerProv
                 shape: BoxShape.circle,
                 border: Border.all(
                   color: s.onMedia.withValues(alpha: 0.05 + (i % 2) * 0.03),
-                  width: 0.5,
+                  width: m.strokeUltraThin,
                 ),
               ),
             );
@@ -190,8 +193,8 @@ class _VinylDiscAnimationState extends State<VinylDiscAnimation> with TickerProv
           ),
           // 中心圆点
           Container(
-            width: 12,
-            height: 12,
+            width: m.kSpace12,
+            height: m.kSpace12,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: _DiscMaterial.spindle,
@@ -217,6 +220,7 @@ class _VinylDiscAnimationState extends State<VinylDiscAnimation> with TickerProv
 
   /// 唱臂
   Widget _buildToneArm(double discSize) {
+    final m = AppTheme.metrics;
     final armLength = discSize * 0.55;
     return AnimatedBuilder(
       animation: _toneArmController,
@@ -234,26 +238,26 @@ class _VinylDiscAnimationState extends State<VinylDiscAnimation> with TickerProv
         children: [
           // 唱臂支点
           Container(
-            width: 10,
-            height: 10,
+            width: m.kSpace10,
+            height: m.kSpace10,
             decoration: const BoxDecoration(shape: BoxShape.circle, color: _DiscMaterial.toneArmMetal),
           ),
           // 唱臂杆
           Container(
-            width: 3,
+            width: m.kSpace3,
             height: armLength,
             decoration: BoxDecoration(
               color: _DiscMaterial.toneArmMetal,
-              borderRadius: BorderRadius.circular(1.5),
+              borderRadius: BorderRadius.circular(scaleR(1.5)),
             ),
           ),
           // 唱针头
           Container(
-            width: 6,
-            height: 12,
+            width: m.kSpace6,
+            height: m.kSpace12,
             decoration: BoxDecoration(
               color: _DiscMaterial.toneArmStylus,
-              borderRadius: BorderRadius.circular(1),
+              borderRadius: BorderRadius.circular(scaleR(1)),
             ),
           ),
         ],

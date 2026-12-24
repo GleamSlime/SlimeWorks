@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -81,10 +82,10 @@ class MediaSelectionBar extends StatelessWidget {
               ],
               TextButton(onPressed: onCancel, child: const Text('取消选择')),
               SizedBox(width: appMetrics.kSpace8),
-              FilledButton.icon(
-                onPressed: onDelete,
-                icon: DrawIcon(StrokeIcons.deleteOutline),
-                label: const Text('移出媒体库'),
+              AnimatedButton(
+                onTap: onDelete,
+                icon: StrokeIcons.deleteOutline,
+                label: '移出媒体库',
               ),
             ],
           ),

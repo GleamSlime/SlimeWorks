@@ -62,7 +62,7 @@ class NodeSwitcherButton extends StatelessWidget {
             borderRadius: m.radiusPill,
             border: Border.all(
               color: isLocal ? s.border : accent.withAlpha(60),
-              width: isLocal ? 0.5 : 1.2,
+              width: isLocal ? m.strokeUltraThin : scaleW(1.2),
             ),
           ),
           child: Row(
@@ -185,7 +185,7 @@ class NodeSwitcherButton extends StatelessWidget {
               ),
               Divider(
                 height: m.kSpace1,
-                thickness: 0.5,
+                thickness: AppTheme.metrics.strokeUltraThin,
                 color: s.hairline,
                 indent: m.kSpace20,
                 endIndent: m.kSpace20,
@@ -220,7 +220,7 @@ class NodeSwitcherButton extends StatelessWidget {
                               SizedBox(width: m.kSpace44),
                               Expanded(
                                 child: Container(
-                                  height: 0.5,
+                                  height: AppTheme.metrics.strokeUltraThin,
                                   color: s.hairline,
                                 ),
                               ),

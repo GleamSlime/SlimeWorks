@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/index.dart';
@@ -65,10 +66,10 @@ class GameDetailProgressTab extends StatelessWidget {
         SizedBox(height: m.kSpace12),
         Align(
           alignment: Alignment.centerLeft,
-          child: FilledButton.icon(
-            onPressed: onSave,
-            icon: DrawIcon(StrokeIcons.save),
-            label: const Text('保存进度'),
+          child: AnimatedButton(
+            onTap: onSave,
+            icon: StrokeIcons.save,
+            label: '保存进度',
           ),
         ),
       ],

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_semantics.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/size_utils.dart';
 import '../models/markdown_models.dart';
 
 /// 附件下载任务回调；由调用方决定实际下载与保存实现。
@@ -115,6 +116,7 @@ class _MarkdownDownloadProgressDialogState
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
     final fraction = _progress.fraction;
     final percent = fraction == null ? null : (fraction * 100).round();
     return PopScope(
@@ -123,7 +125,7 @@ class _MarkdownDownloadProgressDialogState
         key: const ValueKey('markdown-download-dialog'),
         title: Text(_downloaded ? '正在保存附件' : '正在下载附件'),
         content: SizedBox(
-          width: 340,
+          width: scaleW(340),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -141,7 +143,7 @@ class _MarkdownDownloadProgressDialogState
                 builder: (context, value, _) => LinearProgressIndicator(
                   key: const ValueKey('markdown-download-progress'),
                   value: fraction == null ? null : value,
-                  minHeight: 6,
+                  minHeight: m.kSpace6,
                 ),
               ),
               SizedBox(height: AppTheme.metrics.kSpace8),

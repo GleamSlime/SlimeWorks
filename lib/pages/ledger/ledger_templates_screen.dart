@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/dialogs/confirm_dialog.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -159,9 +160,10 @@ class _LedgerTemplatesScreenState
                   style: AppTextStyles.caption(context),
                 ),
                 SizedBox(height: m.kSpace12),
-                FilledButton.tonal(
-                  onPressed: () => ledgerQuickAdd(context),
-                  child: const Text('去记一笔'),
+                AnimatedButton(
+                  onTap: () => ledgerQuickAdd(context),
+                  label: '去记一笔',
+                  variant: AnimatedButtonVariant.secondary,
                 ),
               ],
             ),
@@ -192,10 +194,11 @@ class _LedgerTemplatesScreenState
         SectionHeader(
           title: '定时记账',
           subtitle: '到点照模板记一笔，进的是待确认还是已入账由下面的开关决定',
-          trailing: FilledButton.icon(
-            onPressed: () => _editSchedule(),
-            icon: DrawIcon(StrokeIcons.add, size: m.iconSize16),
-            label: const Text('新建规则'),
+          trailing: AnimatedButton(
+            onTap: () => _editSchedule(),
+            icon: StrokeIcons.add,
+            iconSize: m.iconSize16,
+            label: '新建规则',
           ),
         ),
         SizedBox(height: m.kSpace12),
@@ -212,9 +215,10 @@ class _LedgerTemplatesScreenState
                   style: AppTextStyles.caption(context),
                 ),
                 SizedBox(height: m.kSpace12),
-                FilledButton.tonal(
-                  onPressed: () => _editSchedule(),
-                  child: const Text('新建第一条规则'),
+                AnimatedButton(
+                  onTap: () => _editSchedule(),
+                  label: '新建第一条规则',
+                  variant: AnimatedButtonVariant.secondary,
                 ),
               ],
             ),

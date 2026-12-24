@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -61,10 +62,10 @@ class DashboardEmptyLayout extends StatelessWidget {
           description: configured
               ? '布局已保留；切换回本机、开启节点服务或恢复访问权限后会自动显示。'
               : '从组件库选择系统状态、业务概览或常用功能入口。',
-          action: FilledButton.icon(
-            onPressed: onOpenCatalog,
-            icon: const Icon(Icons.add),
-            label: Text(configured ? '打开组件库' : '添加第一个组件'),
+          action: AnimatedButton(
+            onTap: onOpenCatalog,
+            icon: StrokeIcons.add,
+            label: configured ? '打开组件库' : '添加第一个组件',
           ),
         ),
       ),

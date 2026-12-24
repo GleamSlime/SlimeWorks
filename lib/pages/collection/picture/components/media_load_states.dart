@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/pages/collection/picture/components/media_cutout_card.dart';
@@ -255,9 +256,9 @@ class _MediaCutoutCardSkeleton extends StatelessWidget {
                     ),
                   if (withFoot) ...[
                     SizedBox(height: MediaCutoutGeometry.blockGap),
-                    const SkeletonLine(
+                    SkeletonLine(
                       width: double.infinity,
-                      height: 1,
+                      height: m.kSpace1,
                     ),
                     SizedBox(height: MediaCutoutGeometry.blockGap),
                     SizedBox(
@@ -268,14 +269,17 @@ class _MediaCutoutCardSkeleton extends StatelessWidget {
                             size: MediaCutoutGeometry.avatarSize,
                           ),
                           SizedBox(width: m.kSpace8),
-                          const Expanded(
+                          Expanded(
                             child: SkeletonLine(
                               width: double.infinity,
-                              height: 10,
+                              height: m.kSpace10,
                             ),
                           ),
                           SizedBox(width: m.kSpace8),
-                          const SkeletonLine(width: 36, height: 10),
+                          SkeletonLine(
+                            width: scaleW(36),
+                            height: m.kSpace10,
+                          ),
                         ],
                       ),
                     ),

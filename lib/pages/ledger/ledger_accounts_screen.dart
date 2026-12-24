@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/dialogs/confirm_dialog.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -113,10 +114,11 @@ class _LedgerAccountsScreenState
         SectionHeader(
           title: '账户',
           subtitle: '信用卡、储蓄卡、现金钱包——记一笔时选的就是这些',
-          trailing: FilledButton.icon(
-            onPressed: () => _editAccount(),
-            icon: DrawIcon(StrokeIcons.add, size: m.iconSize16),
-            label: const Text('添加账户'),
+          trailing: AnimatedButton(
+            onTap: () => _editAccount(),
+            icon: StrokeIcons.add,
+            iconSize: m.iconSize16,
+            label: '添加账户',
           ),
         ),
         if (vm.accounts.isEmpty)
@@ -132,7 +134,11 @@ class _LedgerAccountsScreenState
                   style: AppTextStyles.caption(context),
                 ),
                 SizedBox(height: m.kSpace12),
-                FilledButton.tonal(onPressed: () => _editAccount(), child: const Text('添加第一个账户')),
+                AnimatedButton(
+                  onTap: () => _editAccount(),
+                  label: '添加第一个账户',
+                  variant: AnimatedButtonVariant.secondary,
+                ),
               ],
             ),
           )

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/models/novel_tag_rule.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
@@ -106,9 +107,9 @@ Future<NovelTagRule?> showLibraryTagRuleDialog(
                 child: const Text('取消'),
               ),
               SizedBox(width: AppTheme.metrics.kSpace8),
-              FilledButton(
+              AnimatedButton(
                 key: const ValueKey('tag-rule-save-button'),
-                onPressed: () {
+                onTap: () {
                   final name = nameController.text.trim();
                   if (name.isEmpty) {
                     dialogSetState?.call(() => errorText = '请输入标签名称');
@@ -131,7 +132,7 @@ Future<NovelTagRule?> showLibraryTagRuleDialog(
                     ),
                   );
                 },
-                child: const Text('保存'),
+                label: '保存',
               ),
             ],
           ),

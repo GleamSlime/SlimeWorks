@@ -620,11 +620,13 @@ class _MediaBrowseGridViewState extends State<MediaBrowseGridView> {
       // 远程节点加载进度条（顶部细条）
       final loadingIndicator = Obx(
         () => vm.isLoadingRemote.value
-            ? const Positioned(
+            ? Positioned(
                 top: 0,
                 left: 0,
                 right: 0,
-                child: LinearProgressIndicator(minHeight: 2),
+                child: LinearProgressIndicator(
+                  minHeight: AppTheme.metrics.kSpace2,
+                ),
               )
             : const SizedBox.shrink(),
       );

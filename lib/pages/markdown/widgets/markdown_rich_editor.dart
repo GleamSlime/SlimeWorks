@@ -6,6 +6,8 @@ import 'package:super_editor/super_editor.dart';
 
 import '../../../core/services/markdown_library_service.dart';
 import '../../../core/theme/app_semantics.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/size_utils.dart';
 import '../../../core/widgets/page_container.dart';
 import 'markdown_document_codec.dart';
 import 'markdown_image.dart';
@@ -460,7 +462,8 @@ class _MarkdownRichEditorState extends State<MarkdownRichEditor> {
     ({Color primary, Color secondary}) semantic,
     Brightness brightness,
   ) {
-    final base = TextStyle(color: semantic.primary, fontSize: 14, height: 1.75);
+    final m = AppTheme.metrics;
+    final base = TextStyle(color: semantic.primary, fontSize: m.fontSize14, height: 1.75);
     return SuperEditor(
       // SuperEditor 的样式 phase 可能保留首次主题动画帧的 ViewModel；
       // 明暗变化时重建其内部组件，但不替换 editor/document/撤销历史。
@@ -491,17 +494,17 @@ class _MarkdownRichEditorState extends State<MarkdownRichEditor> {
           }),
           for (final entry in {
             'header1': base.copyWith(
-              fontSize: 26,
+              fontSize: scaleS(26),
               height: 1.35,
               fontWeight: FontWeight.w700,
             ),
             'header2': base.copyWith(
-              fontSize: 22,
+              fontSize: m.fontSize22,
               height: 1.35,
               fontWeight: FontWeight.w700,
             ),
             'header3': base.copyWith(
-              fontSize: 19,
+              fontSize: scaleS(19),
               height: 1.4,
               fontWeight: FontWeight.w700,
             ),
@@ -511,15 +514,18 @@ class _MarkdownRichEditorState extends State<MarkdownRichEditor> {
             StyleRule(BlockSelector(entry.key), (doc, node) {
               return {
                 Styles.textStyle: entry.value,
-                Styles.padding: const CascadingPadding.only(top: 12, bottom: 4),
+                Styles.padding: CascadingPadding.only(
+                  top: m.kSpace12,
+                  bottom: m.kSpace4,
+                ),
               };
             }),
           StyleRule(const BlockSelector('blockquote'), (doc, node) {
             return {
-              Styles.padding: const CascadingPadding.only(
-                left: 14,
-                top: 10,
-                bottom: 10,
+              Styles.padding: CascadingPadding.only(
+                left: m.kSpace14,
+                top: m.kSpace10,
+                bottom: m.kSpace10,
               ),
             };
           }),
@@ -529,10 +535,10 @@ class _MarkdownRichEditorState extends State<MarkdownRichEditor> {
               TableStyles.headerTextStyle: base.copyWith(
                 fontWeight: FontWeight.w600,
               ),
-              TableStyles.cellPadding: const CascadingPadding.all(8),
+              TableStyles.cellPadding: CascadingPadding.all(m.kSpace8),
               TableStyles.border: TableBorder.all(
                 color: AppSemantic.of(context).border,
-                width: 1,
+                width: m.strokeHairline,
               ),
               TableStyles.cellDecorator:
                   ({
@@ -550,7 +556,7 @@ class _MarkdownRichEditorState extends State<MarkdownRichEditor> {
             };
           }),
           StyleRule(BlockSelector.all.last(), (doc, node) {
-            return {Styles.padding: const CascadingPadding.only(bottom: 48)};
+            return {Styles.padding: CascadingPadding.only(bottom: m.kSpace48)};
           }),
         ],
       ),
@@ -657,7 +663,7 @@ class AppMonoStyle {
   static TextStyle resolve(BuildContext context, TextStyle base) {
     return base.copyWith(
       fontFamily: 'monospace',
-      fontSize: 13,
+      fontSize: AppTheme.metrics.fontSize13,
       color: Theme.of(context).colorScheme.primary,
     );
   }
@@ -704,7 +710,10 @@ class _MarkdownImageComponentBuilder implements ComponentBuilder {
       selectionColor: componentViewModel.selectionColor,
       imageBuilder: (context, url) {
         if (ref == null) {
-          return Text(url, style: const TextStyle(fontSize: 12));
+          return Text(
+            url,
+            style: TextStyle(fontSize: AppTheme.metrics.fontSize12),
+          );
         }
         return MarkdownDocumentImage(
           documentId: documentId,
@@ -737,23 +746,24 @@ class _RawBlockComponentBuilder implements ComponentBuilder {
     SingleColumnLayoutComponentViewModel componentViewModel,
   ) {
     if (componentViewModel is! _RawBlockViewModel) return null;
+    final m = AppTheme.metrics;
     return BoxComponent(
       key: componentContext.componentKey,
       child: Container(
         width: double.infinity,
-        margin: const EdgeInsets.symmetric(vertical: 8),
-        padding: const EdgeInsets.all(12),
+        margin: EdgeInsets.symmetric(vertical: m.kSpace8),
+        padding: EdgeInsets.all(m.kSpace12),
         decoration: BoxDecoration(
           color: Theme.of(
             componentContext.context,
           ).colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(scaleR(8)),
         ),
         child: Text(
           componentViewModel.markdown,
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: 'monospace',
-            fontSize: 12,
+            fontSize: m.fontSize12,
             height: 1.5,
           ),
         ),

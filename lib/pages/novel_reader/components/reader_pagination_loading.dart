@@ -17,6 +17,7 @@ class ReaderPaginationLoading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final semantic = AppSemantic.of(context);
+    final m = AppTheme.metrics;
     return Center(
       child: ValueListenableBuilder<double>(
         valueListenable: progress,
@@ -26,15 +27,15 @@ class ReaderPaginationLoading extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               SizedBox(
-                width: 24,
-                height: 24,
+                width: m.kSpace24,
+                height: m.kSpace24,
                 child: CircularProgressIndicator(
-                  strokeWidth: 2,
+                  strokeWidth: m.strokeRegular,
                   color: semantic.accent,
                   value: percent >= 100 ? 1 : null,
                 ),
               ),
-              SizedBox(height: AppTheme.metrics.kSpace12),
+              SizedBox(height: m.kSpace12),
               Text(
                 '正在分页 $percent%',
                 style: AppTextStyles.role(

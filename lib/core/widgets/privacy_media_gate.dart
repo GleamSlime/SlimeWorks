@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
+import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
 
 import 'privacy_content.dart';
 
@@ -19,30 +22,31 @@ class PrivacyMediaGate extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!locked) return child;
+    final m = AppTheme.metrics;
     return ColoredBox(
       color: const Color(0xFF111113),
       child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.lock_outline, color: Colors.white70, size: 36),
-            const SizedBox(height: 16),
+            Icon(Icons.lock_outline, color: Colors.white70, size: scaleS(36)),
+            SizedBox(height: m.kSpace16),
             Text(
               kPrivacyHiddenText,
               style: AppTextStyles.role(context, color: Colors.white, fontSize: AppTheme.metrics.fontSize15),
             ),
-            const SizedBox(height: 8),
+            SizedBox(height: m.kSpace8),
             Text(
               '当前图片/视频未加载，临时查看仅对这一项有效',
               textAlign: TextAlign.center,
               style: AppTextStyles.role(context, color: Colors.white60, fontSize: AppTheme.metrics.fontSize12),
             ),
-            const SizedBox(height: 20),
-            FilledButton.icon(
+            SizedBox(height: m.kSpace20),
+            AnimatedButton(
               key: const ValueKey('privacy-reveal-media'),
-              onPressed: onReveal,
-              icon: const Icon(Icons.visibility_outlined),
-              label: const Text('临时查看这一项'),
+              onTap: onReveal,
+              icon: StrokeIcons.visibility,
+              label: '临时查看这一项',
             ),
           ],
         ),

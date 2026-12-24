@@ -85,36 +85,36 @@ class _MapSkeleton extends StatelessWidget {
             radius: BorderRadius.zero,
           ),
           Positioned(
-            left: 12,
-            right: 12,
-            top: 12,
+            left: m.kSpace12,
+            right: m.kSpace12,
+            top: m.kSpace12,
             child: Container(
               height: m.kSpace44,
               padding: EdgeInsets.symmetric(horizontal: m.kSpace12),
               decoration: BoxDecoration(
                 color: s.surfaceRaised,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(scaleR(12)),
                 border: Border.all(color: s.border),
               ),
               child: Row(
                 children: [
-                  const SkeletonCircle(size: 18),
+                  SkeletonCircle(size: m.iconSize18),
                   SizedBox(width: m.kSpace8),
-                  const Expanded(
+                  Expanded(
                     child: SkeletonLine(
                       width: double.infinity,
-                      height: 12,
+                      height: m.kSpace12,
                     ),
                   ),
                   SizedBox(width: m.kSpace8),
-                  const SkeletonCircle(size: 18),
+                  SkeletonCircle(size: m.iconSize18),
                 ],
               ),
             ),
           ),
           Positioned(
-            right: 10,
-            bottom: 8,
+            right: m.kSpace10,
+            bottom: m.kSpace8,
             child: SkeletonLine(
               width: scaleW(128),
               height: m.fontSize10,
@@ -214,10 +214,13 @@ class _ControlPanelSkeleton extends StatelessWidget {
           SizedBox(height: m.kSpace12),
           Row(
             children: [
-              const SkeletonCircle(size: 10),
+              SkeletonCircle(size: scaleS(10)),
               SizedBox(width: m.kSpace8),
-              const Expanded(
-                child: SkeletonLine(width: double.infinity, height: 11),
+              Expanded(
+                child: SkeletonLine(
+                  width: double.infinity,
+                  height: scaleW(11),
+                ),
               ),
             ],
           ),
@@ -253,7 +256,7 @@ class _HistoryPanelSkeleton extends StatelessWidget {
                 child: SkeletonLine(width: scaleW(96), height: m.fontSize15),
               ),
               SizedBox(width: m.kSpace8),
-              const SkeletonCircle(size: 24),
+              SkeletonCircle(size: m.iconSize24),
             ],
           ),
           SizedBox(height: m.kSpace8),
@@ -273,9 +276,9 @@ class _HistoryPanelSkeleton extends StatelessWidget {
                     ),
                   ),
                   SizedBox(width: m.kSpace8),
-                  const SkeletonCircle(size: 22),
+                  SkeletonCircle(size: m.iconSize22),
                   SizedBox(width: m.kSpace4),
-                  const SkeletonCircle(size: 22),
+                  SkeletonCircle(size: m.iconSize22),
                 ],
               ),
             ),

@@ -6,6 +6,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 
 /// 侧栏与内容区之间那道缝上的拖拽把手
@@ -112,6 +113,7 @@ class _SidebarResizeHandleState extends State<SidebarResizeHandle>
 
   @override
   Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
     final s = AppSemantic.of(context);
     final idle = widget.idleColor ?? s.textTertiary;
     final active = widget.activeColor ?? s.textSecondary;
@@ -191,12 +193,12 @@ class _SidebarResizeHandleState extends State<SidebarResizeHandle>
                       onTap: widget.onHide,
                       child: Padding(
                         padding: EdgeInsets.symmetric(
-                          horizontal: scaleW(1),
-                          vertical: scaleW(4),
+                          horizontal: m.kSpace1,
+                          vertical: m.kSpace4,
                         ),
                         child: DrawIcon(
                           StrokeIcons.visibilityOff,
-                          size: scaleW(20),
+                          size: m.iconSize20,
                           weight: 3,
                           color: active,
                           trigger: StrokeTrigger.appear,

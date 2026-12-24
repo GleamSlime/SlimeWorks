@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/common/animated_pill_tab_bar.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -206,10 +207,11 @@ class _LedgerScreenState extends BasePageState<LedgerViewModel, LedgerScreen>
             else
               Padding(
                 padding: EdgeInsets.only(right: m.kSpace12),
-                child: FilledButton.icon(
-                  onPressed: _onAddPressed,
-                  icon: DrawIcon(StrokeIcons.add, size: m.iconSize16),
-                  label: const Text('记一笔'),
+                child: AnimatedButton(
+                  onTap: _onAddPressed,
+                  icon: StrokeIcons.add,
+                  iconSize: m.iconSize16,
+                  label: '记一笔',
                 ),
               ),
           ],
@@ -247,10 +249,11 @@ class _LedgerScreenState extends BasePageState<LedgerViewModel, LedgerScreen>
             empty: viewModel.recent.isEmpty && summary.count == 0,
             emptyTitle: '这个月还没有账',
             emptyIcon: StrokeIcons.creditCard,
-            emptyAction: FilledButton.icon(
-              onPressed: _openEditor,
-              icon: DrawIcon(StrokeIcons.add, size: m.iconSize16),
-              label: const Text('记第一笔'),
+            emptyAction: AnimatedButton(
+              onTap: _openEditor,
+              icon: StrokeIcons.add,
+              iconSize: m.iconSize16,
+              label: '记第一笔',
             ),
             child: ListView(
               padding: mobileContentPadding(

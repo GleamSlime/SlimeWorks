@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/window/desktop_head.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
@@ -456,7 +457,7 @@ class _CollectionLibraryScreenState
       context: navigatorContext,
       useRootNavigator: true,
       position: position,
-      constraints: const BoxConstraints(minWidth: 200),
+      constraints: BoxConstraints(minWidth: scaleW(200)),
       items: [
         AppMenuItem<void>(
           enabled: false,
@@ -474,7 +475,12 @@ class _CollectionLibraryScreenState
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+                    padding: EdgeInsets.fromLTRB(
+                      m.kSpace16,
+                      m.kSpace10,
+                      m.kSpace16,
+                      m.kSpace8,
+                    ),
                     child: Text(
                       '排序方式',
                       style: AppTextStyles.role(
@@ -554,7 +560,8 @@ class _CollectionLibraryScreenState
                             Navigator.of(navigatorContext, rootNavigator: true).pop();
                           },
                         ),
-                        if (option != sortOptions.last) const Divider(height: 1),
+                        if (option != sortOptions.last)
+                          Divider(height: m.strokeHairline),
                       ],
                     );
                   }),
@@ -583,7 +590,7 @@ class _CollectionLibraryScreenState
           return AlertDialog(
             title: const Text('关键词自动打标签'),
             content: SizedBox(
-              width: 420,
+              width: scaleW(420),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -599,7 +606,7 @@ class _CollectionLibraryScreenState
                   SizedBox(height: AppTheme.metrics.kSpace12),
                   if (rules.isNotEmpty)
                     LimitedBox(
-                      maxHeight: 200,
+                      maxHeight: scaleW(200),
                       child: ListView.builder(
                         shrinkWrap: true,
                         itemCount: rules.length,
@@ -734,9 +741,9 @@ class _CollectionLibraryScreenState
                   ),
                 );
               }),
-              FilledButton(
-                onPressed: () => Navigator.of(dlgCtx, rootNavigator: true).pop(),
-                child: const Text('关闭'),
+              AnimatedButton(
+                onTap: () => Navigator.of(dlgCtx, rootNavigator: true).pop(),
+                label: '关闭',
               ),
             ],
           );
@@ -784,15 +791,15 @@ class _CollectionLibraryScreenState
             onPressed: () => Navigator.of(dlgCtx, rootNavigator: true).pop(),
             child: const Text('取消'),
           ),
-          FilledButton(
-            onPressed: () {
+          AnimatedButton(
+            onTap: () {
               final name = controller.text.trim();
               if (name.isNotEmpty) {
                 Navigator.of(dlgCtx, rootNavigator: true).pop();
                 viewModel.createFolderWithName(name);
               }
             },
-            child: const Text('确定'),
+            label: '确定',
           ),
         ],
       ),

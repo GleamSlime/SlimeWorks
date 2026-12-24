@@ -278,7 +278,7 @@ class LibraryWidgetContent extends StatelessWidget {
                   borderRadius: m.radiusPill,
                   child: LinearProgressIndicator(
                     value: progress,
-                    minHeight: 3,
+                    minHeight: m.kSpace3,
                     backgroundColor: s.surfaceSunken,
                     valueColor: AlwaysStoppedAnimation<Color>(s.accent),
                   ),

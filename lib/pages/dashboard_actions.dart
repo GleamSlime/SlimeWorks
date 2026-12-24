@@ -50,13 +50,14 @@ extension _DashboardActions on _DashboardScreenState {
           TextButton.icon(
             key: const ValueKey('dashboard-add-section'),
             onPressed: _createSection,
-            icon: const Icon(Icons.create_new_folder_outlined, size: 16),
+            icon: Icon(Icons.create_new_folder_outlined, size: AppTheme.metrics.iconSize16),
             label: const Text('新建分区'),
           ),
           SizedBox(width: AppTheme.metrics.kSpace4),
-          FilledButton.tonal(
-            onPressed: () => _updateState(() => _editing = false),
-            child: const Text('完成'),
+          AnimatedButton(
+            variant: AnimatedButtonVariant.secondary,
+            onTap: () => _updateState(() => _editing = false),
+            label: '完成',
           ),
         ],
       ],
@@ -227,7 +228,7 @@ extension _DashboardActions on _DashboardScreenState {
           TextButton.icon(
             key: ValueKey('dashboard-add-to-section-${section.id}'),
             onPressed: () => _openCatalog(sectionId: section.id),
-            icon: const Icon(Icons.add, size: 16),
+            icon: Icon(Icons.add, size: AppTheme.metrics.iconSize16),
             label: const Text('添加到此分区'),
           ),
           AppPopupMenuButton<String>(
@@ -323,13 +324,13 @@ extension _DashboardActions on _DashboardScreenState {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('取消')),
-            FilledButton(
-              onPressed: () {
+            AnimatedButton(
+              onTap: () {
                 if (formKey.currentState?.validate() ?? false) {
                   Navigator.of(dialogContext).pop(controller.text.trim());
                 }
               },
-              child: Text(confirmLabel),
+              label: confirmLabel,
             ),
           ],
         );
@@ -364,7 +365,7 @@ extension _DashboardActions on _DashboardScreenState {
                 children: [
                   Text('确认删除“${section.title}”？此操作会同步到当前节点。'),
                   if (section.items.isNotEmpty) ...[
-                    const SizedBox(height: 16),
+                    SizedBox(height: AppTheme.metrics.kSpace16),
                     RadioGroup<bool>(
                       groupValue: moveItems,
                       onChanged: (value) {
@@ -406,13 +407,10 @@ extension _DashboardActions on _DashboardScreenState {
                   onPressed: () => Navigator.of(dialogContext).pop(false),
                   child: const Text('取消'),
                 ),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppSemantic.of(context).danger.color,
-                    foregroundColor: AppSemantic.of(context).onStatusBadge,
-                  ),
-                  onPressed: () => Navigator.of(dialogContext).pop(true),
-                  child: const Text('删除分区'),
+                AnimatedButton(
+                  variant: AnimatedButtonVariant.danger,
+                  onTap: () => Navigator.of(dialogContext).pop(true),
+                  label: '删除分区',
                 ),
               ],
             );

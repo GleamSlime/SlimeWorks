@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/components/dialogs/node_directory_picker.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -221,16 +222,14 @@ class _AdaptiveCompressionDirectoryDialogState
                   },
             child: const Text('查看当前任务'),
           ),
-          FilledButton(
+          AnimatedButton(
             key: const ValueKey('compression-directory-submit'),
-            onPressed: _canSubmit(caps) ? () => _submit() : null,
-            child: Text(
-              widget.retryDirectoryId != null
-                  ? '按新设置重试'
-                  : _hasExistingTasks
-                  ? '添加到队列'
-                  : '添加并开始压缩',
-            ),
+            onTap: _canSubmit(caps) ? () => _submit() : null,
+            label: widget.retryDirectoryId != null
+                ? '按新设置重试'
+                : _hasExistingTasks
+                ? '添加到队列'
+                : '添加并开始压缩',
           ),
         ],
       );
@@ -767,9 +766,9 @@ class _AdaptiveCompressionDirectoryDialogState
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text('取消'),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('我确认'),
+          AnimatedButton(
+            onTap: () => Navigator.pop(ctx, true),
+            label: '我确认',
           ),
         ],
       ),

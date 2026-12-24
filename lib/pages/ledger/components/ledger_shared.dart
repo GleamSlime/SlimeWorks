@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/dialogs/confirm_dialog.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
@@ -618,7 +619,11 @@ class LedgerStateView extends StatelessWidget {
         icon: StrokeIcons.warning,
         action: onRetry == null
             ? null
-            : FilledButton.tonal(onPressed: onRetry, child: const Text('重试')),
+            : AnimatedButton(
+                onTap: onRetry,
+                label: '重试',
+                variant: AnimatedButtonVariant.secondary,
+              ),
       );
     }
     if (empty) {
@@ -889,7 +894,11 @@ class LedgerTagPickerState extends State<LedgerTagPicker> {
                     ),
                   ),
                   SizedBox(width: m.kSpace8),
-                  FilledButton.tonal(onPressed: _create, child: const Text('新建')),
+                  AnimatedButton(
+                    onTap: _create,
+                    label: '新建',
+                    variant: AnimatedButtonVariant.secondary,
+                  ),
                 ],
               ),
               if (_groups.isNotEmpty) ...<Widget>[
@@ -926,9 +935,9 @@ class LedgerTagPickerState extends State<LedgerTagPicker> {
                   ),
                   SizedBox(width: m.kSpace12),
                   Expanded(
-                    child: FilledButton(
-                      onPressed: () => Navigator.of(context).pop(_picked.toList()),
-                      child: const Text('确定'),
+                    child: AnimatedButton(
+                      onTap: () => Navigator.of(context).pop(_picked.toList()),
+                      label: '确定',
                     ),
                   ),
                 ],

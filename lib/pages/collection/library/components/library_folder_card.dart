@@ -6,6 +6,7 @@ import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
@@ -286,9 +287,9 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dlgCtx), child: const Text('取消')),
-          FilledButton(
-            onPressed: () => _doRename(dlgCtx, controller.text.trim()),
-            child: const Text('确定'),
+          AnimatedButton(
+            onTap: () => _doRename(dlgCtx, controller.text.trim()),
+            label: '确定',
           ),
         ],
       ),

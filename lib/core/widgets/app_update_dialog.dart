@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/services/app_update_notes.dart';
@@ -129,9 +130,9 @@ class AppUpdateDialog extends StatelessWidget {
                       onPressed: busy ? null : onUpdate,
                     )
                   else
-                    FilledButton(
-                      onPressed: onUpdate,
-                      child: Text(actionLabel),
+                    AnimatedButton(
+                      onTap: onUpdate,
+                      label: actionLabel,
                     ),
                 ],
               ),

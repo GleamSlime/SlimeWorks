@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -216,10 +217,11 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
                     SizedBox(height: m.kSpace12),
                     Align(
                       alignment: Alignment.centerLeft,
-                      child: FilledButton.icon(
-                        onPressed: _openDeviceLogs,
-                        icon: const Icon(Icons.receipt_long_outlined, size: 18),
-                        label: const Text('查看本设备日志'),
+                      child: AnimatedButton(
+                        onTap: _openDeviceLogs,
+                        icon: StrokeIcons.receipt,
+                        iconSize: m.iconSize18,
+                        label: '查看本设备日志',
                       ),
                     ),
                     SizedBox(height: m.kSpace8),
@@ -236,8 +238,8 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
                                   ? SizedBox(
                                       width: m.iconSize16,
                                       height: m.iconSize16,
-                                      child: const CircularProgressIndicator(
-                                        strokeWidth: 2,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: m.strokeRegular,
                                       ),
                                     )
                                   : const SizedBox.shrink(),
@@ -282,8 +284,8 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
                           SizedBox(
                             width: m.kSpace16,
                             height: m.kSpace16,
-                            child: const CircularProgressIndicator(
-                              strokeWidth: 2,
+                            child: CircularProgressIndicator(
+                              strokeWidth: m.strokeRegular,
                             ),
                           )
                         else
@@ -348,8 +350,8 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
                               ? SizedBox(
                                   width: m.iconSize16,
                                   height: m.iconSize16,
-                                  child: const CircularProgressIndicator(
-                                    strokeWidth: 2,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: m.strokeRegular,
                                   ),
                                 )
                               : DrawIcon(

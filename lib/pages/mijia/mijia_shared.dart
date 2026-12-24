@@ -143,11 +143,13 @@ class _TileSwitchState extends State<_TileSwitch> {
       height: AppTheme.metrics.kSpace32,
       child: _busy
           ? Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
+              padding: EdgeInsets.symmetric(
+                horizontal: AppTheme.metrics.kSpace6,
+              ),
               child: Center(
                 child: SizedBox(
-                  width: 16,
-                  height: 16,
+                  width: AppTheme.metrics.kSpace16,
+                  height: AppTheme.metrics.kSpace16,
                   child: CircularProgressIndicator(strokeWidth: AppTheme.metrics.strokeRegular),
                 ),
               ),

@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import '../../../core/feedback/app_dialog.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/size_utils.dart';
 import '../../../core/widgets/app_text_field.dart';
 
 Future<String?> showMarkdownNameDialog(
@@ -61,7 +63,7 @@ class _MarkdownNameDialogState extends State<_MarkdownNameDialog> {
     return AlertDialog(
       title: Text(widget.title),
       content: SizedBox(
-        width: 420,
+        width: scaleW(420),
         child: AppTextField(
           controller: _controller,
           autofocus: true,
@@ -75,7 +77,7 @@ class _MarkdownNameDialogState extends State<_MarkdownNameDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('取消'),
         ),
-        FilledButton(onPressed: _submit, child: Text(widget.confirmLabel)),
+        AnimatedButton(onTap: _submit, label: widget.confirmLabel),
       ],
     );
   }
@@ -177,10 +179,11 @@ class _MarkdownPasswordDialogState extends State<_MarkdownPasswordDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
     return AlertDialog(
       title: Text(widget.title),
       content: SizedBox(
-        width: 430,
+        width: scaleW(430),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -189,7 +192,7 @@ class _MarkdownPasswordDialogState extends State<_MarkdownPasswordDialog> {
               widget.description,
               style: Theme.of(context).textTheme.bodySmall,
             ),
-            const SizedBox(height: 16),
+            SizedBox(height: m.kSpace16),
             AppTextField(
               key: const ValueKey('markdown-vault-password'),
               controller: _passwordController,
@@ -215,7 +218,7 @@ class _MarkdownPasswordDialogState extends State<_MarkdownPasswordDialog> {
               },
             ),
             if (widget.requireConfirmation) ...[
-              const SizedBox(height: 12),
+              SizedBox(height: m.kSpace12),
               AppTextField(
                 key: const ValueKey('markdown-vault-password-confirm'),
                 controller: _confirmController,
@@ -226,7 +229,7 @@ class _MarkdownPasswordDialogState extends State<_MarkdownPasswordDialog> {
               ),
             ],
             if (_error != null) ...[
-              const SizedBox(height: 10),
+              SizedBox(height: m.kSpace10),
               Text(
                 _error!,
                 key: const ValueKey('markdown-vault-password-error'),
@@ -241,16 +244,11 @@ class _MarkdownPasswordDialogState extends State<_MarkdownPasswordDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('取消'),
         ),
-        FilledButton(
+        AnimatedButton(
           key: const ValueKey('markdown-vault-password-submit'),
-          onPressed: _submitting ? null : _submit,
-          child: _submitting
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(widget.confirmLabel),
+          onTap: _submit,
+          label: widget.confirmLabel,
+          loading: _submitting,
         ),
       ],
     );
@@ -314,7 +312,6 @@ class _MarkdownMoveDialogState extends State<_MarkdownMoveDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final m = AppTheme.metrics;
     final options = [
       const MarkdownFolderOption(id: '', label: '根目录'),
       ...widget.folders,
@@ -322,9 +319,9 @@ class _MarkdownMoveDialogState extends State<_MarkdownMoveDialog> {
     return AlertDialog(
       title: Text(widget.title),
       content: SizedBox(
-        width: 420,
+        width: scaleW(420),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 380),
+          constraints: BoxConstraints(maxHeight: scaleW(380)),
           child: RadioGroup<String>(
             groupValue: _selected,
             onChanged: (value) {
@@ -350,12 +347,9 @@ class _MarkdownMoveDialogState extends State<_MarkdownMoveDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('取消'),
         ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_selected),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: m.kSpace8),
-            child: const Text('移动到这里'),
-          ),
+        AnimatedButton(
+          onTap: () => Navigator.of(context).pop(_selected),
+          label: '移动到这里',
         ),
       ],
     );

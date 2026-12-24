@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/core/provider/main.dart';
@@ -167,8 +168,8 @@ void main() {
     expect(find.textContaining('模型读取失败'), findsOneWidget);
     expect(
       tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, '选择文件夹'))
-          .onPressed,
+          .widget<AnimatedButton>(find.widgetWithText(AnimatedButton, '选择文件夹'))
+          .onTap,
       isNotNull,
     );
     expect(find.text('取消'), findsOneWidget);

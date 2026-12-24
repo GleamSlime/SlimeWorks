@@ -630,6 +630,7 @@ class _MobileNavBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
     final s = AppSemantic.of(context);
     final native = NativeGlass.buildTabBar(
       currentIndex: selectedIndex,
@@ -669,7 +670,7 @@ class _MobileNavBar extends StatelessWidget {
           top: false,
           // 高度随全局字号档自然撑开且不低于 56，大字号下不裁切导航项。
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 56),
+            constraints: BoxConstraints(minHeight: m.kSpace56),
             child: Row(
               children: [
                 for (var i = 0; i < entries.length; i++)

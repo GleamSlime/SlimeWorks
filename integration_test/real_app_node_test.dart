@@ -73,6 +73,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -415,7 +416,7 @@ void main() {
 
     expect(find.text('新建媒体文件夹'), findsOneWidget, reason: '应弹出新建文件夹对话框');
     await tester.enterText(find.byType(AppTextField), newName);
-    await tester.tap(find.widgetWithText(FilledButton, '确定'));
+    await tester.tap(find.widgetWithText(AnimatedButton, '确定'));
     await _pumpReal(tester, 3);
 
     // ── 节点侧回查：文件夹真的建出来了 ────────────────────────────────
@@ -484,7 +485,7 @@ void main() {
 
     // ── 真输入新名字 → 真点「确定」──────────────────────────────────
     await tester.enterText(find.byType(AppTextField), newName);
-    await tester.tap(find.widgetWithText(FilledButton, '确定'));
+    await tester.tap(find.widgetWithText(AnimatedButton, '确定'));
     await _pumpReal(tester, 3);
 
     // ── UI 侧：不刷新页面，标题就该是新的 ─────────────────────────────
@@ -566,7 +567,7 @@ void main() {
 
     // 确认框按钮文案见 picture_screen_dialogs._confirmDeleteNodeLocalFilesForCollection
     expect(find.textContaining('永久删除'), findsWidgets, reason: '应弹出危险操作确认框');
-    await tester.tap(find.widgetWithText(FilledButton, '删除文件'));
+    await tester.tap(find.widgetWithText(AnimatedButton, '删除文件'));
     await _pumpReal(tester, 4);
 
     // ── 节点侧：磁盘文件真的没了 ──────────────────────────────────────
@@ -644,7 +645,7 @@ void main() {
       await _pumpReal(tester, 2);
       expect(find.text('新建媒体文件夹'), findsOneWidget, reason: '应弹出新建对话框');
       await tester.enterText(find.byType(AppTextField), name);
-      await tester.tap(find.widgetWithText(FilledButton, '确定'));
+      await tester.tap(find.widgetWithText(AnimatedButton, '确定'));
       await _waitUntilPumped(
         tester,
         () async => (await node.listFolders()).any((f) => f['name'] == name),
@@ -699,7 +700,7 @@ void main() {
       await tester.tap(find.byTooltip('新建文件夹'));
       await _pumpReal(tester, 2);
       await tester.enterText(find.byType(AppTextField), name);
-      await tester.tap(find.widgetWithText(FilledButton, '确定'));
+      await tester.tap(find.widgetWithText(AnimatedButton, '确定'));
       await _pumpReal(tester, 4);
     }
 
@@ -893,7 +894,7 @@ void main() {
     await _pumpReal(tester, 2);
 
     expect(find.text('移除媒体集合'), findsOneWidget, reason: '应弹出确认框');
-    await tester.tap(find.widgetWithText(FilledButton, '移除'));
+    await tester.tap(find.widgetWithText(AnimatedButton, '移除'));
     await _pumpReal(tester, 3);
 
     // ── 节点侧：集合真的没了 ──────────────────────────────────────────

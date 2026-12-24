@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/pages/power_stats/power_stats_theme.dart';
 import 'package:slime_works/view_models/power_stats_viewmodel.dart';
 
@@ -311,7 +312,7 @@ class _PsTrendChartState extends State<PsTrendChart>
           child: ConstrainedBox(
             // 太短的读数（如 "0.000 kWh"）也给 tooltip 一个体面的最小宽度，
             // 免得只剩一枚孤零零的小标签。
-            constraints: const BoxConstraints(minWidth: 96.0),
+            constraints: BoxConstraints(minWidth: scaleW(96)),
             child: Container(
               padding: EdgeInsets.symmetric(
                 horizontal: m.kSpace10,
@@ -469,7 +470,7 @@ class PsChartTooltip extends StatelessWidget {
     final m = AppTheme.metrics;
     return ConstrainedBox(
       // 读数再短也给它一个体面宽度，别只剩一枚孤零零的小标签
-      constraints: const BoxConstraints(minWidth: 96.0),
+      constraints: BoxConstraints(minWidth: scaleW(96)),
       child: Container(
         padding: EdgeInsets.symmetric(
           horizontal: m.kSpace10,
@@ -732,6 +733,7 @@ class _PsChartCanvas extends CustomPainter {
       final hp = points[hoverIndex!];
       final crossPaint = Paint()
         ..color = color.withAlpha(140)
+        // 十字线是图表几何细线，不属于六档描边，随几何保留
         ..strokeWidth = 0.8
         ..style = PaintingStyle.stroke;
       // 垂直十字线

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/core/services/ota_update_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -95,9 +96,9 @@ class _OtaUpdateDialog extends StatelessWidget {
           ),
           actions: [
             if (ready)
-              FilledButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('知道了'),
+              AnimatedButton(
+                onTap: () => Navigator.of(context).pop(),
+                label: '知道了',
               )
             else ...[
               TextButton(
@@ -109,13 +110,13 @@ class _OtaUpdateDialog extends StatelessWidget {
                       },
                 child: const Text('稍后'),
               ),
-              FilledButton(
-                onPressed: downloading
+              AnimatedButton(
+                onTap: downloading
                     ? null
                     : () async {
                         await service.downloadAndInstall();
                       },
-                child: Text(failed ? '重试' : '下载并安装'),
+                label: failed ? '重试' : '下载并安装',
               ),
             ],
           ],

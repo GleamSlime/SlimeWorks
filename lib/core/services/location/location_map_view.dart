@@ -5,8 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/services/location/location_map_config.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:x_amap_base/x_amap_base.dart' as amap_base;
 
@@ -56,12 +59,12 @@ class LocationMapView extends StatelessWidget {
           ? iosKey
           : LocationMapConfig.resolveIosKey();
       if (resolvedIosKey.isEmpty) {
-        return const ColoredBox(
-          color: Color(0xFFE9EDF2),
+        return ColoredBox(
+          color: const Color(0xFFE9EDF2),
           child: Center(
             child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Text(
+              padding: EdgeInsets.all(AppTheme.metrics.kSpace24),
+              child: const Text(
                 '未配置 AMAP_IOS_KEY，地图暂不可用；仍可输入经纬度、搜索和收藏。',
                 textAlign: TextAlign.center,
               ),
@@ -122,6 +125,7 @@ class _RasterMapViewState extends State<_RasterMapView> {
 
   @override
   Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
     final gcjPoint = LocationMapCoordinates.wgsToGcj(widget.wgsPoint);
     final dark = Theme.of(context).brightness == Brightness.dark;
     return FlutterMap(
@@ -158,12 +162,12 @@ class _RasterMapViewState extends State<_RasterMapView> {
           markers: [
             Marker(
               point: gcjPoint,
-              width: 48,
-              height: 48,
-              child: const Icon(
+              width: m.kSpace48,
+              height: m.kSpace48,
+              child: Icon(
                 Icons.location_on,
-                size: 44,
-                color: Color(0xFFD32F2F),
+                size: m.iconSize44,
+                color: const Color(0xFFD32F2F),
               ),
             ),
           ],
@@ -267,45 +271,46 @@ class _AmapIosViewState extends State<_AmapIosView> {
   }
 
   Widget _buildConsent() {
+    final m = AppTheme.metrics;
     return ColoredBox(
       color: const Color(0xFFE9EDF2),
       child: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
+          padding: EdgeInsets.all(m.kSpace24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.map_outlined, size: 36),
-              const SizedBox(height: 12),
+              Icon(Icons.map_outlined, size: scaleS(36)),
+              SizedBox(height: m.kSpace12),
               const Text(
                 '地图由高德地图提供。加载地图时，高德 SDK 会收集设备信息与网络位置，用于展示地图和定位服务。',
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 8),
+              SizedBox(height: m.kSpace8),
               TextButton(
                 onPressed: _openPrivacyPolicy,
                 child: const Text('查看高德隐私政策'),
               ),
               if (_declined)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 8),
-                  child: Text(
+                Padding(
+                  padding: EdgeInsets.only(bottom: m.kSpace8),
+                  child: const Text(
                     '未加载高德地图；仍可使用坐标输入、地点搜索和收藏。',
                     textAlign: TextAlign.center,
                   ),
                 ),
               Wrap(
                 alignment: WrapAlignment.center,
-                spacing: 12,
+                spacing: m.kSpace12,
                 children: [
                   if (!_declined)
                     TextButton(
                       onPressed: () => setState(() => _declined = true),
                       child: const Text('暂不使用地图'),
                     ),
-                  FilledButton(
-                    onPressed: _acceptPrivacy,
-                    child: Text(_declined ? '同意并加载地图' : '同意并继续'),
+                  AnimatedButton(
+                    onTap: _acceptPrivacy,
+                    label: _declined ? '同意并加载地图' : '同意并继续',
                   ),
                 ],
               ),

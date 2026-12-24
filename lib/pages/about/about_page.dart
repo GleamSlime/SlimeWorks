@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:get/get.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
@@ -140,6 +141,7 @@ class AboutPage extends StatelessWidget {
 
   Widget _buildVersionInfo(BuildContext context) {
     final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
     return AppCard(
       fullWidth: true,
       hoverable: false,
@@ -151,11 +153,11 @@ class AboutPage extends StatelessWidget {
             label: '版本',
             value: '${AppInfoService.version} (${AppInfoService.buildNumber})',
           ),
-          Divider(height: 1, color: s.hairline),
+          Divider(height: m.kSpace1, color: s.hairline),
           _InfoRow(icon: StrokeIcons.phoneAndroid, label: '平台', value: _platformName()),
           // 构建时间只有 GitHub Actions 打包的分发版才有（见 lib/core/build_info.dart）
           if (AppInfoService.buildTime.isNotEmpty) ...[
-            Divider(height: 1, color: s.hairline),
+            Divider(height: m.kSpace1, color: s.hairline),
             _InfoRow(icon: StrokeIcons.accessTime, label: '构建时间', value: AppInfoService.buildTime),
           ],
         ],
@@ -195,8 +197,8 @@ class AboutPage extends StatelessWidget {
                 SizedBox(height: m.kSpace12),
                 Align(
                   alignment: Alignment.centerRight,
-                  child: FilledButton.icon(
-                    onPressed: () async {
+                  child: AnimatedButton(
+                    onTap: () async {
                       const url = 'https://github.com/GleamSlime/SlimeWorks/releases';
                       final ok = await launchUrl(
                         Uri.parse(url),
@@ -206,10 +208,11 @@ class AboutPage extends StatelessWidget {
                         AppFeedback.error('无法打开链接');
                       }
                     },
-                    icon: DrawIcon(StrokeIcons.download, size: m.iconSize16),
-                    // 文字按钮的字样式由主题的按钮档给出，这里不再手写 TextStyle
+                    icon: StrokeIcons.download,
+                    iconSize: m.iconSize16,
+                    // 按钮文字样式由 AnimatedButton 统一给出，不手写 TextStyle
                     // （裸构造会丢 fontFamily，中文就静默回退了）。
-                    label: const Text('打开分发页面'),
+                    label: '打开分发页面',
                   ),
                 ),
               ],
@@ -226,7 +229,7 @@ class AboutPage extends StatelessWidget {
                 // 移动端（iOS/Android）没有闲置自动检查的意义，只保留手动检查入口
                 if (Platform.isMacOS || Platform.isWindows) ...[
                   _buildAutoUpdateSwitch(context),
-                  Divider(height: 1, color: s.hairline),
+                  Divider(height: m.kSpace1, color: s.hairline),
                 ],
                 _buildCheckUpdateButton(context),
               ],
@@ -334,8 +337,8 @@ class AboutPage extends StatelessWidget {
                 DrawIcon(StrokeIcons.systemUpdateAlt, size: m.iconSize20, color: s.accent),
                 SizedBox(width: m.kSpace12),
                 Expanded(child: Text('发现新版本后会弹窗提示，也可手动检查', style: AppTextStyles.body(context))),
-                FilledButton.icon(
-                  onPressed: checking
+                AnimatedButton(
+                  onTap: checking
                       ? null
                       : () async {
                           if (Platform.isIOS) {
@@ -362,18 +365,11 @@ class AboutPage extends StatelessWidget {
                             AppFeedback.info('当前已是最新版本');
                           }
                         },
-                  icon: checking
-                      ? SizedBox(
-                          width: m.iconSize16,
-                          height: m.iconSize16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: AppTheme.metrics.strokeRegular,
-                            color: s.accentOn,
-                          ),
-                        )
-                      : DrawIcon(StrokeIcons.refresh, size: m.iconSize16),
-                  // 同上：按钮文字走主题档，不裸写 TextStyle
-                  label: Text(checking ? '检查中...' : '检查更新'),
+                  icon: StrokeIcons.refresh,
+                  iconSize: m.iconSize16,
+                  // 同上：按钮文字样式由 AnimatedButton 统一给出，不裸写 TextStyle
+                  label: checking ? '检查中...' : '检查更新',
+                  loading: checking,
                 ),
               ],
             ),

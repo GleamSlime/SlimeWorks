@@ -16,6 +16,8 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:media_kit_video/media_kit_video_controls/media_kit_video_controls.dart' as media_controls;
 import 'package:better_player_platform_interface/better_player_platform_interface.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
+import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';

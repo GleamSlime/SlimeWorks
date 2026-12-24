@@ -28,6 +28,7 @@ import 'package:slime_works/pages/manga/components/manga_image_view.dart';
 import 'package:slime_works/pages/manga/components/manga_login_dialog.dart';
 import 'package:slime_works/pages/manga/manga_favourites_screen.dart';
 import 'package:slime_works/pages/manga/view_models/manga_home_viewmodel.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
@@ -189,16 +190,14 @@ class _MangaHomeScreenState extends BasePageState<MangaHomeViewModel, MangaHomeS
               style: AppTextStyles.caption(context),
             ),
             SizedBox(height: metrics.kSpace24),
-            FilledButton.icon(
-              icon: DrawIcon(StrokeIcons.login),
-              label: const Text('登录'),
-              style: FilledButton.styleFrom(
-                padding: EdgeInsets.symmetric(
-                  horizontal: metrics.kSpace24,
-                  vertical: metrics.kSpace12,
-                ),
+            AnimatedButton(
+              icon: StrokeIcons.login,
+              label: '登录',
+              padding: EdgeInsets.symmetric(
+                horizontal: metrics.kSpace24,
+                vertical: metrics.kSpace12,
               ),
-              onPressed: () async {
+              onTap: () async {
                 final success = await showMangaLoginDialog(context);
                 if (success) {
                   await viewModel.onLoginSuccess();

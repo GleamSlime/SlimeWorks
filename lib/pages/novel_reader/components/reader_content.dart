@@ -2079,8 +2079,10 @@ class ReaderContentState extends State<ReaderContent> {
     unawaited(future);
   }
 
-  Widget _buildPaginationLoading(BuildContext context) =>
-      ReaderPaginationLoading(progress: _paginationProgress, fontSize: 13);
+  Widget _buildPaginationLoading(BuildContext context) => ReaderPaginationLoading(
+    progress: _paginationProgress,
+    fontSize: AppTheme.metrics.fontSize13,
+  );
 
   Widget _buildPagedHtml(
     String html, {

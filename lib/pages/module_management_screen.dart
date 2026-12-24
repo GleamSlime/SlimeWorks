@@ -2,6 +2,7 @@ import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_rust/rust/api/module_manager.dart';
 import 'package:slime_works/core/utils/logger.dart';
@@ -235,7 +236,7 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
             padding: EdgeInsets.all(m.kSpace16),
             decoration: BoxDecoration(
               color: s.surface,
-              border: Border(bottom: BorderSide(color: s.hairline, width: 1)),
+              border: Border(bottom: BorderSide(color: s.hairline, width: m.strokeHairline)),
             ),
             child: LayoutBuilder(
               builder: (context, constraints) {
@@ -285,7 +286,7 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
                   children: [
                     Text(title, style: AppTextStyles.cardTitle(context)),
                     SizedBox(width: m.kSpace16),
-                    SizedBox(width: 260, child: searchField),
+                    SizedBox(width: scaleW(260), child: searchField),
                     const Spacer(),
                     actions,
                   ],

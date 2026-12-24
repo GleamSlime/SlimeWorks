@@ -96,9 +96,9 @@ class SentryLogListSkeleton extends StatelessWidget {
                                     ],
                                   ),
                                   SizedBox(height: m.kSpace4),
-                                  const SkeletonLine(
+                                  SkeletonLine(
                                     width: double.infinity,
-                                    height: 12,
+                                    height: m.kSpace12,
                                   ),
                                   SizedBox(height: m.kSpace4),
                                   FractionallySizedBox(
@@ -108,7 +108,7 @@ class SentryLogListSkeleton extends StatelessWidget {
                                   SizedBox(height: m.kSpace4),
                                   Row(
                                     children: [
-                                      const SkeletonCircle(size: 10),
+                                      SkeletonCircle(size: m.kSpace10),
                                       SizedBox(width: m.kSpace4),
                                       SkeletonLine(
                                         width: scaleW(120),

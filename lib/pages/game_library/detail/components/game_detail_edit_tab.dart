@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/index.dart';
@@ -107,10 +108,10 @@ class GameDetailEditTab extends StatelessWidget {
           spacing: m.kSpace8,
           runSpacing: m.kSpace8,
           children: <Widget>[
-            FilledButton.icon(
-              onPressed: onSave,
-              icon: DrawIcon(StrokeIcons.save),
-              label: const Text('保存修改'),
+            AnimatedButton(
+              onTap: onSave,
+              icon: StrokeIcons.save,
+              label: '保存修改',
             ),
             OutlinedButton.icon(
               onPressed: onRefreshMetadata,

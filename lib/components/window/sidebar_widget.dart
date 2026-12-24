@@ -524,7 +524,11 @@ class _CollapsibleSidebarState extends State<CollapsibleSidebar>
                 horizontal: AppTheme.metrics.kSpace16,
                 vertical: AppTheme.metrics.kSpace8,
               ),
-              child: Divider(height: 1, thickness: AppTheme.metrics.strokeUltraThin, color: s.hairline),
+              child: Divider(
+                height: AppTheme.metrics.kSpace1,
+                thickness: AppTheme.metrics.strokeUltraThin,
+                color: s.hairline,
+              ),
             ),
 
           AnimatedSize(

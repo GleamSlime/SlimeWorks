@@ -87,7 +87,7 @@ class _LanTransferScreenState extends BasePageState<LanTransferViewModel, LanTra
                   borderRadius: m.radius8,
                   border: Border.all(
                     color: isRunning ? s.danger.containerBorder : s.success.containerBorder,
-                    width: 1,
+                    width: m.strokeHairline,
                   ),
                 ),
                 child: Row(
@@ -136,7 +136,7 @@ class _LanTransferScreenState extends BasePageState<LanTransferViewModel, LanTra
               borderRadius: m.radius8,
               border: Border.all(
                 color: primaryColor.withValues(alpha: 0.15),
-                width: 1,
+                width: m.strokeHairline,
               ),
             ),
             child: Row(
@@ -496,7 +496,7 @@ class _LanTransferScreenState extends BasePageState<LanTransferViewModel, LanTra
               ),
               child: Text(deviceName, style: AppTextStyles.cardTitle(context)),
             ),
-            Divider(height: 1, color: s.hairline),
+            Divider(height: AppTheme.metrics.kSpace1, color: s.hairline),
             // 置顶 / 取消置顶
             ListTile(
               leading: DrawIcon(
@@ -859,7 +859,7 @@ class _DeviceSheetContent extends StatelessWidget {
             ),
           ),
 
-          Divider(height: 1, color: s.hairline),
+          Divider(height: AppTheme.metrics.kSpace1, color: s.hairline),
 
           // 内容区
           Expanded(

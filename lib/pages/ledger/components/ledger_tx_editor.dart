@@ -3,6 +3,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:get_it/get_it.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -641,11 +642,9 @@ class _LedgerTxEditorState extends State<_LedgerTxEditor> {
                   ),
                   SizedBox(width: m.kSpace12),
                   Expanded(
-                    child: FilledButton(
-                      onPressed: _submit,
-                      child: Text(
-                        _isTemplate ? '保存模板' : (_isEdit ? '保存修改' : '记下来'),
-                      ),
+                    child: AnimatedButton(
+                      onTap: _submit,
+                      label: _isTemplate ? '保存模板' : (_isEdit ? '保存修改' : '记下来'),
                     ),
                   ),
                 ],

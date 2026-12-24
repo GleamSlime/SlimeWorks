@@ -200,7 +200,7 @@ class SkeletonMask extends StatelessWidget {
             child: FractionallySizedBox(
               widthFactor: widthFactor,
               heightFactor: 1,
-              child: _SkeletonBlock(radius: radius ?? BorderRadius.circular(4)),
+              child: _SkeletonBlock(radius: radius ?? BorderRadius.circular(scaleR(4))),
             ),
           ),
         ),
@@ -289,7 +289,7 @@ class ListSkeleton extends StatelessWidget {
           return Padding(
             padding: EdgeInsets.only(bottom: m.kSpace10),
             child: SkeletonCard(
-              height: compact ? 76 : 96,
+              height: compact ? scaleW(76) : scaleW(96),
               child: Row(
                 children: [
                   if (hasLeading) ...[
@@ -305,17 +305,23 @@ class ListSkeleton extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        SkeletonLine(width: 120 + (index % 3) * 24, height: 13),
+                        SkeletonLine(
+                          width: scaleW(120) + (index % 3) * m.kSpace24,
+                          height: m.fontSize13,
+                        ),
                         SizedBox(height: m.kSpace10),
-                        SkeletonLine(width: double.infinity, height: 9),
+                        SkeletonLine(width: double.infinity, height: m.fontSize9),
                         SizedBox(height: m.kSpace8),
-                        SkeletonLine(width: 72 + (index % 4) * 18, height: 9),
+                        SkeletonLine(
+                          width: scaleW(72) + (index % 4) * m.kSpace18,
+                          height: m.fontSize9,
+                        ),
                       ],
                     ),
                   ),
                   if (hasTrailing) ...[
                     SizedBox(width: m.kSpace12),
-                    const SkeletonCircle(size: 24),
+                    SkeletonCircle(size: m.iconSize24),
                   ],
                 ],
               ),
@@ -374,9 +380,15 @@ class GridSkeleton extends StatelessWidget {
               ),
               if (showSubtitle) ...[
                 SizedBox(height: m.kSpace8),
-                SkeletonLine(width: 96 + (index % 3) * 16, height: 11),
+                SkeletonLine(
+                  width: scaleW(96) + (index % 3) * m.kSpace16,
+                  height: m.fontSize11,
+                ),
                 SizedBox(height: m.kSpace6),
-                SkeletonLine(width: 56 + (index % 2) * 20, height: 8),
+                SkeletonLine(
+                  width: scaleW(56) + (index % 2) * m.kSpace20,
+                  height: m.kSpace8,
+                ),
               ],
             ],
           );
@@ -418,20 +430,20 @@ class DashboardSkeleton extends StatelessWidget {
             SizedBox(height: m.kSpace6),
             SkeletonLine(width: scaleW(220), height: m.fontSize13),
             SizedBox(height: m.kSpace24),
-            const _DashboardSectionSkeleton(
-              titleWidth: 64,
-              children: [
+            _DashboardSectionSkeleton(
+              titleWidth: m.kSpace64,
+              children: const [
                 _DashboardMetricGrid(count: 5),
               ],
             ),
             SizedBox(height: m.kSpace24),
             _DashboardSectionSkeleton(
-              titleWidth: 64,
+              titleWidth: m.kSpace64,
               children: [
                 for (var i = 0; i < 3; i++) ...[
                   _DashboardCardSkeleton(
                     key: ValueKey('dashboard-skeleton-insight-$i'),
-                    height: 184,
+                    height: scaleW(184),
                     lines: 3,
                   ),
                   if (i < 2) SizedBox(height: m.kSpace12),
@@ -439,9 +451,9 @@ class DashboardSkeleton extends StatelessWidget {
               ],
             ),
             SizedBox(height: m.kSpace24),
-            const _DashboardSectionSkeleton(
-              titleWidth: 64,
-              children: [
+            _DashboardSectionSkeleton(
+              titleWidth: m.kSpace64,
+              children: const [
                 _DashboardFeatureGrid(count: 6),
               ],
             ),
@@ -475,7 +487,7 @@ class _DashboardSectionSkeleton extends StatelessWidget {
               radius: m.radius4,
             ),
             SizedBox(width: m.kSpace8),
-            SkeletonLine(width: scaleW(titleWidth), height: m.fontSize15),
+            SkeletonLine(width: titleWidth, height: m.fontSize15),
           ],
         ),
         SizedBox(height: m.kSpace12),
@@ -504,19 +516,19 @@ class _DashboardMetricGrid extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Expanded(
+              Expanded(
                 child: _DashboardCardSkeleton(
-                  key: ValueKey('dashboard-skeleton-metric-0'),
-                  height: 150,
+                  key: const ValueKey('dashboard-skeleton-metric-0'),
+                  height: scaleW(150),
                   lines: 3,
                 ),
               ),
               SizedBox(width: m.kSpace12),
               Expanded(
                 child: hasSecond
-                    ? const _DashboardCardSkeleton(
-                        key: ValueKey('dashboard-skeleton-metric-1'),
-                        height: 150,
+                    ? _DashboardCardSkeleton(
+                        key: const ValueKey('dashboard-skeleton-metric-1'),
+                        height: scaleW(150),
                         lines: 3,
                       )
                     : const SizedBox.shrink(),
@@ -554,17 +566,17 @@ class _DashboardFeatureGrid extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: _DashboardCardSkeleton(
-                        height: 196,
+                        height: scaleW(196),
                         lines: 2,
                       ),
                     ),
                     SizedBox(width: m.kSpace12),
                     Expanded(
                       child: i + 1 < count
-                          ? const _DashboardCardSkeleton(
-                              height: 196,
+                          ? _DashboardCardSkeleton(
+                              height: scaleW(196),
                               lines: 2,
                             )
                           : const SizedBox.shrink(),
@@ -587,8 +599,8 @@ class _DashboardFeatureGrid extends StatelessWidget {
                   alignment: Alignment.centerLeft,
                   child: FractionallySizedBox(
                     widthFactor: 2 / 3,
-                    child: const _DashboardCardSkeleton(
-                      height: 196,
+                    child: _DashboardCardSkeleton(
+                      height: scaleW(196),
                       lines: 2,
                     ),
                   ),
@@ -619,9 +631,9 @@ class _DashboardCardSkeleton extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SkeletonLine(width: 64, height: 10),
+          SkeletonLine(width: m.kSpace64, height: m.kSpace10),
           SizedBox(height: m.kSpace8),
-          const SkeletonLine(width: 88, height: 22),
+          SkeletonLine(width: scaleW(88), height: m.fontSize22),
           SizedBox(height: m.kSpace8),
           for (var i = 0; i < lines; i++) ...[
             FractionallySizedBox(

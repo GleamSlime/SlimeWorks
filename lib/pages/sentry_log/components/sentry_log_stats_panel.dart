@@ -248,7 +248,7 @@ class SentryLogStatsPanel extends StatelessWidget {
             children: [
               _buildStackedBar(theme, m, s, levelCounts, total),
               SizedBox(height: m.kSpace12),
-              Divider(color: s.hairline, height: 1),
+              Divider(color: s.hairline, height: m.kSpace1),
               SizedBox(height: m.kSpace12),
               ...levelCounts.map((lc) {
                 final level = lc['level']?.toString() ?? 'unknown';

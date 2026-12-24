@@ -196,9 +196,10 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>>
     final displayTitle = currentTitle;
     if (displayTitle == null) return null;
 
+    final m = AppTheme.metrics;
     return AppBar(
       title: Text(displayTitle),
-      actions: const [FeedbackBell(), SizedBox(width: 8)],
+      actions: [const FeedbackBell(), SizedBox(width: m.kSpace8)],
     );
   }
 
@@ -482,11 +483,13 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>>
             children: [
               content,
               if (viewModel.isLoading)
-                const Positioned(
+                Positioned(
                   top: 0,
                   left: 0,
                   right: 0,
-                  child: LinearProgressIndicator(minHeight: 2),
+                  child: LinearProgressIndicator(
+                    minHeight: AppTheme.metrics.strokeRegular,
+                  ),
                 ),
             ],
           );

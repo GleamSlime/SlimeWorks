@@ -557,7 +557,7 @@ Widget buildLibraryBookDetailChaptersCard(
                   physics: const BouncingScrollPhysics(),
                   itemCount: chapters.length,
                   separatorBuilder: (_, _) => Divider(
-                    height: 1,
+                    height: m.strokeHairline,
                     color: s.hairline,
                   ),
                   itemBuilder: (context, index) {

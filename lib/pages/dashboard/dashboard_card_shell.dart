@@ -117,7 +117,7 @@ class _ControlButton extends StatelessWidget {
       message: tooltip,
       child: InkResponse(
         onTap: onTap,
-        radius: 16,
+        radius: AppTheme.metrics.kSpace16,
         child: Padding(
           padding: EdgeInsets.all(AppTheme.metrics.kSpace6),
           child: icon,

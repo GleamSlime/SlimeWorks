@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/core/services/novel_annotation_repository.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/reader_annotation_render.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
@@ -510,7 +511,13 @@ void main() {
       find.byWidgetPredicate(
         (widget) =>
             widget is Padding &&
-            widget.padding == const EdgeInsets.fromLTRB(12, 20, 12, 8),
+            widget.padding ==
+                EdgeInsets.fromLTRB(
+                  AppTheme.metrics.kSpace12,
+                  AppTheme.metrics.kSpace20,
+                  AppTheme.metrics.kSpace12,
+                  AppTheme.metrics.kSpace8,
+                ),
       ),
       findsOneWidget,
     );

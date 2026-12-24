@@ -54,17 +54,26 @@ class MijiaStatsSkeleton extends StatelessWidget {
                             if (c > 0) SizedBox(width: spacing),
                             Expanded(
                               child: i + c < 6
-                                  ? const SkeletonCard(
-                                      height: 84,
+                                  ? SkeletonCard(
+                                      height: scaleW(84),
                                       child: Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          SkeletonLine(width: 40, height: 10),
-                                          SizedBox(height: 10),
-                                          SkeletonLine(width: 64, height: 18),
+                                          SkeletonLine(
+                                            width: m.kSpace40,
+                                            height: m.kSpace10,
+                                          ),
+                                          SizedBox(height: m.kSpace10),
+                                          SkeletonLine(
+                                            width: m.kSpace64,
+                                            height: m.kSpace18,
+                                          ),
                                           Spacer(),
-                                          SkeletonLine(width: 48, height: 9),
+                                          SkeletonLine(
+                                            width: m.kSpace48,
+                                            height: scaleW(9),
+                                          ),
                                         ],
                                       ),
                                     )
@@ -80,20 +89,23 @@ class MijiaStatsSkeleton extends StatelessWidget {
               },
             ),
             SizedBox(height: m.kSpace12),
-            const SkeletonCard(
-              key: ValueKey('mijia-stats-skeleton-energy'),
-              height: 220,
+            SkeletonCard(
+              key: const ValueKey('mijia-stats-skeleton-energy'),
+              height: scaleW(220),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      SkeletonLine(width: 88, height: 13),
+                      SkeletonLine(width: scaleW(88), height: scaleW(13)),
                       Spacer(),
-                      SkeletonLine(width: 64, height: 24),
+                      SkeletonLine(
+                        width: m.kSpace64,
+                        height: m.kSpace24,
+                      ),
                     ],
                   ),
-                  SizedBox(height: 16),
+                  SizedBox(height: m.kSpace16),
                   Expanded(
                     child: SkeletonLine(
                       width: double.infinity,
@@ -107,24 +119,27 @@ class MijiaStatsSkeleton extends StatelessWidget {
             SizedBox(height: m.kSpace12),
             SkeletonCard(
               key: const ValueKey('mijia-stats-skeleton-trend'),
-              height: 240,
+              height: scaleW(240),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      SkeletonLine(width: 88, height: 13),
+                      SkeletonLine(width: scaleW(88), height: scaleW(13)),
                       Spacer(),
-                      SkeletonLine(width: 48, height: 20),
+                      SkeletonLine(
+                        width: m.kSpace48,
+                        height: m.kSpace20,
+                      ),
                     ],
                   ),
-                  SizedBox(height: 16),
+                  SizedBox(height: m.kSpace16),
                   Expanded(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         for (var i = 0; i < 10; i++) ...[
-                          if (i > 0) const SizedBox(width: 5),
+                          if (i > 0) SizedBox(width: m.kSpace5),
                           Expanded(
                             child: FractionallySizedBox(
                               heightFactor: 0.25 + (i % 4) * 0.18,
@@ -143,19 +158,25 @@ class MijiaStatsSkeleton extends StatelessWidget {
               ),
             ),
             SizedBox(height: m.kSpace12),
-            const SkeletonCard(
-              key: ValueKey('mijia-stats-skeleton-compare'),
-              height: 200,
+            SkeletonCard(
+              key: const ValueKey('mijia-stats-skeleton-compare'),
+              height: scaleW(200),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SkeletonLine(width: 88, height: 13),
-                  SizedBox(height: 16),
-                  SkeletonLine(width: double.infinity, height: 12),
-                  SizedBox(height: 10),
-                  SkeletonLine(width: double.infinity, height: 12),
-                  SizedBox(height: 10),
-                  SkeletonLine(width: 160, height: 12),
+                  SkeletonLine(width: scaleW(88), height: scaleW(13)),
+                  SizedBox(height: m.kSpace16),
+                  SkeletonLine(
+                    width: double.infinity,
+                    height: m.kSpace12,
+                  ),
+                  SizedBox(height: m.kSpace10),
+                  SkeletonLine(
+                    width: double.infinity,
+                    height: m.kSpace12,
+                  ),
+                  SizedBox(height: m.kSpace10),
+                  SkeletonLine(width: scaleW(160), height: m.kSpace12),
                 ],
               ),
             ),

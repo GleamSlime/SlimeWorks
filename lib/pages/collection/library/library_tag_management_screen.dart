@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
@@ -108,11 +109,12 @@ class _LibraryTagManagementScreenState
           ),
         ),
         SizedBox(width: m.kSpace12),
-        FilledButton.icon(
+        AnimatedButton(
           key: const ValueKey('tag-management-create-button'),
-          onPressed: () => _openEditor(),
-          icon: DrawIcon(StrokeIcons.add, size: m.iconSize16),
-          label: const Text('新建标签'),
+          onTap: () => _openEditor(),
+          icon: StrokeIcons.add,
+          iconSize: m.iconSize16,
+          label: '新建标签',
         ),
         if (_controller.isSaving.value) ...[
           SizedBox(width: m.kSpace8),
@@ -120,7 +122,7 @@ class _LibraryTagManagementScreenState
             width: m.iconSize16,
             height: m.iconSize16,
             child: CircularProgressIndicator(
-              strokeWidth: 2,
+              strokeWidth: m.strokeRegular,
               color: s.accent,
             ),
           ),
@@ -322,9 +324,9 @@ class _LibraryTagManagementScreenState
                 title: '暂无标签规则',
                 description: '点击右上角「新建标签」，填写标签名与匹配规则后即可扫描全库书籍。',
                 icon: StrokeIcons.labelOutline,
-                action: FilledButton(
-                  onPressed: () => _openEditor(),
-                  child: const Text('新建标签'),
+                action: AnimatedButton(
+                  onTap: () => _openEditor(),
+                  label: '新建标签',
                 ),
               ),
             )

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/window/desktop_head.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/view_models/media_library_viewmodel.dart';
@@ -568,9 +569,9 @@ class _LibraryTagFilter extends StatelessWidget {
               ),
             ),
             actions: [
-              FilledButton(
-                onPressed: () => Navigator.of(dialogContext).pop(),
-                child: const Text('完成'),
+              AnimatedButton(
+                onTap: () => Navigator.of(dialogContext).pop(),
+                label: '完成',
               ),
             ],
           );

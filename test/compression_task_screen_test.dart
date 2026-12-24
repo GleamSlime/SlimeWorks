@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/provider/screen_provider_impl.dart';
@@ -156,7 +157,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('移除目录记录？'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(FilledButton, '移除'));
+    await tester.tap(find.widgetWithText(AnimatedButton, '移除'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
@@ -216,7 +217,7 @@ void main() {
       isEmpty,
     );
 
-    await tester.tap(find.widgetWithText(FilledButton, '按新设置重试'));
+    await tester.tap(find.widgetWithText(AnimatedButton, '按新设置重试'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
@@ -249,8 +250,8 @@ void main() {
     final pathField = find.byType(EditableText).first;
     await tester.enterText(pathField, '/media/测试目录');
     await tester.pump();
-    final submit = find.widgetWithText(FilledButton, '添加到队列');
-    expect(tester.widget<FilledButton>(submit).onPressed, isNotNull);
+    final submit = find.widgetWithText(AnimatedButton, '添加到队列');
+    expect(tester.widget<AnimatedButton>(submit).onTap, isNotNull);
     await tester.tap(submit);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 120));
@@ -270,7 +271,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('清除已完成记录？'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(FilledButton, '清除'));
+    await tester.tap(find.widgetWithText(AnimatedButton, '清除'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 

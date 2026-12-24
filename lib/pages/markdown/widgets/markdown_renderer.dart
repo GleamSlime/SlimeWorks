@@ -148,7 +148,7 @@ class MarkdownRenderer extends StatelessWidget {
         h6: heading.copyWith(color: s.textSecondary),
         blockquote: body.copyWith(color: s.textSecondary),
         blockquoteDecoration: BoxDecoration(
-          border: Border(left: BorderSide(color: s.accent, width: 3)),
+          border: Border(left: BorderSide(color: s.accent, width: m.strokeBold)),
         ),
         blockquotePadding: EdgeInsets.only(left: m.kSpace16),
         tableHead: body.copyWith(fontWeight: FontWeight.w600),

@@ -7,6 +7,7 @@ import 'package:smart_context_menu/smart_context_menu.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/pages/dashboard/dashboard_card_shell.dart';
 import 'package:slime_works/pages/dashboard/dashboard_grid_layout.dart';
 import 'package:slime_works/pages/dashboard/dashboard_layout_document.dart';
@@ -104,13 +105,13 @@ class DashboardSectionGrid extends StatelessWidget {
   };
 
   static double rowHeightForItems(Iterable<DashboardWidgetItem> items) {
-    var height = 150.0;
+    var height = scaleW(150);
     for (final item in items) {
       final kind = DashboardWidgetCatalog.byId[item.widgetId]?.kind;
       height = switch (kind) {
-        DashboardWidgetKind.insight => height < 184 ? 184 : height,
+        DashboardWidgetKind.insight => height < scaleW(184) ? scaleW(184) : height,
         // 功能卡默认要保留两行说明和「进入」，不能再按 168 的压缩行高排版。
-        DashboardWidgetKind.feature => height < 196 ? 196 : height,
+        DashboardWidgetKind.feature => height < scaleW(196) ? scaleW(196) : height,
         DashboardWidgetKind.metric => height,
         null => height,
       };
@@ -121,11 +122,11 @@ class DashboardSectionGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (items.isEmpty) {
-      if (!editing) return const SizedBox(height: 12);
+      if (!editing) return SizedBox(height: AppTheme.metrics.kSpace12);
       return _DropZone(
         sectionId: section.id,
         targetIndex: 0,
-        height: 82,
+        height: scaleW(82),
         onHover: onSectionHover,
         child: InkWell(
           key: ValueKey('dashboard-empty-add-${section.id}'),
@@ -134,13 +135,13 @@ class DashboardSectionGrid extends StatelessWidget {
           child: CustomPaint(
             painter: _DashedRectPainter(
               color: AppSemantic.of(context).accentContainerBorder,
-              radius: 12,
+              radius: scaleR(12),
             ),
             child: Center(
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.add, size: 18),
+                  Icon(Icons.add, size: AppTheme.metrics.iconSize18),
                   SizedBox(width: AppTheme.metrics.kSpace6),
                   const Text('添加组件到此分区'),
                 ],
@@ -233,7 +234,7 @@ class DashboardSectionGrid extends StatelessWidget {
               _DropZone(
                 sectionId: section.id,
                 targetIndex: items.length,
-                height: 30,
+                height: scaleW(30),
                 onHover: onSectionHover,
                 child: Center(
                   child: Text(
@@ -276,7 +277,7 @@ class _DropZone extends StatelessWidget {
         return AnimatedContainer(
           duration: AppMotion.fast,
           height: height,
-          margin: const EdgeInsets.only(top: 4),
+          margin: EdgeInsets.only(top: AppTheme.metrics.kSpace4),
           decoration: BoxDecoration(
             color: active
                 ? AppSemantic.of(
@@ -503,7 +504,8 @@ class _GridCardState extends State<_GridCard> {
 
   Widget _buildInsertIndicator(AppSemantic s) {
     final accent = s.accent;
-    final radius = BorderRadius.circular(2);
+    final m = AppTheme.metrics;
+    final radius = BorderRadius.circular(scaleR(2));
     final vertical = !widget.horizontal;
     return Stack(
       clipBehavior: Clip.none,
@@ -517,8 +519,8 @@ class _GridCardState extends State<_GridCard> {
             key: ValueKey(
               'dashboard-drop-indicator-${widget.item.widgetId}',
             ),
-            width: vertical ? null : 4,
-            height: vertical ? 4 : null,
+            width: vertical ? null : m.kSpace4,
+            height: vertical ? m.kSpace4 : null,
             decoration: BoxDecoration(color: accent, borderRadius: radius),
           ),
         ),
@@ -603,6 +605,7 @@ class _DashedRectPainter extends CustomPainter {
     final paint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
+      // 空分区虚线框的描边宽度不属于六档描边，随几何保留
       ..strokeWidth = 1.2;
     final rrect = RRect.fromRectAndRadius(
       Offset.zero & size,

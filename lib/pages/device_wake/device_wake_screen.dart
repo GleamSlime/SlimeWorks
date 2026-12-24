@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -333,16 +334,13 @@ class _DeviceWakeScreenState extends State<DeviceWakeScreen> {
             Row(
               children: [
                 Expanded(
-                  child: FilledButton.icon(
-                    onPressed: waking ? null : () => _wake(device),
-                    icon: waking
-                        ? SizedBox(
-                            width: m.iconSize18,
-                            height: m.iconSize18,
-                            child: const CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : DrawIcon(StrokeIcons.electricBolt, size: m.iconSize18),
-                    label: Text(waking ? '唤醒中' : '唤醒'),
+                  child: AnimatedButton(
+                    onTap: waking ? null : () => _wake(device),
+                    icon: StrokeIcons.electricBolt,
+                    iconSize: m.iconSize18,
+                    label: waking ? '唤醒中' : '唤醒',
+                    loading: waking,
+                    contentAlignment: Alignment.center,
                   ),
                 ),
                 SizedBox(width: m.kSpace4),
@@ -624,7 +622,7 @@ class _WakeEditorDialogState extends State<_WakeEditorDialog> {
       ),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-        FilledButton(onPressed: _submit, child: const Text('保存')),
+        AnimatedButton(onTap: _submit, label: '保存'),
       ],
     );
   }

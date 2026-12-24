@@ -114,7 +114,7 @@ class LibraryHomeRecommendSection extends StatelessWidget {
               width: m.kSpace14,
               height: m.kSpace14,
               child: CircularProgressIndicator(
-                strokeWidth: 2,
+                strokeWidth: m.strokeRegular,
                 color: s.accent,
               ),
             ),
@@ -200,7 +200,7 @@ class _RecommendLoadingCard extends StatelessWidget {
             width: m.kSpace16,
             height: m.kSpace16,
             child: CircularProgressIndicator(
-              strokeWidth: 2,
+              strokeWidth: m.strokeRegular,
               color: s.accent,
             ),
           ),

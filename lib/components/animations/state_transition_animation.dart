@@ -22,6 +22,12 @@ class StateTransitionAnimation extends StatefulWidget {
   final double? spacing;
   final bool? loading;
 
+  /// 按钮底层的附加内容（如下载进度填充），铺满整个胶囊并绘制在文字下方。
+  final Widget? background;
+
+  /// 内容的水平/垂直对齐；整行拉满宽度时传 [Alignment.center]。
+  final AlignmentGeometry contentAlignment;
+
   const StateTransitionAnimation({
     super.key,
     this.icon,
@@ -38,6 +44,8 @@ class StateTransitionAnimation extends StatefulWidget {
     this.spacing,
     this.iconColor,
     this.loading = false,
+    this.background,
+    this.contentAlignment = Alignment.centerLeft,
   });
 
   @override
@@ -75,6 +83,15 @@ class _StateTransitionAnimationState extends State<StateTransitionAnimation> wit
     _currentLabel = widget.label ?? '';
 
     _controller = AnimationController(duration: widget.animationDuration, vsync: this);
+    // 退出动画结束后移除旧内容层，避免旧文案长期留在树里与当前文案重复出现。
+    _controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted && _prevLabel != null) {
+        setState(() {
+          _prevIcon = null;
+          _prevLabel = null;
+        });
+      }
+    });
 
     const customCurve = _CustomCubicCurve();
 
@@ -219,105 +236,84 @@ class _StateTransitionAnimationState extends State<StateTransitionAnimation> wit
         },
         child: Container(
           height: height,
-          padding: padding,
           decoration: decoration,
           clipBehavior: Clip.antiAlias,
           child: Stack(
+            alignment: widget.contentAlignment,
             clipBehavior: Clip.hardEdge,
             children: [
-              // 基线（不可见）内容：用于根据当前标签确定按钮的尺寸
-              Opacity(
-                opacity: 0,
-                alwaysIncludeSemantics: false,
-                child: _Content(
-                  icon: _currentIcon,
-                  label: _currentLabel,
-                  textStyle: textStyle,
-                  iconSize: iconSize,
-                  iconColor: iconColor,
-                  spacing: spacing,
-                  loading: widget.loading,
-                ),
-              ),
-
-              // 已退出（之前）的内容：定位为不影响布局尺寸
-              if (_hasAnimated && _prevLabel != null)
-                Positioned.fill(
-                  child: AnimatedBuilder(
-                    animation: _controller,
-                    builder: (_, _) {
-                      return Align(
-                        alignment: Alignment.centerLeft,
-                        child: Transform.translate(
-                          offset: Offset(0, _outOffset.value),
-                          child: Opacity(
-                            opacity: 1 - _outOpacity.value,
-                            child: ImageFiltered(
-                              imageFilter: ImageFilter.blur(sigmaX: _outBlur.value, sigmaY: _outBlur.value),
-                              child: _Content(
-                                icon: _prevIcon,
-                                label: _prevLabel!,
-                                textStyle: textStyle,
-                                iconSize: iconSize,
-                                iconColor: iconColor,
-                                spacing: spacing,
-                                loading: widget.loading,
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-
-              // 进入（当前）的内容：同样定位以不影响布局尺寸
-              if (_hasAnimated)
-                Positioned.fill(
-                  child: AnimatedBuilder(
-                    animation: _controller,
-                    builder: (_, _) {
-                      return Align(
-                        alignment: Alignment.centerLeft,
-                        child: Transform.translate(
+              if (widget.background != null) Positioned.fill(child: widget.background!),
+              Padding(
+                padding: padding,
+                // 当前内容既作为可见层也承担布局尺寸基准，不再额外渲染隐藏副本，
+                // 避免同一按钮在树里出现两份同名文本。
+                child: Stack(
+                  alignment: widget.contentAlignment,
+                  clipBehavior: Clip.hardEdge,
+                  children: [
+                    AnimatedBuilder(
+                      animation: _controller,
+                      builder: (context, child) {
+                        if (!_hasAnimated) return child!;
+                        return Transform.translate(
                           offset: Offset(0, _inOffset.value),
                           child: Opacity(
                             opacity: _inOpacity.value,
                             child: ImageFiltered(
                               imageFilter: ImageFilter.blur(sigmaX: _inBlur.value, sigmaY: _inBlur.value),
-                              child: _Content(
-                                icon: _currentIcon,
-                                label: _currentLabel,
-                                textStyle: textStyle,
-                                iconSize: iconSize,
-                                iconColor: iconColor,
-                                spacing: spacing,
-                                loading: widget.loading,
-                              ),
+                              child: child,
                             ),
                           ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-
-              // 初始非动画状态：显示当前内容
-              if (!_hasAnimated)
-                Positioned.fill(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: _Content(
-                      icon: _currentIcon,
-                      label: _currentLabel,
-                      textStyle: textStyle,
-                      iconSize: iconSize,
-                      iconColor: iconColor,
-                      spacing: spacing,
-                      loading: widget.loading,
+                        );
+                      },
+                      child: _Content(
+                        icon: _currentIcon,
+                        label: _currentLabel,
+                        textStyle: textStyle,
+                        iconSize: iconSize,
+                        iconColor: iconColor,
+                        spacing: spacing,
+                        loading: widget.loading,
+                      ),
                     ),
-                  ),
+
+                    // 已退出（之前）的内容：只在换脸动画进行中叠加，结束后移除
+                    if (_hasAnimated && _prevLabel != null)
+                      Positioned.fill(
+                        child: AnimatedBuilder(
+                          animation: _controller,
+                          builder: (_, _) {
+                            // 旧文案可能比新文案更长：用 OverflowBox 让它按自然宽度排版，
+                            // 超出按钮的部分交给外层 Stack 裁掉，避免换脸期间报 RenderFlex 溢出。
+                            return OverflowBox(
+                              alignment: widget.contentAlignment,
+                              maxWidth: double.infinity,
+                              maxHeight: double.infinity,
+                              child: Transform.translate(
+                                offset: Offset(0, _outOffset.value),
+                                child: Opacity(
+                                  opacity: 1 - _outOpacity.value,
+                                  child: ImageFiltered(
+                                    imageFilter: ImageFilter.blur(sigmaX: _outBlur.value, sigmaY: _outBlur.value),
+                                    child: _Content(
+                                      icon: _prevIcon,
+                                      label: _prevLabel!,
+                                      textStyle: textStyle,
+                                      iconSize: iconSize,
+                                      iconColor: iconColor,
+                                      spacing: spacing,
+                                      loading: widget.loading,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                  ],
                 ),
+              ),
             ],
           ),
         ),
@@ -376,7 +372,8 @@ class _Content extends StatelessWidget {
             ),
           ),
         if (label.isNotEmpty) ...[
-          if (icon != null) SizedBox(width: spacing),
+          // 载入态即使没有传入图标，转圈与文字之间同样留出间距
+          if (icon != null || loading == true) SizedBox(width: spacing),
           Flexible(
             fit: FlexFit.loose,
             child: Text(

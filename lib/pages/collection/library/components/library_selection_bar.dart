@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
@@ -147,15 +148,12 @@ class LibrarySelectionBar extends StatelessWidget {
             SizedBox(width: AppTheme.metrics.kSpace4),
             TextButton(onPressed: viewModel.exitSelection, child: const Text('取消')),
             SizedBox(width: AppTheme.metrics.kSpace8),
-            FilledButton.icon(
-              onPressed: count > 0 ? () => _confirmDelete(context) : null,
-              icon: DrawIcon(StrokeIcons.deleteOutline, size: AppTheme.metrics.iconSize18),
-              label: const Text('删除'),
-              style: FilledButton.styleFrom(
-                backgroundColor: s.danger.color,
-                // 实心状态底上的字现已有档：onStatusBadge（恒白）
-                foregroundColor: s.onStatusBadge,
-              ),
+            AnimatedButton(
+              onTap: count > 0 ? () => _confirmDelete(context) : null,
+              icon: StrokeIcons.deleteOutline,
+              iconSize: AppTheme.metrics.iconSize18,
+              label: '删除',
+              variant: AnimatedButtonVariant.danger,
             ),
           ],
         ),

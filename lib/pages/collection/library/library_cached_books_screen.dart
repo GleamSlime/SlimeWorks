@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
@@ -224,7 +225,7 @@ class _LibraryCachedBooksViewState extends State<LibraryCachedBooksView> {
       ),
       itemCount: books.length,
       separatorBuilder: (_, _) => Divider(
-        height: 1,
+        height: m.strokeHairline,
         indent: m.kSpace16,
         endIndent: m.kSpace16,
         color: s.border.withValues(alpha: 0.5),
@@ -369,11 +370,12 @@ class _LibraryCachedBooksViewState extends State<LibraryCachedBooksView> {
               style: AppTextStyles.caption(context),
             ),
           ),
-          FilledButton.icon(
+          AnimatedButton(
             key: const ValueKey('cached-books-delete-selected'),
-            onPressed: selected.isEmpty ? null : _deleteSelected,
-            icon: DrawIcon(StrokeIcons.deleteOutline, size: m.kSpace16),
-            label: Text('删除选中 (${selected.length})'),
+            onTap: selected.isEmpty ? null : _deleteSelected,
+            icon: StrokeIcons.deleteOutline,
+            iconSize: m.kSpace16,
+            label: '删除选中 (${selected.length})',
           ),
         ],
       ),

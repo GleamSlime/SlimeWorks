@@ -355,7 +355,10 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
                       results: _rawResults,
                     );
                   }),
-                  Divider(height: 1, color: semantic.border),
+                  Divider(
+                    height: metrics.strokeHairline,
+                    color: semantic.border,
+                  ),
                   Expanded(child: _buildBody(semantic, metrics)),
                 ],
               ),
@@ -443,7 +446,7 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
         padding: EdgeInsets.symmetric(vertical: metrics.kSpace8),
         itemCount: results.length,
         separatorBuilder: (_, _) => Divider(
-          height: 1,
+          height: metrics.strokeHairline,
           indent: metrics.kSpace16,
           endIndent: metrics.kSpace16,
           color: semantic.border.withValues(alpha: 0.5),

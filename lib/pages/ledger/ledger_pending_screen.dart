@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/dialogs/confirm_dialog.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
@@ -515,9 +516,10 @@ class _EmailCard extends StatelessWidget {
             runSpacing: m.kSpace6,
             children: <Widget>[
               if (!email.applied)
-                FilledButton.tonal(
-                  onPressed: () => vm.confirmEmail(email.id),
-                  child: Text('全部入账（${email.txCount}）'),
+                AnimatedButton(
+                  onTap: () => vm.confirmEmail(email.id),
+                  label: '全部入账（${email.txCount}）',
+                  variant: AnimatedButtonVariant.secondary,
                 ),
               if (!email.applied)
                 TextButton(onPressed: () => _ignore(context), child: const Text('忽略这封')),

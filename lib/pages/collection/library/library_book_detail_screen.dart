@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
+import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -110,7 +111,10 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
             child: SizedBox(
               width: m.kSpace18,
               height: m.kSpace18,
-              child: CircularProgressIndicator(strokeWidth: 2, color: s.accent),
+              child: CircularProgressIndicator(
+                strokeWidth: m.strokeRegular,
+                color: s.accent,
+              ),
             ),
           ),
         );
@@ -436,10 +440,10 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
                     child: const Text('重试'),
                   ),
                   if (_cacheUnusable)
-                    FilledButton(
+                    AnimatedButton(
                       key: const ValueKey('detail-redownload'),
-                      onPressed: _redownloadCachedNovel,
-                      child: const Text('重新下载'),
+                      onTap: _redownloadCachedNovel,
+                      label: '重新下载',
                     ),
                   OutlinedButton(
                     onPressed: () {
@@ -549,7 +553,7 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
         borderRadius: m.radius16,
         child: AspectRatio(
           aspectRatio: 2 / 3,
-          child: cover ?? NovelTextCover(title: novel.title, fontSize: 42),
+          child: cover ?? NovelTextCover(title: novel.title, fontSize: scaleS(42)),
         ),
       ),
     );
@@ -617,14 +621,13 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
                 ),
               )
             else
-              FilledButton.icon(
+              AnimatedButton(
                 key: const ValueKey('detail-start-reading'),
-                onPressed: () => _openReader(chapterIndex: 0),
-                style: FilledButton.styleFrom(
-                  padding: EdgeInsets.symmetric(horizontal: m.kSpace18, vertical: m.kSpace12),
-                ),
-                icon: DrawIcon(StrokeIcons.menuBook, size: m.kSpace18),
-                label: const Text('开始阅读'),
+                onTap: () => _openReader(chapterIndex: 0),
+                padding: EdgeInsets.symmetric(horizontal: m.kSpace18, vertical: m.kSpace12),
+                icon: StrokeIcons.menuBook,
+                iconSize: m.kSpace18,
+                label: '开始阅读',
               ),
           ],
         ),
@@ -661,7 +664,7 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
       coverWidth: kNovelCoverDetailWidth,
       fit: BoxFit.cover,
       gaplessPlayback: true,
-      fallbackBuilder: (context) => NovelTextCover(title: novel.title, fontSize: 42),
+      fallbackBuilder: (context) => NovelTextCover(title: novel.title, fontSize: scaleS(42)),
     );
   }
 }

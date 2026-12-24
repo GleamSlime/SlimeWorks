@@ -43,7 +43,9 @@ class MarkdownUploadBar extends StatelessWidget {
               SizedBox(
                 width: scaleW(14),
                 height: scaleW(14),
-                child: const CircularProgressIndicator(strokeWidth: 2),
+                child: CircularProgressIndicator(
+                  strokeWidth: AppTheme.metrics.strokeRegular,
+                ),
               ),
               SizedBox(width: AppTheme.metrics.kSpace8),
               Expanded(
@@ -73,7 +75,7 @@ class MarkdownUploadBar extends StatelessWidget {
             builder: (context, value, _) => LinearProgressIndicator(
               key: const ValueKey('markdown-upload-progress'),
               value: value,
-              minHeight: 4,
+              minHeight: AppTheme.metrics.kSpace4,
             ),
           ),
         ],

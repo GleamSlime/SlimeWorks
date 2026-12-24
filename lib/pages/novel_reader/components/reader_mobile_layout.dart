@@ -111,8 +111,8 @@ class ReaderPageIndicator extends StatelessWidget {
   Widget build(BuildContext context) {
     if (pageCount <= 0) return const SizedBox.shrink();
     return Positioned(
-      left: math.max(16, safeLeft),
-      bottom: safeBottom + 2,
+      left: math.max(scaleW(16), safeLeft),
+      bottom: safeBottom + scaleW(2),
       child: IgnorePointer(
         child: Opacity(
           opacity: 0.45,

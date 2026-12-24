@@ -208,7 +208,7 @@ class LibraryBookListTile extends StatelessWidget {
               borderRadius: metrics.radiusPill,
               child: LinearProgressIndicator(
                 value: progress,
-                minHeight: 3,
+                minHeight: metrics.kSpace3,
                 backgroundColor: semantic.border.withValues(alpha: 0.5),
                 valueColor: AlwaysStoppedAnimation<Color>(semantic.accent),
               ),
