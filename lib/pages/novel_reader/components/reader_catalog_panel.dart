@@ -19,7 +19,7 @@ import 'package:slime_works/view_models/novel_reader_viewmodel.dart';
 /// 目录/书签共用的全高底部面板；只保留阅读跳转，不提供删除能力。
 Future<void> showReaderCatalogPanel(
   BuildContext context, {
-  required NovelAnnotationController annotationController,
+  required NovelAnnotationController? annotationController,
   required String Function(int chapterIndex) chapterTitle,
   required Future<void> Function(NovelAnnotation annotation) onAnnotationJump,
   NovelReaderViewModel? localController,
@@ -82,7 +82,7 @@ class ReaderCatalogPanel extends StatefulWidget {
   final int Function()? currentPage;
   final int Function()? pageCount;
   final ValueChanged<int>? onChapterTap;
-  final NovelAnnotationController annotationController;
+  final NovelAnnotationController? annotationController;
   final String Function(int chapterIndex) chapterTitle;
   final Future<void> Function(NovelAnnotation annotation) onAnnotationJump;
   final Color paperColor;
@@ -153,8 +153,11 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 2, vsync: this, animationDuration: AppMotion.base)
-      ..addListener(() {
+    _tabs = TabController(
+      length: widget.annotationController == null ? 1 : 2,
+      vsync: this,
+      animationDuration: AppMotion.base,
+    )..addListener(() {
         if (_tabs.index == 1) {
           _debounce?.cancel();
           _searchRequest++;
@@ -311,13 +314,20 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
               children: [
                 _buildSearch(semantic),
                 const SizedBox(height: 10),
-                _buildTabs(),
-                const SizedBox(height: 4),
+                if (widget.annotationController != null) ...[
+                  _buildTabs(),
+                  const SizedBox(height: 4),
+                ],
                 Expanded(
-                  child: TabBarView(
-                    controller: _tabs,
-                    children: [_buildCatalog(semantic), _buildBookmarks(semantic)],
-                  ),
+                  child: widget.annotationController == null
+                      ? _buildCatalog(semantic)
+                      : TabBarView(
+                          controller: _tabs,
+                          children: [
+                            _buildCatalog(semantic),
+                            _buildBookmarks(semantic),
+                          ],
+                        ),
                 ),
               ],
             ),
@@ -347,8 +357,10 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
                 onChanged: _onSearchChanged,
                 textInputAction: TextInputAction.search,
                 style: const TextStyle(fontSize: 14),
-                decoration: const InputDecoration(
-                  hintText: '搜索正文、目录或书签',
+                decoration: InputDecoration(
+                  hintText: widget.annotationController == null
+                      ? '搜索正文或目录'
+                      : '搜索正文、目录或书签',
                   filled: false,
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
@@ -528,8 +540,10 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
   }
 
   Widget _buildBookmarks(AppSemantic s) {
+    final controller = widget.annotationController;
+    if (controller == null) return const SizedBox.shrink();
     return Obx(() {
-      final bookmarks = widget.annotationController.annotations
+      final bookmarks = controller.annotations
           .where((annotation) => annotation.kind == NovelAnnotationKind.bookmark)
           .where((annotation) => annotation.quote.toLowerCase().contains(_keyword))
           .toList();

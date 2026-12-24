@@ -21,6 +21,7 @@ import 'package:slime_works/core/utils/reader_immersive_controller.dart';
 import 'package:slime_works/core/utils/reader_keyboard.dart';
 import 'package:slime_works/view_models/novel_reader_viewmodel.dart';
 import 'package:slime_works/core/services/novel_annotation_repository.dart';
+import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/services/reader_preferences.dart';
 import 'package:slime_works/core/services/reader_window_launcher.dart';
 import 'package:slime_works/core/services/screen_wake_lock.dart';
@@ -96,6 +97,10 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   bool _allowPop = false;
   bool _leaveScheduled = false;
 
+  /// 远程书籍的离线缓存副本不在本机书库数据库中，批注读写会报书籍不存在；
+  /// 离线阅读时整组批注入口（笔记/书签/划线/写想法）一律隐藏。
+  bool get _annotationsEnabled => parseRemoteNovelId(novel.id) == null;
+
   /// 本地沉浸模式状态（替代全局 DesktopScreenProvider.mobileImmersiveMode）
   final RxBool _isImmersive = false.obs;
   int _pageIndex = 0;
@@ -134,7 +139,9 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
       _immersive.setSelectionActive,
     );
     _immersive.scheduleIdle();
-    unawaited(annotationController.load().catchError((Object _) {}));
+    if (_annotationsEnabled) {
+      unawaited(annotationController.load().catchError((Object _) {}));
+    }
     unawaited(_restoreReaderPaper());
     _logger.info('[阅读器] 初始化: ${novel.title} (ID: ${novel.id})');
   }
@@ -205,8 +212,21 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     }
   }
 
-  void _showAnnotationPanel() =>
-      _readerPanelKey.currentState?.open(ReaderPanelKind.notes);
+  void _showAnnotationPanel() {
+    if (!_annotationsEnabled) return;
+    _readerPanelKey.currentState?.open(ReaderPanelKind.notes);
+  }
+
+  int _bottomBarSelectedIndex() {
+    if (_annotationsEnabled) {
+      return ReaderPanelHost.selectedIndexFor(_activePanel);
+    }
+    return switch (_activePanel) {
+      ReaderPanelKind.catalog => 0,
+      ReaderPanelKind.settings => 1,
+      _ => -1,
+    };
+  }
 
   void _showReaderSettingsSheet() =>
       _readerPanelKey.currentState?.open(ReaderPanelKind.settings);
@@ -241,7 +261,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
       controller: controller,
       currentPage: () => _pageIndex + 1,
       pageCount: () => _pageCount,
-      annotationController: annotationController,
+      annotationController: _annotationsEnabled ? annotationController : null,
       paperColor: _readerBgColor,
       onClose: () => _readerPanelKey.currentState?.close(),
       chapterTitle: (index) => index >= 0 && index < controller.chapters.length
@@ -256,16 +276,18 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
       },
       onSearchSelected: controller.selectReaderSearchResult,
     ),
-    ReaderPanelKind.notes: (context) => ReaderAnnotationPanel(
-      controller: annotationController,
-      paperColor: _readerBgColor,
-      onClose: () => _readerPanelKey.currentState?.close(),
-      chapterTitle: (index) => index >= 0 && index < controller.chapters.length
-          ? controller.chapters[index].title
-          : '第 ${index + 1} 章',
-      onJump: (annotation) async =>
-          annotationController.requestJump(annotation),
-    ),
+    if (_annotationsEnabled)
+      ReaderPanelKind.notes: (context) => ReaderAnnotationPanel(
+        controller: annotationController,
+        paperColor: _readerBgColor,
+        onClose: () => _readerPanelKey.currentState?.close(),
+        chapterTitle: (index) =>
+            index >= 0 && index < controller.chapters.length
+            ? controller.chapters[index].title
+            : '第 ${index + 1} 章',
+        onJump: (annotation) async =>
+            annotationController.requestJump(annotation),
+      ),
     ReaderPanelKind.settings: (context) => ColoredBox(
       color: _readerBgColor,
       child: ReaderSettingsSheet(
@@ -308,17 +330,18 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
           label: '搜索正文',
           onTap: _showSearchPanel,
         ),
-        ReaderMoreAction(
-          icon: Obx(
-            () => Badge(
-              isLabelVisible: annotationController.count > 0,
-              label: Text('${annotationController.count}'),
-              child: const DrawIcon(StrokeIcons.bookmark, size: 24),
+        if (_annotationsEnabled)
+          ReaderMoreAction(
+            icon: Obx(
+              () => Badge(
+                isLabelVisible: annotationController.count > 0,
+                label: Text('${annotationController.count}'),
+                child: const DrawIcon(StrokeIcons.bookmark, size: 24),
+              ),
             ),
+            label: '书签与批注',
+            onTap: _showAnnotationPanel,
           ),
-          label: '书签与批注',
-          onTap: _showAnnotationPanel,
-        ),
       ],
     ),
     ReaderPanelKind.search: (context) => ReaderSearchPanel(
@@ -554,7 +577,9 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                                 child: ReaderContent(
                                   key: _mobileReaderKey,
                                   controller: controller,
-                                  annotationController: annotationController,
+                                  annotationController: _annotationsEnabled
+                                      ? annotationController
+                                      : null,
                                   backgroundColor: _readerBgColor,
                                   contentPadding:
                                       ReaderMobileLayout.mobileContentPadding(
@@ -694,14 +719,14 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                               : Offset.zero,
                           child: ReaderBottomBar(
                             backgroundColor: _readerBgColor,
-                            selectedIndex: ReaderPanelHost.selectedIndexFor(
-                              _activePanel,
-                            ),
+                            selectedIndex: _bottomBarSelectedIndex(),
                             onCatalogPressed: () {
                               _exitImmersiveMode();
                               _showCatalogPanel();
                             },
-                            onNotesPressed: _showAnnotationPanel,
+                            onNotesPressed: _annotationsEnabled
+                                ? _showAnnotationPanel
+                                : null,
                             onSettingsPressed: _showReaderSettingsSheet,
                           ),
                         ),
@@ -755,7 +780,9 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                             return ReaderContent(
                               key: _desktopReaderKey,
                               controller: controller,
-                              annotationController: annotationController,
+                              annotationController: _annotationsEnabled
+                                  ? annotationController
+                                  : null,
                               backgroundColor: _readerBgColor,
                               contentPadding: _desktopReaderContentPadding(
                                 context,
@@ -887,11 +914,11 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                         ),
                         ReaderBottomBar(
                           backgroundColor: _readerBgColor,
-                          selectedIndex: ReaderPanelHost.selectedIndexFor(
-                            _activePanel,
-                          ),
+                          selectedIndex: _bottomBarSelectedIndex(),
                           onCatalogPressed: _showCatalogPanel,
-                          onNotesPressed: _showAnnotationPanel,
+                          onNotesPressed: _annotationsEnabled
+                              ? _showAnnotationPanel
+                              : null,
                           onSettingsPressed: _showReaderSettingsSheet,
                         ),
                       ],

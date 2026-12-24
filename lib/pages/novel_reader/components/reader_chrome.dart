@@ -196,7 +196,8 @@ class ReaderBottomBar extends StatelessWidget {
           label: 'AI要点',
           onTap: onAiPointsPressed,
         ),
-      (icon: StrokeIcons.note, label: '笔记', onTap: onNotesPressed),
+      if (onNotesPressed != null)
+        (icon: StrokeIcons.note, label: '笔记', onTap: onNotesPressed),
       if (onExplainPressed != null)
         (
           icon: StrokeIcons.recordVoiceOver,

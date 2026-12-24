@@ -14,6 +14,7 @@ import 'package:slime_works/pages/collection/library/components/library_book_car
 import 'package:slime_works/pages/collection/library/components/remote_novel_reader_dialog.dart';
 import 'package:slime_works/pages/collection/library/library_book_detail_screen.dart';
 import 'package:slime_works/pages/novel_reader/novel_reader_page.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_content.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
 
@@ -203,6 +204,12 @@ void main() {
     expect(find.textContaining('熔断'), findsNothing);
     expect(find.textContaining('节点不可用'), findsNothing);
     expect(find.textContaining('第 1 章'), findsWidgets);
+    // 离线缓存副本没有本机书库记录，批注相关入口必须隐藏，不能触发“书籍不存在”。
+    expect(tester.widget<ReaderContent>(find.byType(ReaderContent)).annotationController, isNull);
+    expect(find.text('笔记'), findsNothing);
+    await tester.tap(find.byTooltip('更多').first);
+    await tester.pumpAndSettle();
+    expect(find.text('书签与批注'), findsNothing);
   });
 
   testWidgets('节点已熔断时已缓存远程书详情仍走本地缓存', (tester) async {
