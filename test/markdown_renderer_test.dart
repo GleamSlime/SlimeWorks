@@ -110,7 +110,8 @@ void main() {
     await tester.tap(find.textContaining('report.pdf').last);
     await tester.pump();
     await tester.pump();
-    for (var i = 0; i < 6; i++) {
+    // 进度回调在异步链路里到达，固定延时在高负载下会抖动，改为有界等待。
+    for (var i = 0; i < 100 && find.text('30%').evaluate().isEmpty; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );
