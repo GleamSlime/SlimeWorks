@@ -201,22 +201,18 @@ void main() {
     );
 
     // 弧线右侧是露出的下一页，纸背内侧是弧形折页，未翻当前页在其左侧。
-    expect(
-      fold.exposedPath().contains(Offset(mid.dx + 3, mid.dy)),
-      isTrue,
-    );
+    expect(fold.exposedPath().contains(Offset(mid.dx + 3, mid.dy)), isTrue);
     expect(
       fold.flapPath().contains(Offset(fold.sideFoldX - 4, mid.dy)),
       isTrue,
     );
     expect(
-      fold.frontPath().contains(Offset(fold.sideFoldX - fold.sideCurlWidth - 3, mid.dy)),
+      fold.frontPath().contains(
+        Offset(fold.sideFoldX - fold.sideCurlWidth - 3, mid.dy),
+      ),
       isTrue,
     );
-    expect(
-      fold.frontPath().contains(Offset(mid.dx + 3, mid.dy)),
-      isFalse,
-    );
+    expect(fold.frontPath().contains(Offset(mid.dx + 3, mid.dy)), isFalse);
   });
 
   test('左侧起手向后翻页整体镜像，右侧仍保留未翻当前页', () {
@@ -227,10 +223,7 @@ void main() {
       size: size,
     );
     expect(fold.sideFoldX, closeTo(170, 0.001));
-    final mirrorClip = ReaderCurlFrontClipper(
-      fold,
-      mirror: true,
-    ).getClip(size);
+    final mirrorClip = ReaderCurlFrontClipper(fold, mirror: true).getClip(size);
     expect(mirrorClip.contains(const Offset(239, 210)), isTrue);
     expect(mirrorClip.contains(const Offset(5, 210)), isFalse);
   });
@@ -297,7 +290,10 @@ void main() {
     );
     await tester.pump();
     final before = tester.widgetList<RawImage>(find.byType(RawImage)).toList();
-    key.currentState!.updateProgress(0.2, touchPosition: const Offset(160, 300));
+    key.currentState!.updateProgress(
+      0.2,
+      touchPosition: const Offset(160, 300),
+    );
     await tester.pump();
     final after = tester.widgetList<RawImage>(find.byType(RawImage)).toList();
 
@@ -437,6 +433,123 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(completed, 2);
+  });
+
+  testWidgets('透明页面快照时当前页仍铺不透明纸底，下一页不会与本页重合', (tester) async {
+    final effectKey = GlobalKey<ReaderCurlEffectState>();
+    final boundaryKey = GlobalKey();
+    final current = await _image(const Color(0x00000000));
+    final next = await _image(const Color(0xFF00FF00));
+    addTearDown(current.dispose);
+    addTearDown(next.dispose);
+    await tester.pumpWidget(
+      Theme(
+        data: ThemeData(canvasColor: const Color(0xFFF4EEDF)),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: RepaintBoundary(
+              key: boundaryKey,
+              child: SizedBox(
+                width: 200,
+                height: 400,
+                child: ReaderCurlEffect(key: effectKey),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    effectKey.currentState!.begin(
+      direction: ReaderCurlDirection.forward,
+      turningPage: current,
+      targetPage: next,
+      touchPosition: const Offset(110, 300),
+    );
+    effectKey.currentState!.updateProgress(
+      0.45,
+      touchPosition: const Offset(110, 300),
+    );
+    await tester.pump();
+
+    final boundary =
+        boundaryKey.currentContext!.findRenderObject()!
+            as RenderRepaintBoundary;
+    final bytes = await tester.runAsync(() async {
+      final snapshot = await boundary.toImage(pixelRatio: 1);
+      final data = await snapshot.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      );
+      snapshot.dispose();
+      return data!;
+    });
+    int pixel(int x, int y) => (y * 200 + x) * 4;
+    int channel(int x, int y, int offset) =>
+        bytes!.getUint8(pixel(x, y) + offset);
+
+    // 当前页快照透明时，未翻区域必须是纸张底色，而不是下一页绿色透出来。
+    final fold = ReaderCurlFold(const Offset(110, 300), const Size(200, 400));
+    expect(fold.frontPath().contains(const Offset(20, 20)), isTrue);
+    expect(channel(20, 20, 3), 255, reason: '当前页必须铺不透明纸底');
+    expect(channel(20, 20, 0), greaterThan(200), reason: '当前页透出了下一页');
+    expect(channel(20, 20, 1), greaterThan(200), reason: '当前页透出了下一页');
+    expect(channel(20, 20, 2), greaterThan(180), reason: '当前页透出了下一页');
+
+    // 折角露出的区域仍应显示下一页（绿色）。
+    final ex = ((fold.f.x + fold.e.x + fold.h.x) / 3).clamp(0, 199).toInt();
+    final ey = ((fold.f.y + fold.e.y + fold.h.y) / 3).clamp(0, 399).toInt();
+    expect(channel(ex, ey, 1), greaterThan(180), reason: '下一页未在露出区域显示');
+    expect(channel(ex, ey, 0), lessThan(60));
+  });
+
+  test('右下角、侧面、左上角三种起手方式使用不同折页几何', () {
+    const size = Size(240, 420);
+    final bottomRight = ReaderCurlFold.sideDrag(
+      touch: const Offset(130, 350),
+      start: const Offset(220, 390),
+      size: size,
+      direction: ReaderCurlDirection.forward,
+    );
+    final side = ReaderCurlFold.sideDrag(
+      touch: const Offset(150, 210),
+      start: const Offset(220, 210),
+      size: size,
+      direction: ReaderCurlDirection.forward,
+    );
+    final topLeft = ReaderCurlFold.sideDrag(
+      touch: const Offset(110, 90),
+      start: const Offset(20, 30),
+      size: size,
+      direction: ReaderCurlDirection.backward,
+    );
+
+    expect(bottomRight.isSideDrag, isFalse);
+    expect(bottomRight.region, ReaderCurlFoldRegion.bottomCorner);
+    expect(bottomRight.f.y, closeTo(420, 0.001));
+    expect(bottomRight.flapPath().getBounds().height, lessThan(420));
+
+    expect(side.isSideDrag, isTrue);
+    expect(side.region, ReaderCurlFoldRegion.side);
+    expect(side.flapPath().getBounds().height, closeTo(420, 0.01));
+
+    expect(topLeft.isSideDrag, isFalse);
+    expect(topLeft.region, ReaderCurlFoldRegion.topCorner);
+    expect(topLeft.f.y, closeTo(0, 0.001));
+    // 向后翻页几何按右侧规范坐标计算，绘制/裁剪时水平镜像到左上角。
+    final clip = ReaderCurlFrontClipper(topLeft, mirror: true).getClip(size);
+    expect(clip.contains(const Offset(239, 419)), isTrue);
+    expect(clip.contains(const Offset(1, 1)), isFalse);
+
+    // 同一组件内三种起手区域可以自由切换，不会残留上一种模式。
+    final switchedSide = ReaderCurlFold.sideDrag(
+      touch: const Offset(130, 200),
+      start: const Offset(20, 210),
+      size: size,
+      direction: ReaderCurlDirection.backward,
+    );
+    expect(switchedSide.isSideDrag, isTrue);
+    expect(switchedSide.region, ReaderCurlFoldRegion.side);
   });
 
   testWidgets('短拖松手回弹时回调 false，不执行换页', (tester) async {

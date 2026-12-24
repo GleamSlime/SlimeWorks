@@ -347,6 +347,62 @@ void main() {
     expect(baseOpacity().opacity, 1);
   });
 
+  testWidgets('右下角、侧面、左上角起手可互相切换对应卷曲方式', (tester) async {
+    final controller = PageController();
+    final pages = <int>[];
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _host(controller: controller, itemCount: 3, onPageChanged: pages.add),
+    );
+
+    Future<void> dragFrom(
+      Offset start,
+      Offset step,
+      ReaderCurlFoldRegion region,
+    ) async {
+      final gesture = await tester.startGesture(start);
+      await tester.pump();
+      for (var i = 0; i < 8; i++) {
+        await gesture.moveBy(step);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pump();
+      final clipper =
+          tester.widget<ClipPath>(find.byType(ClipPath)).clipper
+              as ReaderCurlFrontClipper;
+      expect(clipper.fold.region, region);
+      expect(clipper.fold.isSideDrag, region == ReaderCurlFoldRegion.side);
+      expect(clipper.mirror, step.dx > 0);
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    // 右下角起手向前翻一页。
+    await dragFrom(
+      const Offset(215, 395),
+      const Offset(-18, 0),
+      ReaderCurlFoldRegion.bottomCorner,
+    );
+    expect(controller.page, 1);
+
+    // 右侧中部起手切到侧面卷曲，再向前翻一页。
+    await dragFrom(
+      const Offset(225, 210),
+      const Offset(-18, 0),
+      ReaderCurlFoldRegion.side,
+    );
+    expect(controller.page, 2);
+
+    // 左上角起手切到向后翻页，回到上一页。
+    await dragFrom(
+      const Offset(18, 25),
+      const Offset(18, 0),
+      ReaderCurlFoldRegion.topCorner,
+    );
+    expect(controller.page, 1);
+    expect(pages, [1, 2, 1]);
+  });
+
   testWidgets('短拖松手回弹，不改变页码也不通知', (tester) async {
     final controller = PageController();
     final pages = <int>[];

@@ -16,7 +16,8 @@ class ReaderCurlPagePreviewScope extends InheritedWidget {
   const ReaderCurlPagePreviewScope({super.key, required super.child});
 
   static bool isPreview(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<ReaderCurlPagePreviewScope>() !=
+      context
+          .dependOnInheritedWidgetOfExactType<ReaderCurlPagePreviewScope>() !=
       null;
 
   @override
@@ -31,6 +32,7 @@ class ReaderCurlPageView extends StatefulWidget {
     required this.itemBuilder,
     required this.onPageChanged,
     this.enabled = true,
+    this.pageColor,
     this.pageViewKey,
     this.physics,
     this.onPreviousChapter,
@@ -45,6 +47,9 @@ class ReaderCurlPageView extends StatefulWidget {
   final IndexedWidgetBuilder itemBuilder;
   final ValueChanged<int> onPageChanged;
   final bool enabled;
+
+  /// 阅读页纸张底色，用于给栅格化快照补不透明背景，避免下一页透出。
+  final Color? pageColor;
   final Key? pageViewKey;
   final ScrollPhysics? physics;
   final VoidCallback? onPreviousChapter;
@@ -382,6 +387,7 @@ class ReaderCurlPageViewState extends State<ReaderCurlPageView> {
     );
     final direction = _direction;
     final target = _targetIndex;
+    final pageColor = widget.pageColor ?? Theme.of(context).canvasColor;
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: _handleDown,
@@ -399,7 +405,7 @@ class ReaderCurlPageViewState extends State<ReaderCurlPageView> {
                   child: RepaintBoundary(
                     key: _fallbackTargetKey,
                     child: ColoredBox(
-                      color: Theme.of(context).canvasColor,
+                      color: pageColor,
                       child: ReaderCurlPagePreviewScope(
                         child: widget.itemBuilder(context, target),
                       ),
@@ -410,13 +416,16 @@ class ReaderCurlPageViewState extends State<ReaderCurlPageView> {
             ),
           RepaintBoundary(
             key: _boundaryKey,
-            child: Opacity(
-              key: const ValueKey<String>('reader-curl-base-opacity'),
-              opacity: _baseReady && direction != null ? 0 : 1,
-              child: pageView,
+            child: ColoredBox(
+              color: pageColor,
+              child: Opacity(
+                key: const ValueKey<String>('reader-curl-base-opacity'),
+                opacity: _baseReady && direction != null ? 0 : 1,
+                child: pageView,
+              ),
             ),
           ),
-          ReaderCurlEffect(key: _effectKey),
+          ReaderCurlEffect(key: _effectKey, pageColor: pageColor),
         ],
       ),
     );

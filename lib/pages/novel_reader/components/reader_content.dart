@@ -1881,6 +1881,7 @@ class ReaderContentState extends State<ReaderContent> {
             key: _curlPageKey,
             controller: _pageController,
             enabled: _curlEnabled,
+            pageColor: widget.backgroundColor ?? AppSemantic.of(context).canvas,
             pageViewKey: const ValueKey<String>('local-reader-pages'),
             itemCount: _screenCount,
             onTurnStart: _dismissSelection,

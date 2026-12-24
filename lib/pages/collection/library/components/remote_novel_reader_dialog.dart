@@ -1968,6 +1968,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                 key: _curlPageKey,
                 controller: _pageController,
                 enabled: _curlEnabled,
+                pageColor: _readerBgColor,
                 pageViewKey: const ValueKey<String>('remote-reader-pages'),
                 physics: const ClampingScrollPhysics(),
                 itemCount: _screenCount,

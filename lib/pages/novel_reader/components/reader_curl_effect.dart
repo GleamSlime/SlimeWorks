@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
@@ -9,7 +10,11 @@ import 'package:slime_works/pages/novel_reader/components/reader_curl_fold_geome
 /// 只消费阅读器已经捕获的页面快照，不构建正文，也不持有第二套页码控制器。
 /// 拖动时折点跟随手指；松手后从同一折点翻完或回弹。
 class ReaderCurlEffect extends StatefulWidget {
-  const ReaderCurlEffect({super.key});
+  const ReaderCurlEffect({super.key, this.pageColor});
+
+  /// 阅读页纸张底色。快照本身可能缺少不透明背景，绘制层用它兜底，
+  /// 避免翻页时下一页文字透过当前页与本页重合。
+  final Color? pageColor;
 
   @override
   State<ReaderCurlEffect> createState() => ReaderCurlEffectState();
@@ -30,8 +35,10 @@ class ReaderCurlEffectState extends State<ReaderCurlEffect>
   ValueChanged<bool>? _onComplete;
 
   Size _viewportSize = Size.zero;
-  double? _settleX;
-  double? _settleY;
+
+  /// 松手动画在规范坐标系里插值折点，再映射回真实坐标，
+  /// 保证右下角/左上角/侧面三种镜像组合下收束方向都正确。
+  Offset? _settleCanonical;
 
   /// 拖动/松手动画只通知几何层重绘，不重建整棵效果子树和静态页面图层。
   final ValueNotifier<int> _frame = ValueNotifier<int>(0);
@@ -42,6 +49,79 @@ class ReaderCurlEffectState extends State<ReaderCurlEffect>
 
   bool get isActive => _active;
   double get progress => _progress;
+
+  bool get _mirrorX => _direction == ReaderCurlDirection.backward;
+
+  bool _isSideMode(Size size) =>
+      _dragStart != null &&
+      size.width > 0 &&
+      size.height > 0 &&
+      !ReaderCurlFold.isCornerStart(_dragStart!, size);
+
+  bool _anchorTop(Size size) {
+    if (_isSideMode(size)) return false;
+    final start = _dragStart;
+    if (start != null) return start.dy < size.height / 2;
+    // 程序翻页没有起点：向前默认右下角、向后默认左上角。
+    return _direction == ReaderCurlDirection.backward;
+  }
+
+  Offset _toCanonical(Offset point, Size size) {
+    final mirrorX = _mirrorX;
+    final anchorTop = _anchorTop(size);
+    return Offset(
+      mirrorX ? size.width - point.dx : point.dx,
+      anchorTop ? size.height - point.dy : point.dy,
+    );
+  }
+
+  Offset _fromCanonical(Offset point, Size size) {
+    final mirrorX = _mirrorX;
+    final anchorTop = _anchorTop(size);
+    return Offset(
+      mirrorX ? size.width - point.dx : point.dx,
+      anchorTop ? size.height - point.dy : point.dy,
+    );
+  }
+
+  Offset _defaultTouch(Size size) =>
+      _fromCanonical(Offset(size.width, size.height * 0.78), size);
+
+  /// 书角折页时手指贴在页角附近会导致折痕角度失控，
+  /// 这里给纵向留出最小折角高度。
+  double _cornerCanonicalY(double y, Size size) {
+    final minY = math.max(1.0, size.height * 0.03);
+    final maxY = math.max(
+      minY + 1.0,
+      size.height - math.max(10.0, size.height * 0.06),
+    );
+    return y.clamp(minY, maxY).toDouble();
+  }
+
+  /// 拖动中的有效折点：书角模式按横向拖动距离从零展开，
+  /// 避免起手点离页角有偏移时页面瞬间弹出折角。
+  Offset _effectiveTouchDuringDrag(Size size) {
+    final start = _dragStart;
+    final raw = _touchPosition;
+    if (start == null) return raw ?? _defaultTouch(size);
+    if (_isSideMode(size)) return raw ?? start;
+    final canonicalStart = _toCanonical(start, size);
+    final canonicalTouch = _toCanonical(raw ?? start, size);
+    final dragged = (canonicalStart.dx - canonicalTouch.dx)
+        .clamp(0.0, size.width)
+        .toDouble();
+    final canonicalX = size.width - dragged;
+    final canonicalY = _cornerCanonicalY(canonicalTouch.dy, size);
+    return _fromCanonical(Offset(canonicalX, canonicalY), size);
+  }
+
+  Offset _currentCanonicalTouch(Size size) {
+    if (_settling && _settleCanonical != null) return _settleCanonical!;
+    if (_dragStart != null) {
+      return _toCanonical(_effectiveTouchDuringDrag(size), size);
+    }
+    return _toCanonical(_touchPosition ?? _defaultTouch(size), size);
+  }
 
   /// 开始一次翻页。组件只 clone 并持有自己的图片句柄，结束时负责释放。
   void begin({
@@ -63,8 +143,7 @@ class ReaderCurlEffectState extends State<ReaderCurlEffect>
     _settling = false;
     _completeNotified = false;
     _onComplete = null;
-    _settleX = null;
-    _settleY = null;
+    _settleCanonical = null;
     _revision++;
     _foldCache = null;
     if (mounted) setState(() {});
@@ -95,29 +174,26 @@ class ReaderCurlEffectState extends State<ReaderCurlEffect>
     final start = _progress;
     final target = commit ? 1.0 : 0.0;
     final distance = (target - start).abs();
-    final width = _viewportSize.width;
-    final height = _viewportSize.height;
-    final startX =
-        _touchPosition?.dx ??
-        width - start * width * ReaderCurlGesture.travelFraction;
-    final startY = _touchPosition?.dy ?? _dragStart?.dy ?? height * 0.78;
-    final dragStart = _dragStart;
-    final sideStart =
-        dragStart != null &&
-        ReaderCurlFold.isSideStart(dragStart, _viewportSize);
-    final topCornerStart =
-        dragStart != null &&
-        !sideStart &&
-        dragStart.dy < _viewportSize.height / 2;
-    final sideBackward =
-        _direction == ReaderCurlDirection.backward && sideStart;
-    final endX = commit
-        ? (sideBackward ? width * 2 : -width)
-        : (sideBackward ? 0.0 : width);
-    // 上角卷曲保持向上收起；侧边与下角仍向底部收束。
-    final endY = topCornerStart ? 0.0 : height;
-    _settleX = startX;
-    _settleY = startY;
+    final size = _viewportSize;
+    final safeSize = size.width > 0 && size.height > 0
+        ? size
+        : const Size(1, 1);
+    final from = _currentCanonicalTouch(safeSize);
+    final sideMode = _isSideMode(safeSize);
+    final startCanonical = _dragStart != null
+        ? _toCanonical(_dragStart!, safeSize)
+        : from;
+    final Offset to;
+    if (sideMode) {
+      to = commit
+          ? Offset(startCanonical.dx - safeSize.width, from.dy)
+          : Offset(startCanonical.dx, from.dy);
+    } else {
+      to = commit
+          ? Offset(-safeSize.width, safeSize.height)
+          : Offset(safeSize.width, safeSize.height);
+    }
+    _settleCanonical = from;
 
     final controller = AnimationController(
       vsync: this,
@@ -133,8 +209,10 @@ class ReaderCurlEffectState extends State<ReaderCurlEffect>
       if (!mounted) return;
       final t = curve.value;
       _progress = ui.lerpDouble(start, target, t) ?? start;
-      _settleX = ui.lerpDouble(startX, endX, t);
-      _settleY = ui.lerpDouble(startY, endY, t);
+      _settleCanonical = Offset(
+        ui.lerpDouble(from.dx, to.dx, t) ?? from.dx,
+        ui.lerpDouble(from.dy, to.dy, t) ?? from.dy,
+      );
       _revision++;
       _frame.value++;
     });
@@ -152,6 +230,7 @@ class ReaderCurlEffectState extends State<ReaderCurlEffect>
     _progress = commit ? 1 : 0;
     _active = false;
     _settling = false;
+    _settleCanonical = null;
     final callback = _onComplete;
     _onComplete = null;
     _releaseImages();
@@ -166,6 +245,7 @@ class ReaderCurlEffectState extends State<ReaderCurlEffect>
     _animation?.stop();
     _active = false;
     _settling = false;
+    _settleCanonical = null;
     _onComplete = null;
     _releaseImages();
     if (mounted) setState(() {});
@@ -193,23 +273,22 @@ class ReaderCurlEffectState extends State<ReaderCurlEffect>
         _foldCacheSize == size) {
       return cached;
     }
-    final height = size.height > 0 ? size.height : 1.0;
-    final width = size.width > 0 ? size.width : 1.0;
-    final dragX =
-        width - _progress * width * ReaderCurlGesture.travelFraction;
-    final touch = Offset(
-      _settleX ?? _touchPosition?.dx ?? dragX,
-      (_settleY ?? _touchPosition?.dy ?? height * 0.78)
-          .clamp(1.0, height)
-          .toDouble(),
-    );
-    final dragStart = _dragStart;
-    final fold = dragStart == null
-        ? ReaderCurlFold(touch, size)
+    final start = _dragStart;
+    final Offset touch;
+    if (_settling && _settleCanonical != null) {
+      touch = _fromCanonical(_settleCanonical!, size);
+    } else if (start != null) {
+      touch = _effectiveTouchDuringDrag(size);
+    } else {
+      touch = _touchPosition ?? _defaultTouch(size);
+    }
+    final fold = start == null
+        ? ReaderCurlFold(touch, size, direction: _direction)
         : ReaderCurlFold.sideDrag(
             touch: touch,
-            start: dragStart,
+            start: start,
             size: size,
+            direction: _direction,
           );
     _foldCache = fold;
     _foldCacheRevision = _revision;
@@ -224,7 +303,7 @@ class ReaderCurlEffectState extends State<ReaderCurlEffect>
       return const SizedBox.expand();
     }
 
-    final paperColor = Theme.of(context).canvasColor;
+    final pageColor = widget.pageColor ?? Theme.of(context).canvasColor;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final mirror = _direction == ReaderCurlDirection.backward;
     // 页面快照图层只在这里构建一次；后续拖动仅刷新 ClipPath/CustomPaint。
@@ -233,7 +312,7 @@ class ReaderCurlEffectState extends State<ReaderCurlEffect>
     );
     final backPaperColor = Color.alphaBlend(
       Colors.black.withValues(alpha: 0.06),
-      paperColor,
+      pageColor,
     );
 
     return LayoutBuilder(
@@ -249,12 +328,18 @@ class ReaderCurlEffectState extends State<ReaderCurlEffect>
             children: [
               RepaintBoundary(
                 key: const ValueKey<String>('reader-curl-paper-layer'),
-                child: ColoredBox(color: paperColor),
+                child: ColoredBox(color: pageColor),
               ),
               if (_targetPage case final target?)
                 RepaintBoundary(
                   key: const ValueKey<String>('reader-curl-target-layer'),
-                  child: RawImage(image: target, fit: BoxFit.fill),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ColoredBox(color: pageColor),
+                      RawImage(image: target, fit: BoxFit.fill),
+                    ],
+                  ),
                 ),
               ValueListenableBuilder<int>(
                 valueListenable: _frame,
@@ -266,7 +351,13 @@ class ReaderCurlEffectState extends State<ReaderCurlEffect>
                     children: [
                       ClipPath(
                         clipper: ReaderCurlFrontClipper(fold, mirror: mirror),
-                        child: turningLayer,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            ColoredBox(color: pageColor),
+                            turningLayer,
+                          ],
+                        ),
                       ),
                       if (!fold.isFlat)
                         RepaintBoundary(
