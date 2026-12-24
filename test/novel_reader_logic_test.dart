@@ -45,6 +45,7 @@ import 'package:slime_works/pages/novel_reader/components/reader_curl_page_view.
 import 'package:slime_works/pages/novel_reader/components/reader_search_panel.dart';
 import 'package:slime_works/pages/novel_reader/novel_reader_page.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
+import 'package:slime_works/view_models/novel_reader_reading_sync.dart';
 import 'package:slime_works/view_models/novel_reader_viewmodel.dart';
 
 import 'helpers/page_golden.dart';
@@ -53,6 +54,32 @@ import 'helpers/page_golden.dart';
 class _StubNovelLibraryViewModel extends NovelLibraryViewModel {
   @override
   Future<void> onInitAsync() async {}
+}
+
+/// 在下一次 build 锁定阶段回调 onBuild，用于复现路由销毁时的同步状态写回。
+class _LockedSyncHost extends StatefulWidget {
+  const _LockedSyncHost({super.key, required this.onBuild, required this.child});
+
+  final VoidCallback onBuild;
+  final Widget child;
+
+  @override
+  State<_LockedSyncHost> createState() => _LockedSyncHostState();
+}
+
+class _LockedSyncHostState extends State<_LockedSyncHost> {
+  bool _pending = false;
+
+  void trigger() => setState(() => _pending = true);
+
+  @override
+  Widget build(BuildContext context) {
+    if (_pending) {
+      _pending = false;
+      widget.onBuild();
+    }
+    return widget.child;
+  }
 }
 
 class _FakeReaderWindowService extends ReaderWindowService {
@@ -1357,5 +1384,43 @@ void main() {
     expect(content.currentPage, 1);
     await unmountPage(tester);
     vm.onClose();
+  });
+
+  testWidgets('锁定帧阶段同步阅读进度延后到帧结束，不触发 Obx 重建异常', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await MockMode.setRuntimeEnabled(true);
+    Get.reset();
+    registerPageServices();
+    addTearDown(() async {
+      Get.reset();
+      await MockMode.setRuntimeEnabled(false);
+    });
+    final library = _StubNovelLibraryViewModel()
+      ..novels.assignAll([book(id: 'sync-locked')]);
+    Get.put<NovelLibraryViewModel>(library);
+    final hostKey = GlobalKey<_LockedSyncHostState>();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: _LockedSyncHost(
+          key: hostKey,
+          onBuild: () => syncNovelReadingProgress('sync-locked', 0.75),
+          child: Obx(
+            () => Text(
+              'progress:${library.novels.first.progress}',
+              key: const ValueKey('locked-sync-probe'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('progress:0.0'), findsOneWidget);
+
+    hostKey.currentState!.trigger();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await tester.pump();
+    expect(find.text('progress:0.75'), findsOneWidget);
   });
 }

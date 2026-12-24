@@ -144,10 +144,12 @@ class NovelReaderViewModel extends GetxController {
     _cancelTranslation();
     _cancelChapterTitleTranslation();
 
-    // 清除翻译相关状态
-    isTranslating.value = false;
-    isAutoTranslateEnabled.value = false;
-    failedTranslations.clear();
+    // 清除翻译相关状态；控制器销毁阶段不要写 Rx，避免路由树 locked 时触发 Obx 重建
+    if (!isClosed) {
+      isTranslating.value = false;
+      isAutoTranslateEnabled.value = false;
+      failedTranslations.clear();
+    }
     _chapterTitleCache.clear();
     _originalChapterTitles = null;
     _originalContent = null;
@@ -184,7 +186,9 @@ class NovelReaderViewModel extends GetxController {
             ((currentChapterIndex.value + currentChapterFraction) /
                     chapters.length)
                 .clamp(0.0, 1.0);
-        unawaited(bookCacheService.updateCachedProgress(novel.id, progress));
+        runReadingStateUpdate(() {
+          unawaited(bookCacheService.updateCachedProgress(novel.id, progress));
+        });
         _logger.info('[Novel UI] Saved reading position on close');
       }
     } catch (e) {

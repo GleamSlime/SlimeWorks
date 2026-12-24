@@ -171,5 +171,6 @@ void cancelNovelTranslation(NovelReaderViewModel vm) {
     vm._translationCancelToken!.cancel('切换章节');
   }
   vm._translationCancelToken = null;
-  vm.isTranslating.value = false;
+  // 控制器正在销毁时跳过 Rx 写回，避免 locked 阶段触发 Obx 重建。
+  if (!vm.isClosed) vm.isTranslating.value = false;
 }
