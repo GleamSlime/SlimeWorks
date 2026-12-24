@@ -657,9 +657,11 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
       // 订阅强调色预设；切换后与字号/明暗一样重建 MaterialApp。
       AppTheme.accentPresetObs.value;
       return ScreenMetricsScope(
-        designSize: isDesktop || desktopScreen.isMobile.value
-            ? const Size(375, 815)
-            : const Size(1920, 1080),
+        designSize: isDesktop
+            ? desktopScreen.isMobile.value
+                  ? const Size(375, 815)
+                  : const Size(1920, 1080)
+            : const Size(375, 815),
         builder: (context, child) {
           return MaterialApp.router(
             title: desktopScreen.title.value,
