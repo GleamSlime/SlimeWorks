@@ -11,9 +11,7 @@ import 'feedback_center.dart';
 
 /// Message 的内容签名，用于判断同 key 原位更新时是否需要播放状态切换动画。
 String feedbackMessageRevision(FeedbackMessage message) {
-  final actions = message.actions
-      .map((action) => '${action.id}:${action.label}')
-      .join(',');
+  final actions = message.actions.map((action) => '${action.id}:${action.label}').join(',');
   return [
     message.tone.name,
     message.title,
@@ -114,11 +112,10 @@ class GlobalFeedbackOverlay extends StatelessWidget {
         child: Align(
           alignment: Alignment.topCenter,
           child: SingleChildScrollView(
+            clipBehavior: Clip.none,
             padding: EdgeInsets.only(top: spacing),
             child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: ContentWidth.medium.rawMaxWidth,
-              ),
+              constraints: BoxConstraints(maxWidth: ContentWidth.medium.rawMaxWidth),
               child: FeedbackAnimatedList(
                 ids: ids,
                 children: children,

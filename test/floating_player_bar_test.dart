@@ -157,6 +157,15 @@ void main() {
       expect(surface.elevated, isTrue);
       expect(surface.tint, isNull);
       expect(surface.borderColor, isNull);
+      final animatedSize = tester.widget<AnimatedSize>(
+        find
+            .ancestor(
+              of: find.byType(FloatingPlayerBar),
+              matching: find.byType(AnimatedSize),
+            )
+            .first,
+      );
+      expect(animatedSize.clipBehavior, Clip.none);
     });
 
     testWidgets('能力可用时使用原生 LiquidGlassContainer 并映射主题 token', (

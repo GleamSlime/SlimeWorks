@@ -508,8 +508,8 @@ toast 壳（已经是 v2 的 overlay 口径）、`popupMenuTheme`、theme 设置
 ### 7.3 取色禁忌
 
 - 菜单项统一走 `AppMenuItem` / `GlassMenuItem` 自带的圆角 `InkWell` 水洗层（`AppMenuStyle`），
-  弹层统一 `Clip.antiAlias` 裁剪，禁止再靠默认方形 hover 叠出越界方块灰；所有弹出菜单按钮 /
-  下拉项 / `showAppMenu` 共用同一份样式来源（`app_menu_style.dart` + `app_menu.dart`）。
+  弹层不整块裁剪以保留圆角投影，水洗层与内容各自按圆角裁剪，禁止再靠默认方形 hover 叠出越界方块灰；
+  所有弹出菜单按钮 / 下拉项 / `showAppMenu` 共用同一份样式来源（`app_menu_style.dart` + `app_menu.dart`）。
 - 全局背景图生效时，侧栏、appbar 与正文共用 `WindowGlass.globalBackgroundAlpha` 透出同一张图，
   页面不得再自绘局部背景或覆盖实心底色。
 - 菜单/浮层底色一律 `surfaceRaised.withAlpha(WindowGlass.overlayAlpha)`，

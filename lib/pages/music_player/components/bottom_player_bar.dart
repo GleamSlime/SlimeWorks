@@ -38,6 +38,8 @@ class BottomPlayerBar extends StatelessWidget {
         duration: AppMotion.slow,
         curve: AppMotion.decelerate,
         alignment: Alignment.bottomCenter,
+        // 显隐动画不裁剪玻璃播放条的投影。
+        clipBehavior: Clip.none,
         child: AnimatedSwitcher(
           duration: AppMotion.slow,
           reverseDuration: AppMotion.base,

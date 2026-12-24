@@ -9,7 +9,7 @@ import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/core/widgets/app_menu.dart';
 
 void main() {
-  testWidgets('弹出菜单统一圆角裁剪，菜单项悬停层使用胶囊圆角', (tester) async {
+  testWidgets('弹出菜单不裁剪面板阴影，菜单项悬停层使用胶囊圆角', (tester) async {
     await tester.pumpWidget(
       ScreenMetricsScope(
         designSize: const Size(520, 420),
@@ -35,6 +35,7 @@ void main() {
     final button = tester.widget<PopupMenuButton<String>>(
       find.byType(PopupMenuButton<String>),
     );
+    expect(AppMenuStyle.clipBehavior, Clip.none);
     expect(button.clipBehavior, AppMenuStyle.clipBehavior);
 
     await tester.tap(find.text('打开'));

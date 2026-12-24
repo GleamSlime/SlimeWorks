@@ -96,7 +96,7 @@ class _AppMenuItemState<T> extends PopupMenuItemState<T, AppMenuItem<T>> {
   }
 }
 
-/// 统一弹出菜单按钮：默认强制圆角裁剪，样式沿用全局 popupMenuTheme。
+/// 统一弹出菜单按钮：默认不裁剪面板阴影，菜单项水洗层自带胶囊圆角。
 class AppPopupMenuButton<T> extends StatelessWidget {
   const AppPopupMenuButton({
     super.key,
@@ -200,7 +200,7 @@ class AppPopupMenuButton<T> extends StatelessWidget {
   }
 }
 
-/// 统一右键/下拉菜单入口：补齐全局形状、颜色、内边距与圆角裁剪。
+/// 统一右键/下拉菜单入口：补齐全局形状、颜色、内边距与圆角投影。
 Future<T?> showAppMenu<T>({
   required BuildContext context,
   required RelativeRect position,

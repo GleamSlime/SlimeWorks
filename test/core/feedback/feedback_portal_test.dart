@@ -6,6 +6,7 @@ import 'package:slime_works/core/feedback/feedback_cards.dart';
 import 'package:slime_works/core/feedback/feedback_center.dart';
 import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/feedback/feedback_store.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart' show scaleW;
 
 /// 断言卡片内部关键元素与卡片中线垂直对齐。
@@ -93,6 +94,59 @@ void main() {
     expect(
       tester.getTopLeft(find.byKey(const ValueKey('content'))).dy,
       topBefore,
+    );
+  });
+
+  testWidgets('Toast 投影画在圆角玻璃裁剪层外，入场动画与浮层滚动不裁剪投影', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1200, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(buildApp());
+
+    AppFeedback.success('已保存', key: 'shadow-probe');
+    await tester.pumpAndSettle();
+    final toastId = center.toasts.single.id;
+    final card = find.byKey(ValueKey('toast-card-$toastId'));
+    expect(card, findsOneWidget);
+
+    final shadowBox = find.descendant(
+      of: card,
+      matching: find.byWidgetPredicate((widget) {
+        if (widget is! DecoratedBox) return false;
+        final decoration = widget.decoration;
+        return decoration is BoxDecoration &&
+            (decoration.boxShadow?.isNotEmpty ?? false) &&
+            decoration.borderRadius == AppTheme.metrics.radiusCard;
+      }),
+    );
+    expect(shadowBox, findsOneWidget);
+    expect(
+      find.ancestor(of: shadowBox, matching: find.byType(ClipRRect)),
+      findsNothing,
+      reason: '投影层不能被圆角 ClipRRect 包在裁剪层内',
+    );
+    expect(
+      find.descendant(of: shadowBox, matching: find.byType(ClipRRect)),
+      findsOneWidget,
+      reason: '卡片内容仍应保留圆角裁剪',
+    );
+
+    final scroll = tester.widget<SingleChildScrollView>(
+      find
+          .ancestor(of: card, matching: find.byType(SingleChildScrollView))
+          .first,
+    );
+    expect(scroll.clipBehavior, Clip.none);
+    final animatedSize = tester.widget<AnimatedSize>(
+      find.ancestor(of: card, matching: find.byType(AnimatedSize)).first,
+    );
+    expect(animatedSize.clipBehavior, Clip.none);
+    final sizeEntry = find.byKey(ValueKey('feedback-entry-size-toast:$toastId'));
+    expect(
+      find.descendant(of: sizeEntry, matching: find.byType(ClipRect)),
+      findsNothing,
+      reason: '入场尺寸动画不能用 ClipRect 裁掉投影',
     );
   });
 

@@ -375,48 +375,54 @@ class _MediaQuickActionBar extends StatelessWidget {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
     final iconSize = m.iconSize22;
-    return ClipRRect(
-      borderRadius: m.radiusPill,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: AppGlass.blurSoft, sigmaY: AppGlass.blurSoft),
-        child: Container(
-          width: math.min(kMediaCardMenuWidth, m.kSpace8 + items.length * m.kSpace56),
-          alignment: Alignment.center,
-          padding: EdgeInsets.symmetric(horizontal: m.kSpace4, vertical: m.kSpace3),
-          decoration: BoxDecoration(
-            color: s.glassPanelTint.withAlpha(100),
-            borderRadius: m.radiusPill,
-            border: Border.all(color: s.glassBorder.withAlpha(50), width: m.strokeHairline),
-            boxShadow: s.elevation(Elevation.floating),
-          ),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final item in items)
-                  Tooltip(
-                    message: item.title,
-                    waitDuration: const Duration(milliseconds: 350),
-                    child: Semantics(
-                      button: true,
-                      label: item.title,
-                      child: CupertinoButton(
-                        key: ValueKey('media-menu-quick-${item.id}'),
-                        padding: EdgeInsets.zero,
-                        minimumSize: Size(m.kSpace44, m.kSpace40),
-                        onPressed: () => onSelected(item),
-                        child: IconTheme.merge(
-                          data: IconThemeData(
-                            size: iconSize,
-                            color: item.isDestructive ? s.danger.color : s.textPrimary,
+    // 投影画在圆角裁剪层外，避免胶囊裁剪切平投影外缘。
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: m.radiusPill,
+        boxShadow: s.elevation(Elevation.floating),
+      ),
+      child: ClipRRect(
+        borderRadius: m.radiusPill,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: AppGlass.blurSoft, sigmaY: AppGlass.blurSoft),
+          child: Container(
+            width: math.min(kMediaCardMenuWidth, m.kSpace8 + items.length * m.kSpace56),
+            alignment: Alignment.center,
+            padding: EdgeInsets.symmetric(horizontal: m.kSpace4, vertical: m.kSpace3),
+            decoration: BoxDecoration(
+              color: s.glassPanelTint.withAlpha(100),
+              borderRadius: m.radiusPill,
+              border: Border.all(color: s.glassBorder.withAlpha(50), width: m.strokeHairline),
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final item in items)
+                    Tooltip(
+                      message: item.title,
+                      waitDuration: const Duration(milliseconds: 350),
+                      child: Semantics(
+                        button: true,
+                        label: item.title,
+                        child: CupertinoButton(
+                          key: ValueKey('media-menu-quick-${item.id}'),
+                          padding: EdgeInsets.zero,
+                          minimumSize: Size(m.kSpace44, m.kSpace40),
+                          onPressed: () => onSelected(item),
+                          child: IconTheme.merge(
+                            data: IconThemeData(
+                              size: iconSize,
+                              color: item.isDestructive ? s.danger.color : s.textPrimary,
+                            ),
+                            child: item.leading ?? SizedBox(width: iconSize, height: iconSize),
                           ),
-                          child: item.leading ?? SizedBox(width: iconSize, height: iconSize),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

@@ -285,6 +285,23 @@ void main() {
           favorited ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
         );
         expect(icon.color, favorited ? s.accent : s.textPrimary);
+
+        // 快捷栏投影必须在胶囊 ClipRRect 外层，避免圆角裁剪切平阴影。
+        final quickShadow = find.ancestor(
+          of: quick,
+          matching: find.byWidgetPredicate((widget) {
+            if (widget is! DecoratedBox) return false;
+            final decoration = widget.decoration;
+            return decoration is BoxDecoration &&
+                (decoration.boxShadow?.isNotEmpty ?? false) &&
+                decoration.borderRadius == AppTheme.metrics.radiusPill;
+          }),
+        );
+        expect(quickShadow, findsOneWidget);
+        expect(
+          find.descendant(of: quickShadow, matching: find.byType(ClipRRect)),
+          findsWidgets,
+        );
       }
 
       await verify(false);
@@ -426,11 +443,26 @@ void main() {
               decoration.color == s.glassPanelTint.withAlpha(100) &&
               decoration.borderRadius == m.radiusPill &&
               decoration.border ==
-                  Border.all(color: s.glassBorder.withAlpha(50), width: m.strokeHairline) &&
-              listEquals(decoration.boxShadow, s.elevation(Elevation.floating));
+                  Border.all(color: s.glassBorder.withAlpha(50), width: m.strokeHairline);
         }),
       ),
       findsOneWidget,
+    );
+    final quickShadow = find.ancestor(
+      of: _quickAction('rename'),
+      matching: find.byWidgetPredicate((widget) {
+        if (widget is! DecoratedBox) return false;
+        final decoration = widget.decoration;
+        return decoration is BoxDecoration &&
+            decoration.borderRadius == m.radiusPill &&
+            listEquals(decoration.boxShadow, s.elevation(Elevation.floating));
+      }),
+    );
+    expect(quickShadow, findsOneWidget);
+    expect(
+      find.descendant(of: quickShadow, matching: find.byType(ClipRRect)),
+      findsWidgets,
+      reason: '快捷栏胶囊裁剪层应位于投影层内部',
     );
 
     await _tapQuickAction(tester, 'rename');

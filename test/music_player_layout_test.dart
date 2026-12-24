@@ -127,6 +127,10 @@ void main() {
     expect(tester.takeException(), isNull);
     final bar = find.byKey(const ValueKey('bottom-player-bar'));
     expect(bar, findsOneWidget);
+    final animatedSize = tester.widget<AnimatedSize>(
+      find.ancestor(of: bar, matching: find.byType(AnimatedSize)).first,
+    );
+    expect(animatedSize.clipBehavior, Clip.none);
     final container = tester.widget<Container>(
       find.descendant(of: bar, matching: find.byType(Container)).first,
     );

@@ -317,6 +317,8 @@ class _FloatingPlayerBarHostState extends State<FloatingPlayerBarHost> {
         duration: AppMotion.base,
         curve: AppMotion.decelerate,
         alignment: Alignment.bottomCenter,
+        // 展开/收起动画不裁剪悬浮播放条的投影。
+        clipBehavior: Clip.none,
         child: active ? _buildBar(controller) : const SizedBox(height: 0),
       );
     });

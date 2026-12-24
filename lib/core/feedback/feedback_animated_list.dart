@@ -174,10 +174,7 @@ class _AnimatedFeedbackEntryState extends State<_AnimatedFeedbackEntry>
     curve: AppMotion.decelerate,
     reverseCurve: AppMotion.accelerate,
   );
-  late final Listenable _motion = Listenable.merge([
-    _animation,
-    _changeController,
-  ]);
+  late final Listenable _motion = Listenable.merge([_animation, _changeController]);
   bool _initialized = false;
   bool _removeScheduled = false;
 
@@ -254,7 +251,7 @@ class _AnimatedFeedbackEntryState extends State<_AnimatedFeedbackEntry>
         excluding: widget.leaving,
         child: ExcludeSemantics(
           excluding: widget.leaving,
-          child: SizeTransition(
+          child: _NoClipSizeTransition(
             key: ValueKey('feedback-entry-size-${widget.id}'),
             sizeFactor: _animation,
             alignment: Alignment.topCenter,
@@ -284,6 +281,7 @@ class _AnimatedFeedbackEntryState extends State<_AnimatedFeedbackEntry>
                   duration: reduceMotion ? Duration.zero : AppMotion.base,
                   curve: AppMotion.decelerate,
                   alignment: Alignment.topCenter,
+                  clipBehavior: Clip.none,
                   child: widget.child,
                 ),
               ),
@@ -291,6 +289,21 @@ class _AnimatedFeedbackEntryState extends State<_AnimatedFeedbackEntry>
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 保留纵向展开动画但不加 ClipRect，避免裁掉条目卡片向外扩散的阴影。
+class _NoClipSizeTransition extends SizeTransition {
+  const _NoClipSizeTransition({super.key, required super.sizeFactor, super.alignment, super.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final factor = sizeFactor.value;
+    return Align(
+      alignment: alignment ?? AlignmentDirectional.centerStart,
+      heightFactor: factor < 0 ? 0 : factor,
+      child: child,
     );
   }
 }

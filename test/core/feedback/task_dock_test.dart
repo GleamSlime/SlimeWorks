@@ -61,6 +61,14 @@ void main() {
       find.byKey(const ValueKey('task-dock-list-trigger')),
       findsOneWidget,
     );
+    final listSizes = tester.widgetList<AnimatedSize>(
+      find.ancestor(
+        of: find.byKey(const ValueKey('task-dock-list')),
+        matching: find.byType(AnimatedSize),
+      ),
+    );
+    expect(listSizes, isNotEmpty);
+    expect(listSizes.every((size) => size.clipBehavior == Clip.none), isTrue);
     expect(find.text('任务中心'), findsOneWidget);
     expect(find.text('失败项已保留，可查看日志后处理'), findsOneWidget);
     expect(find.text('任务 A'), findsOneWidget);

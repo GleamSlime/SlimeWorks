@@ -6,8 +6,8 @@ import 'app_semantics.dart';
 class AppMenuStyle {
   const AppMenuStyle._();
 
-  /// 统一裁剪到圆角轮廓内，避免悬停/选中层溢出菜单面板。
-  static const Clip clipBehavior = Clip.antiAlias;
+  /// 不在面板层裁剪，保留圆角投影；菜单项水洗层自身按胶囊圆角裁剪。
+  static const Clip clipBehavior = Clip.none;
 
   /// 菜单面板背景色。
   static Color panelColor(AppSemantic s) => s.surfaceRaised;

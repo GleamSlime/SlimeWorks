@@ -53,8 +53,7 @@ class GlassSurface extends StatelessWidget {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
     final radius = borderRadius ?? (asPanel ? m.radiusPanel : m.radiusCard);
-    final effectiveTint =
-        tint ?? (asPanel ? s.glassPanelTint : s.glassTint);
+    final effectiveTint = tint ?? (asPanel ? s.glassPanelTint : s.glassTint);
 
     // 移动端没有窗口振动层，背后也只有静态的柔彩底：真磨砂白花 GPU，还会让
     // 列表滚到面板下面时糊成一片。这里把着色提前压到画布上合成成一颗实心色，
@@ -64,48 +63,51 @@ class GlassSurface extends StatelessWidget {
       return _withEdgeHighlight(
         context,
         radius,
-        Container(
-          decoration: BoxDecoration(
-            color: Color.alphaBlend(effectiveTint, s.canvas),
-            borderRadius: radius,
-            border: Border.all(
-              color: borderColor ?? s.glassBorder,
-              width: scaleW(1),
-            ),
-            boxShadow: elevated ? s.elevation(Elevation.floating) : null,
-          ),
-          padding: padding,
-          child: child,
-        ),
-      );
-    }
-
-    return _withEdgeHighlight(
-      context,
-      radius,
-      ClipRRect(
-        borderRadius: radius,
-        clipBehavior: clipBehavior,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(
-            sigmaX: blur ?? s.glassBlur,
-            sigmaY: blur ?? s.glassBlur,
-          ),
-          child: Container(
+        _withShadow(
+          s,
+          radius,
+          elevated,
+          Container(
             decoration: BoxDecoration(
-              color: effectiveTint,
+              color: Color.alphaBlend(effectiveTint, s.canvas),
               borderRadius: radius,
-              border: Border.all(
-                color: borderColor ?? s.glassBorder,
-                width: scaleW(1),
-              ),
-              boxShadow: elevated ? s.elevation(Elevation.floating) : null,
+              border: Border.all(color: borderColor ?? s.glassBorder, width: scaleW(1)),
             ),
             padding: padding,
             child: child,
           ),
         ),
+      );
+    }
+
+    // 阴影画在裁剪层外，否则圆角 ClipRRect 会把投影连同溢出边缘一起裁掉。
+    final panel = ClipRRect(
+      borderRadius: radius,
+      clipBehavior: clipBehavior,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: blur ?? s.glassBlur, sigmaY: blur ?? s.glassBlur),
+        child: Container(
+          decoration: BoxDecoration(
+            color: effectiveTint,
+            borderRadius: radius,
+            border: Border.all(color: borderColor ?? s.glassBorder, width: scaleW(1)),
+          ),
+          padding: padding,
+          child: child,
+        ),
       ),
+    );
+    return _withEdgeHighlight(context, radius, _withShadow(s, radius, elevated, panel));
+  }
+
+  Widget _withShadow(AppSemantic s, BorderRadius radius, bool elevated, Widget panel) {
+    if (!elevated) return panel;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: s.elevation(Elevation.floating),
+      ),
+      child: panel,
     );
   }
 
@@ -116,6 +118,7 @@ class GlassSurface extends StatelessWidget {
     // 白色面板因而缩成内容大小；passthrough 在滚动页的无界高度下仍让内容自适应。
     return Stack(
       fit: StackFit.passthrough,
+      clipBehavior: Clip.none,
       children: [panel, AppCard.edgeHighlight(context, radius)],
     );
   }
@@ -139,15 +142,9 @@ class MediaGlassCard extends StatelessWidget {
     return ClipRRect(
       borderRadius: radius,
       child: BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: AppGlass.blurSoft,
-          sigmaY: AppGlass.blurSoft,
-        ),
+        filter: ImageFilter.blur(sigmaX: AppGlass.blurSoft, sigmaY: AppGlass.blurSoft),
         child: Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: m.kSpace16,
-            vertical: m.kSpace12,
-          ),
+          padding: EdgeInsets.symmetric(horizontal: m.kSpace16, vertical: m.kSpace12),
           decoration: BoxDecoration(
             color: s.onMedia.withAlpha(40),
             borderRadius: radius,
@@ -178,8 +175,7 @@ class GlassAppBar extends StatelessWidget implements PreferredSizeWidget {
   final PreferredSizeWidget? bottom;
 
   @override
-  Size get preferredSize =>
-      Size.fromHeight(scaleW(52) + (bottom?.preferredSize.height ?? 0));
+  Size get preferredSize => Size.fromHeight(scaleW(52) + (bottom?.preferredSize.height ?? 0));
 
   @override
   Widget build(BuildContext context) {
@@ -187,14 +183,13 @@ class GlassAppBar extends StatelessWidget implements PreferredSizeWidget {
     return ClipRRect(
       borderRadius: BorderRadius.zero,
       child: BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: s.glassBlur,
-          sigmaY: s.glassBlur,
-        ),
+        filter: ImageFilter.blur(sigmaX: s.glassBlur, sigmaY: s.glassBlur),
         child: Container(
           decoration: BoxDecoration(
             color: s.glassTint,
-            border: Border(bottom: BorderSide(color: s.hairline, width: AppTheme.metrics.strokeHairline)),
+            border: Border(
+              bottom: BorderSide(color: s.hairline, width: AppTheme.metrics.strokeHairline),
+            ),
           ),
           child: AppBar(
             automaticallyImplyLeading: false,
@@ -215,12 +210,7 @@ class GlassAppBar extends StatelessWidget implements PreferredSizeWidget {
 /// 浮层通用容器：把"毛玻璃 + 圆角 + 投影"这套浮层语言统一起来。
 /// 用于命令面板、悬浮工具条、下拉浮窗。
 class GlassFloat extends StatelessWidget {
-  const GlassFloat({
-    super.key,
-    required this.child,
-    this.padding,
-    this.borderRadius,
-  });
+  const GlassFloat({super.key, required this.child, this.padding, this.borderRadius});
 
   final Widget child;
   final EdgeInsetsGeometry? padding;

@@ -280,6 +280,8 @@ class _TaskDockState extends State<TaskDock> {
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
           alignment: Alignment.bottomRight,
+          // 列表展开动画不裁剪面板投影，否则玻璃面板阴影会在边缘被切平。
+          clipBehavior: Clip.none,
           child: _view == _TaskDockView.list
               ? Padding(
                   key: const ValueKey('task-dock-list'),
