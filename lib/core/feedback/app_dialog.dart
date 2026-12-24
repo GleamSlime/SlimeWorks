@@ -82,7 +82,8 @@ class AppDialog {
     required String destructiveLabel,
     String cancelLabel = '取消',
   }) {
-    final danger = AppSemantic.of(context).danger.color;
+    final semantic = AppSemantic.of(context);
+    final danger = semantic.danger.color;
     return show<bool>(
       context,
       title: title,
@@ -102,7 +103,10 @@ class AppDialog {
         ),
         Builder(
           builder: (dialogContext) => FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: danger),
+            style: FilledButton.styleFrom(
+              backgroundColor: danger,
+              foregroundColor: semantic.onStatusBadge,
+            ),
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: Text(destructiveLabel),
           ),
@@ -361,7 +365,10 @@ class _AppConfirmDialogState extends State<AppConfirmDialog> {
                   onPressed: _submitting ? null : _confirm,
                   style: color == null
                       ? null
-                      : FilledButton.styleFrom(backgroundColor: color),
+                      : FilledButton.styleFrom(
+                          backgroundColor: color,
+                          foregroundColor: s.onStatusBadge,
+                        ),
                   child: _submitting
                       ? SizedBox(
                           width: m.iconSize16,

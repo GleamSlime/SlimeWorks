@@ -532,8 +532,7 @@ class SentryLogStatsPanel extends StatelessWidget {
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: s.danger.color,
-              foregroundColor: s.accentOn,
-              shape: RoundedRectangleBorder(borderRadius: m.radiusControl),
+              foregroundColor: s.onStatusBadge,
             ),
             child: const Text('清空'),
           ),

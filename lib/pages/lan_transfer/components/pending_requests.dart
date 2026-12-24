@@ -269,7 +269,6 @@ class _PendingRequestCardState extends State<_PendingRequestCard> {
                     foregroundColor: s.danger.onContainer,
                     side: BorderSide(color: s.danger.containerBorder, width: 0.8),
                     padding: EdgeInsets.symmetric(vertical: AppTheme.metrics.kSpace10),
-                    shape: RoundedRectangleBorder(borderRadius: AppTheme.metrics.radius10),
                   ),
                   child: const Text('拒绝'),
                 ),
@@ -283,11 +282,7 @@ class _PendingRequestCardState extends State<_PendingRequestCard> {
                     widget.onAccept();
                   },
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: s.accentSolid,
-                    foregroundColor: s.accentOn,
-                    elevation: 0,
                     padding: EdgeInsets.symmetric(vertical: AppTheme.metrics.kSpace10),
-                    shape: RoundedRectangleBorder(borderRadius: AppTheme.metrics.radius10),
                   ),
                   child: const Text('接受'),
                 ),

@@ -458,7 +458,10 @@ class _OllamaSettingsTabState extends State<OllamaSettingsTab> {
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(backgroundColor: s.danger.color),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: s.danger.color,
+              foregroundColor: s.onStatusBadge,
+            ),
             child: const Text('删除'),
           ),
         ],

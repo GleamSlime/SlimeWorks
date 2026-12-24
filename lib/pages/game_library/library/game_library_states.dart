@@ -283,7 +283,10 @@ class GameSelectionBar extends StatelessWidget {
                     ),
                     SizedBox(width: m.kSpace8),
                     FilledButton.icon(
-                      style: FilledButton.styleFrom(backgroundColor: s.danger.color),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: s.danger.color,
+                        foregroundColor: s.onStatusBadge,
+                      ),
                       onPressed: onDelete,
                       icon: DrawIcon(StrokeIcons.deleteOutline, size: m.iconSize18),
                       label: const Text('批量删除'),

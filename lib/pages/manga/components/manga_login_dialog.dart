@@ -223,7 +223,6 @@ class _MangaLoginDialogState extends State<_MangaLoginDialog> {
                   onPressed: _isLoading ? null : _onLogin,
                   style: FilledButton.styleFrom(
                     padding: EdgeInsets.symmetric(vertical: metrics.kSpace14),
-                    shape: RoundedRectangleBorder(borderRadius: metrics.radius10),
                   ),
                   child: _isLoading
                       ? SizedBox(

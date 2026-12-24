@@ -1015,9 +1015,7 @@ mixin PictureScreenDialogs
               actions: [
                 TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
                 FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppSemantic.of(context).danger.color,
-                  ),
+                  style: FilledButton.styleFrom(backgroundColor: AppSemantic.of(context).danger.color, foregroundColor: AppSemantic.of(context).onStatusBadge),
                   onPressed: () async {
                     Navigator.of(context).pop();
                     await viewModel.clearLocalLibrary(
@@ -1102,9 +1100,7 @@ mixin PictureScreenDialogs
             actions: [
               TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
               FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppSemantic.of(context).danger.color,
-                ),
+                style: FilledButton.styleFrom(backgroundColor: AppSemantic.of(context).danger.color, foregroundColor: AppSemantic.of(context).onStatusBadge),
                 onPressed: () async {
                   Navigator.of(context).pop();
                   await viewModel.deleteLocalFolderSubtree(folderId);
@@ -1174,7 +1170,7 @@ mixin PictureScreenDialogs
           actions: [
             TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: AppSemantic.of(context).danger.color),
+              style: FilledButton.styleFrom(backgroundColor: AppSemantic.of(context).danger.color, foregroundColor: AppSemantic.of(context).onStatusBadge),
               onPressed: () async {
                 Navigator.of(context).pop();
                 await _deleteCollectionFolder(collectionId, folderPath);

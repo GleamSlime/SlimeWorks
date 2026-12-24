@@ -23,6 +23,11 @@ class AppUpdateActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
+    final buttonTheme = Theme.of(context).filledButtonTheme.style;
+    final buttonFill =
+        buttonTheme?.backgroundColor?.resolve(<WidgetState>{}) ?? s.accentSolid;
+    final buttonOn =
+        buttonTheme?.foregroundColor?.resolve(<WidgetState>{}) ?? s.accentOn;
     final downloading = stage == AppUpdateActionStage.downloading;
     final fraction = progress?.clamp(0.0, 1.0).toDouble();
     final label = switch (stage) {
@@ -36,10 +41,10 @@ class AppUpdateActionButton extends StatelessWidget {
       onPressed: onPressed,
       style: FilledButton.styleFrom(
         padding: EdgeInsets.zero,
-        backgroundColor: s.accentSolid,
-        foregroundColor: s.accentOn,
-        disabledBackgroundColor: s.accentSolid,
-        disabledForegroundColor: s.accentOn,
+        backgroundColor: buttonFill,
+        foregroundColor: buttonOn,
+        disabledBackgroundColor: buttonFill,
+        disabledForegroundColor: buttonOn,
       ),
       child: ClipRRect(
         borderRadius: m.radiusControl,

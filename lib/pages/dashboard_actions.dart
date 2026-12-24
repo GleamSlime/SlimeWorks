@@ -409,6 +409,7 @@ extension _DashboardActions on _DashboardScreenState {
                 FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: AppSemantic.of(context).danger.color,
+                    foregroundColor: AppSemantic.of(context).onStatusBadge,
                   ),
                   onPressed: () => Navigator.of(dialogContext).pop(true),
                   child: const Text('删除分区'),

@@ -59,6 +59,7 @@ Future<ClearLibraryDialogResult?> showClearLibraryConfirmDialog(
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: AppSemantic.of(dlgCtx).danger.color,
+              foregroundColor: AppSemantic.of(dlgCtx).onStatusBadge,
             ),
             onPressed: () => Navigator.of(
               dlgCtx,

@@ -356,7 +356,7 @@ class AppTheme {
       textTheme: _textTheme(s),
 
       // ── 按钮：四档（主/填充/文字/线框）共用同一圆角与内距，只差配色 ──
-      // 实心两档吃 accentSolid（白字要压得住），文字/线框两档吃 accent 当字色。
+      // 实心两档吃预设主按钮配色（默认 glow 底配 ink 字），文字/线框两档吃 accent 当字色。
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: _elevatedButton(solidButton, onSolidButton),
       ),
@@ -1051,7 +1051,7 @@ class ThemeMetrics {
     : // Native 圆角族：卡片 24、面板 26、浮层 28，控件与输入框走 pill。
       // 圆角小了玻璃卡会露出"贴了块不透明板子"的边界，柔彩底也托不住；
       // 明确禁止 12~16 这一段中间档。
-      radiusCard = BorderRadius.all(Radius.circular(scaleR(16))),
+      radiusCard = BorderRadius.all(Radius.circular(scaleR(24))),
       radiusPanel = BorderRadius.all(Radius.circular(scaleR(26))),
       radiusOverlay = BorderRadius.all(Radius.circular(scaleR(28))),
       radiusPill = BorderRadius.all(Radius.circular(scaleR(999))),
