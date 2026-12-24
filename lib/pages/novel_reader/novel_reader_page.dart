@@ -306,18 +306,12 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
             },
       actions: [
         ReaderMoreAction(
-          icon: DrawIcon(
-            StrokeIcons.list,
-            size: AppTheme.metrics.iconSize24,
-          ),
+          icon: DrawIcon(StrokeIcons.list, size: AppTheme.metrics.iconSize24),
           label: '章节列表',
           onTap: _showCatalogPanel,
         ),
         ReaderMoreAction(
-          icon: DrawIcon(
-            StrokeIcons.search,
-            size: AppTheme.metrics.iconSize24,
-          ),
+          icon: DrawIcon(StrokeIcons.search, size: AppTheme.metrics.iconSize24),
           label: '搜索正文',
           onTap: _showSearchPanel,
         ),
@@ -327,10 +321,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
               () => Badge(
                 isLabelVisible: annotationController.count > 0,
                 label: Text('${annotationController.count}'),
-                child: DrawIcon(
-                  StrokeIcons.bookmark,
-                  size: AppTheme.metrics.iconSize24,
-                ),
+                child: DrawIcon(StrokeIcons.bookmark, size: AppTheme.metrics.iconSize24),
               ),
             ),
             label: '书签与批注',

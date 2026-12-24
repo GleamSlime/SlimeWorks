@@ -775,8 +775,7 @@ class AsrSubtitleSection extends StatelessWidget {
               SizedBox(width: m.kSpace8),
               AnimatedButton(
                 onTap: deploying ? null : () => _deploy(context),
-                label: deploying ? '部署中…' : (ready ? '重新部署' : '一键部署'),
-                variant: AnimatedButtonVariant.secondary,
+                label: deploying ? '部署中…' : (ready ? '重新部署' : '一键部署'), variant: AnimatedButtonVariant.secondary,
               ),
             ],
           ),

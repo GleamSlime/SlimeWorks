@@ -713,10 +713,7 @@ class _FormDialog extends StatelessWidget {
                     SizedBox(height: m.kSpace16),
                     Row(
                       children: <Widget>[
-                        TextButton(
-                          onPressed: () => Navigator.of(context).pop(),
-                          child: const Text('取消'),
-                        ),
+                        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
                         const Spacer(),
                         AnimatedButton(onTap: onSubmit, label: '保存'),
                       ],

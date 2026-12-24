@@ -575,8 +575,7 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
                           child: AnimatedButton(
                             onTap: busy ? null : _parseSample,
                             label: '解析这段 HTML',
-                            variant: AnimatedButtonVariant.secondary,
-                          ),
+                            variant: AnimatedButtonVariant.secondary),
                         ),
                       ),
                     if (_parsed != null) _ParsedBlock(result: _parsed!),
@@ -604,10 +603,7 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
                       child: const Text('取消'),
                     ),
                     SizedBox(width: m.kSpace8),
-                    AnimatedButton(
-                      onTap: busy ? null : _save,
-                      label: '保存规则',
-                    ),
+                    AnimatedButton(onTap: busy ? null : _save, label: '保存规则'),
                   ],
                 ),
               ),
