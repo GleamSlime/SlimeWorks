@@ -415,11 +415,15 @@ class ReaderEdgeBackGesture extends StatefulWidget {
     required this.onBack,
     required this.fromLeft,
     this.width = 28,
+    this.enabled = true,
   });
 
   final VoidCallback onBack;
   final bool fromLeft;
   final double width;
+
+  /// 仿真翻页时关闭边缘返回手势带，避免与卷曲翻页抢占同一横向拖动。
+  final bool enabled;
 
   @override
   State<ReaderEdgeBackGesture> createState() => _ReaderEdgeBackGestureState();
@@ -437,6 +441,7 @@ class _ReaderEdgeBackGestureState extends State<ReaderEdgeBackGesture> {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.enabled) return const SizedBox.shrink();
     return SizedBox(
       width: scaleW(widget.width),
       height: double.infinity,

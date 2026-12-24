@@ -57,6 +57,30 @@ class _StubNovelLibraryViewModel extends NovelLibraryViewModel {
 }
 
 /// 在下一次 build 锁定阶段回调 onBuild，用于复现路由销毁时的同步状态写回。
+/// 从书库/详情页 push 阅读器路由，用于验证翻页手势不会误触发路由返回。
+class _ReaderRouteHost extends StatelessWidget {
+  const _ReaderRouteHost({required this.novel});
+
+  final NovelMetadata novel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: TextButton(
+          key: const ValueKey('open-reader-route'),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => NovelReaderPage(novel: novel),
+            ),
+          ),
+          child: const Text('打开阅读器'),
+        ),
+      ),
+    );
+  }
+}
+
 class _LockedSyncHost extends StatefulWidget {
   const _LockedSyncHost({super.key, required this.onBuild, required this.child});
 
@@ -1422,5 +1446,84 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pump();
     expect(find.text('progress:0.75'), findsOneWidget);
+  });
+
+  testWidgets('仿真翻页左右边缘横滑翻页且不会退出阅读器', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await MockMode.setRuntimeEnabled(true);
+    Get.reset();
+    registerPageServices();
+    final data = MockNovelData.instance;
+    final metadata = data.addFromPath('/mock/curl-edge.txt');
+    data.contents[metadata.filePath] = NovelContent(
+      novelId: metadata.id,
+      chapters: [
+        NovelChapter(
+          id: '${metadata.id}-1',
+          title: '第 1 章',
+          index: BigInt.zero,
+          content: List.generate(
+            120,
+            (i) => '第 $i 行，仿真翻页的边缘滑动应当翻页而不是退出阅读器。',
+          ).join('\n'),
+        ),
+        NovelChapter(
+          id: '${metadata.id}-2',
+          title: '第 2 章',
+          index: BigInt.one,
+          content: '第二章正文。',
+        ),
+      ],
+    );
+    final library = _StubNovelLibraryViewModel()
+      ..novels.assignAll([metadata]);
+    Get.put<NovelLibraryViewModel>(library);
+    addTearDown(() async {
+      debugDefaultTargetPlatformOverride = null;
+      Get.reset();
+      await MockMode.setRuntimeEnabled(false);
+    });
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+
+    await pumpAppPage(
+      tester,
+      _ReaderRouteHost(novel: metadata),
+      size: const Size(390, 844),
+      designSize: const Size(390, 844),
+    );
+    await tester.tap(find.byKey(const ValueKey('open-reader-route')));
+    await tester.pumpAndSettle();
+    expect(find.byType(NovelReaderPage), findsOneWidget);
+
+    final content = tester.state<ReaderContentState>(
+      find.byType(ReaderContent),
+    );
+    expect(content.pageCount, greaterThan(2));
+    expect(content.currentPage, 0);
+
+    // 右边缘 28px 内向左滑：下一页，不返回详情页
+    final forward = await tester.startGesture(const Offset(382, 420));
+    await tester.pump(const Duration(milliseconds: 16));
+    for (var i = 0; i < 10; i++) {
+      await forward.moveBy(const Offset(-18, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await forward.up();
+    await tester.pumpAndSettle();
+    expect(find.byType(NovelReaderPage), findsOneWidget);
+    expect(content.currentPage, 1);
+
+    // 左边缘向右滑：上一页，同样不退出
+    final backward = await tester.startGesture(const Offset(8, 420));
+    await tester.pump(const Duration(milliseconds: 16));
+    for (var i = 0; i < 10; i++) {
+      await backward.moveBy(const Offset(18, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await backward.up();
+    await tester.pumpAndSettle();
+    expect(find.byType(NovelReaderPage), findsOneWidget);
+    expect(content.currentPage, 0);
+    await unmountPage(tester);
   });
 }

@@ -42,6 +42,8 @@ import 'package:slime_works/pages/novel_reader/components/novel_reader_top_bar.d
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 
+part 'novel_reader_page_route_guard.dart';
+
 const Loggers _logger = Loggers(name: '阅读器');
 
 /// 书籍阅读器页面
@@ -91,6 +93,8 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   // 默认值与整排预设都收口在 AppReaderPaper（两处阅读器共用）
   Color _readerBgColor = AppReaderPaper.snow;
   bool _curlPageTurn = true;
+  bool _allowPop = false;
+  bool _leaveScheduled = false;
 
   /// 本地沉浸模式状态（替代全局 DesktopScreenProvider.mobileImmersiveMode）
   final RxBool _isImmersive = false.obs;
@@ -468,27 +472,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     if (sidebar.isExpanded.value) sidebar.closeSidebar();
   }
 
-  /// 退出阅读器：优先用所在 Navigator 出栈。
-  ///
-  /// 阅读器既可能由 GoRoute 打开，也可能被搜索页等手动 push 到根 Navigator 上；
-  /// 只用 `context.pop()` 会在后一种情况下绕过手动路由。先问 Navigator 最稳。
-  void _leaveReader(BuildContext ctx) {
-    controller.flushProgress();
-    if (widget.floatingWindow) {
-      widget.onCloseFloatingWindow?.call();
-      return;
-    }
-    final navigator = Navigator.of(ctx);
-    if (navigator.canPop()) {
-      navigator.pop();
-      return;
-    }
-    if (ctx.canPop()) {
-      ctx.pop();
-    } else {
-      ctx.go('/collection/library');
-    }
-  }
+  void _allowReaderPop() => setState(() => _allowPop = true);
 
   @override
   Widget build(BuildContext context) =>
@@ -510,6 +494,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
       });
     }
 
+    final curlActive = _isCurlPageTurnActive(context);
     final reader = ReaderPaperTheme(
       paperColor: _readerBgColor,
       child: Builder(
@@ -521,19 +506,19 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
             }
             return _handleReaderKeyEvent(event, isNarrow: isNarrow);
           },
-          child: _buildContent(context, isNarrow),
+          child: _buildContent(context, isNarrow, curlActive),
         ),
       ),
     );
-    if (!isNarrow) return reader;
-    // 移动端阅读页是顶层路由，外壳侧栏不在树上：标题点按后要能看到侧栏，
-    // 就在页面最外层补一层浮动侧栏，盖在阅读器自己的 Scaffold 之上。
-    return Stack(
-      fit: StackFit.expand,
-      children: [reader, _buildMobileSidebarOverlay()],
-    );
+    final body = !isNarrow
+        ? reader
+        : Stack(
+            fit: StackFit.expand,
+            children: [reader, _buildMobileSidebarOverlay()],
+          );
+    return _wrapCurlPopScope(context, body, curlActive);
   }
-  Widget _buildContent(BuildContext context, bool isNarrow) {
+  Widget _buildContent(BuildContext context, bool isNarrow, bool curlActive) {
     if (isNarrow) {
       // 移动端布局：Stack 覆盖层管理 AppBar / BottomBar，支持沉浸模式动画
       return Obx(() {
@@ -627,6 +612,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                     bottom: 0,
                     child: ReaderEdgeBackGesture(
                       fromLeft: true,
+                      enabled: !curlActive,
                       onBack: () => _leaveReader(context),
                     ),
                   ),
@@ -636,6 +622,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                     bottom: 0,
                     child: ReaderEdgeBackGesture(
                       fromLeft: false,
+                      enabled: !curlActive,
                       onBack: () => _leaveReader(context),
                     ),
                   ),
@@ -816,6 +803,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                     bottom: 0,
                     child: ReaderEdgeBackGesture(
                       fromLeft: true,
+                      enabled: !curlActive,
                       onBack: () => _leaveReader(context),
                     ),
                   ),
@@ -825,6 +813,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                     bottom: 0,
                     child: ReaderEdgeBackGesture(
                       fromLeft: false,
+                      enabled: !curlActive,
                       onBack: () => _leaveReader(context),
                     ),
                   ),
