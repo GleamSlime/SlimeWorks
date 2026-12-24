@@ -50,7 +50,7 @@
 | `lib/components/window/desktop_layout.dart` | 桌面/移动端双模式布局根组件，`_DesktopTopBar` 渲染顶部，`_MobileLayout` 渲染移动端 Chrome |
 | `lib/components/window/screen_chrome.dart` | `ScreenChrome` Widget——向 DesktopScreenProvider 注册当前页面的 Chrome |
 | `lib/core/viewmodels/base_page.dart` | `BasePage` / `BasePageState` 基类，所有页面继承此类 |
-| `lib/core/theme/app_theme.dart` | `AppTheme.metrics`——全局尺寸定义（禁止直接使用数字） |
+| `lib/core/theme/app_theme.dart` | `AppTheme.metrics`——全局 UI 尺寸定义；未定义时用 `scaleW()` |
 | `lib/core/theme/app_colors.dart` | `DarkColors` / `LightColors`——所有颜色常量 |
 | `lib/core/theme/app_text_styles.dart` | `AppTextStyles`——所有文字样式 |
 | `lib/core/widgets/app_pill_tab_bar.dart` | `AppPillTabBar`——全局统一胶囊页签：绑定 `TabController`/`PageController` 跟手插值指示层、点击 `AppMotion.base` 过渡、窄屏横向滚动、`disableAnimations` 兼容 |
@@ -271,3 +271,9 @@ rust/
 - macOS：`~/Library/Logs/史莱姆工坊/logs/slime_works_<日期>.log`
 - Windows：`%APPDATA%\SlimeWorks\logs\`
 - 由 `slime_logger` 按天滚动并保留 30 天。
+
+---
+
+## Agent 开发规范
+
+Agent 核心规则见仓库根目录 [`AGENTS.md`](../AGENTS.md)；专项规范索引见 [Agent 专项规范](agent/README.md)。
