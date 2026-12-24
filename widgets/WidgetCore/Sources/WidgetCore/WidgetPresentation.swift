@@ -91,14 +91,23 @@ public enum WidgetDeepLink {
         .mijiaDevice(did: did)
     }
 
+    /// macOS 使用独立 scheme，避免与 iPhone 镜像注册的同名 iOS scheme 抢占。
+    public static let scheme: String = {
+        #if os(macOS)
+        return "slimeworks-macos"
+        #else
+        return "slimeworks"
+        #endif
+    }()
+
     public var absoluteString: String { url.absoluteString }
 
     public var url: URL {
         switch self {
         case .power:
-            return URL(string: "slimeworks://widget/power")!
+            return URL(string: "\(Self.scheme)://widget/power")!
         case .mijiaOverview:
-            return URL(string: "slimeworks://widget/mijia/overview")!
+            return URL(string: "\(Self.scheme)://widget/mijia/overview")!
         case let .mijiaDevice(did):
             // 非法 did 不生成可点击的设备链接，避免把外部输入带到路由层。
             guard WidgetSnapshotBundle.isSafeDID(did) else {
@@ -106,9 +115,9 @@ public enum WidgetDeepLink {
             }
             let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
             let encodedDID = did.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
-            return URL(string: "slimeworks://widget/mijia/device?did=\(encodedDID)")!
+            return URL(string: "\(Self.scheme)://widget/mijia/device?did=\(encodedDID)")!
         case let .library(category):
-            return URL(string: "slimeworks://widget/library/\(category.rawValue)")!
+            return URL(string: "\(Self.scheme)://widget/library/\(category.rawValue)")!
         }
     }
 }

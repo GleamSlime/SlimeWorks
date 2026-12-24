@@ -67,7 +67,12 @@ final class WidgetHostBridge: NSObject {
 
   /// 冷启动与运行时共用：通道未建立时缓存，Dart 首帧后通过 initialDeepLink 取走。
   func remember(url: URL) -> Bool {
-    guard url.scheme == "slimeworks", url.host == "widget" else { return false }
+    #if os(macOS)
+    let scheme = "slimeworks-macos"
+    #else
+    let scheme = "slimeworks"
+    #endif
+    guard url.scheme == scheme, url.host == "widget" else { return false }
     let raw = url.absoluteString
     if let channel {
       channel.invokeMethod("deepLink", arguments: raw)

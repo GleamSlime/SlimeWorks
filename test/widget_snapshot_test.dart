@@ -17,6 +17,12 @@ void main() {
       );
       expect(
         WidgetDeepLink.parse(
+          Uri.parse('slimeworks-macos://widget/power'),
+        )?.location,
+        '/power-stats',
+      );
+      expect(
+        WidgetDeepLink.parse(
           Uri.parse('slimeworks://widget/mijia/overview'),
         )?.location,
         '/mijia',
@@ -34,6 +40,7 @@ void main() {
     test('拒绝任意路径、外部 scheme、缺少 did 和超长 did', () {
       final invalid = [
         'https://widget/power',
+        'slimeworks-macos://widget/other',
         'slimeworks://widget/other',
         'slimeworks://widget/power/extra',
         'slimeworks://widget/mijia/device',

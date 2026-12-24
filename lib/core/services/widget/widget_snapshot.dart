@@ -40,11 +40,12 @@ class WidgetDeepLink {
 
   final String location;
 
-  static const String _scheme = 'slimeworks';
+  /// macOS 使用独立 scheme，避免与 iPhone 镜像注册的同名 iOS scheme 冲突。
+  static const Set<String> _schemes = <String>{'slimeworks', 'slimeworks-macos'};
   static const String _host = 'widget';
 
   static WidgetDeepLink? parse(Uri uri) {
-    if (uri.scheme != _scheme ||
+    if (!_schemes.contains(uri.scheme) ||
         uri.host != _host ||
         uri.hasAuthority == false) {
       return null;

@@ -32,7 +32,7 @@
 			<string>com.gleamslime.works.widget-links</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>slimeworks</string>
+				<string>slimeworks-macos</string>
 			</array>
 		</dict>
 	</array>

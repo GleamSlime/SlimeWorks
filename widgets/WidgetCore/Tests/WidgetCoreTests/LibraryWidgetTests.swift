@@ -91,7 +91,7 @@ final class LibraryWidgetTests: XCTestCase {
             )
             XCTAssertEqual(
                 entry.deepLink.absoluteString,
-                "slimeworks://widget/library/\(category.rawValue)"
+                "\(WidgetDeepLink.scheme)://widget/library/\(category.rawValue)"
             )
         }
         XCTAssertEqual(LibraryWidgetCategory.continueReading.rawValue, "continue")

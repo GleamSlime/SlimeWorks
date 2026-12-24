@@ -122,10 +122,16 @@ final class WidgetCoreTests: XCTestCase {
     }
 
     func testDeviceDeepLinkQueryEncoding() throws {
+        let prefix = "\(WidgetDeepLink.scheme)://widget"
         let url = try XCTUnwrap(WidgetDeepLink.device(did: "plug/42 中&#?%").url)
-        XCTAssertEqual(url.absoluteString, "slimeworks://widget/mijia/device?did=plug%2F42%20%E4%B8%AD%26%23%3F%25")
-        XCTAssertEqual(WidgetDeepLink.power.absoluteString, "slimeworks://widget/power")
-        XCTAssertEqual(WidgetDeepLink.mijiaOverview.absoluteString, "slimeworks://widget/mijia/overview")
+        XCTAssertEqual(url.absoluteString, "\(prefix)/mijia/device?did=plug%2F42%20%E4%B8%AD%26%23%3F%25")
+        XCTAssertEqual(WidgetDeepLink.power.absoluteString, "\(prefix)/power")
+        XCTAssertEqual(WidgetDeepLink.mijiaOverview.absoluteString, "\(prefix)/mijia/overview")
+        #if os(macOS)
+        XCTAssertEqual(WidgetDeepLink.scheme, "slimeworks-macos")
+        #else
+        XCTAssertEqual(WidgetDeepLink.scheme, "slimeworks")
+        #endif
     }
 
     func testNodeURLsMatchDartCandidatesAndRequestContract() throws {
