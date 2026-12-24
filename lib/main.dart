@@ -2,15 +2,13 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:cupertino_ui/cupertino_ui.dart'
-    show GlobalCupertinoLocalizations;
+import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
 import 'package:slime_works/core/services/markdown_library_service.dart';
 import 'package:slime_works/core/services/ota_update_service.dart';
 import 'package:slime_works/core/services/update_check_coordinator.dart';
 import 'package:slime_works/core/widgets/ota_update_dialog.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard;
-import 'package:flutter_localizations/flutter_localizations.dart'
-    show GlobalWidgetsLocalizations;
+import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
 import 'package:get/get.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
@@ -382,9 +380,7 @@ Future<void> _postAppInit(TimeConsumptionTest desktopTest) async {
   // 异步解析 ffmpeg/ffprobe 路径：先探测系统 PATH（命中则跳过下载），
   // 未命中则触发内置模块下载。完成后将解析结果注册到 media_collection。
   if (Platform.isWindows || Platform.isMacOS) {
-    Future.wait([RustFFmpeg.resolvePath(), RustFFmpeg.resolveProbe()]).then((
-      results,
-    ) {
+    Future.wait([RustFFmpeg.resolvePath(), RustFFmpeg.resolveProbe()]).then((results) {
       // results[0] = ffmpeg 路径，results[1] = ffprobe 路径
       _registerFfmpegPaths(ffmpegPath: results[0], ffprobePath: results[1]);
     });
@@ -446,9 +442,7 @@ Future<void> _postAppInit(TimeConsumptionTest desktopTest) async {
 void _registerFfmpegPaths({String? ffmpegPath, String? ffprobePath}) {
   if (!Platform.isWindows && !Platform.isMacOS) return;
   registerFfmpegPaths(ffmpegPath: ffmpegPath, ffprobePath: ffprobePath);
-  _logger.info(
-    '[FFmpeg] 已注册到 Rust 端 | ffmpeg=$ffmpegPath | ffprobe=$ffprobePath',
-  );
+  _logger.info('[FFmpeg] 已注册到 Rust 端 | ffmpeg=$ffmpegPath | ffprobe=$ffprobePath');
 }
 
 /// 放开 HTTP 连接并发上限的全局覆盖。
@@ -471,8 +465,7 @@ class MyApp extends StatefulWidget {
   State<MyApp> createState() => _MyAppState();
 }
 
-class _MyAppState extends State<MyApp>
-    with WidgetsBindingObserver, WindowListener {
+class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListener {
   DesktopScreenProvider get desktopScreen => getIt<DesktopScreenProvider>();
   MarkdownBackupScheduler? _markdownBackupScheduler;
 
@@ -487,19 +480,15 @@ class _MyAppState extends State<MyApp>
     );
     unawaited(notifications.init().catchError((Object _) {}));
     notifications.onOpenRoute = _handleNotificationRoute;
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => notifications.flushPendingRoute(),
-    );
-    if (getIt.isRegistered<NodeSettingsService>() &&
-        getIt.isRegistered<MarkdownLibraryService>()) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => notifications.flushPendingRoute());
+    if (getIt.isRegistered<NodeSettingsService>() && getIt.isRegistered<MarkdownLibraryService>()) {
       final markdownService = getIt<MarkdownLibraryService>();
       _markdownBackupScheduler = MarkdownBackupScheduler(
         api: markdownService,
         nodes: getIt<NodeSettingsService>(),
         resetNodeGeneration: markdownService.resetGeneration,
       );
-      markdownService.onBackupConfigSaved =
-          () => _markdownBackupScheduler?.onConfigChanged();
+      markdownService.onBackupConfigSaved = () => _markdownBackupScheduler?.onConfigChanged();
       _markdownBackupScheduler!.start();
     }
     // 桌面端自动更新要靠「窗口是否聚焦」判断人是否在旁边（lifecycle 恒 resumed）
@@ -609,17 +598,11 @@ class _MyAppState extends State<MyApp>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
-    getIt<SystemNotificationService>().setAppForeground(
-      state == AppLifecycleState.resumed,
-    );
+    getIt<SystemNotificationService>().setAppForeground(state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.resumed) {
       _markdownBackupScheduler?.resume();
       if (getIt.isRegistered<WidgetSnapshotCoordinator>()) {
-        unawaited(
-          getIt<WidgetSnapshotCoordinator>().handleAppResumed().catchError(
-            (Object _) {},
-          ),
-        );
+        unawaited(getIt<WidgetSnapshotCoordinator>().handleAppResumed().catchError((Object _) {}));
       }
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
@@ -674,11 +657,9 @@ class _MyAppState extends State<MyApp>
       // 订阅强调色预设；切换后与字号/明暗一样重建 MaterialApp。
       AppTheme.accentPresetObs.value;
       return ScreenMetricsScope(
-        designSize: isDesktop
-            ? desktopScreen.isMobile.value
-                  ? const Size(375, 815)
-                  : const Size(1920, 1080)
-            : const Size(375, 815),
+        designSize: isDesktop || desktopScreen.isMobile.value
+            ? const Size(375, 815)
+            : const Size(1920, 1080),
         builder: (context, child) {
           return MaterialApp.router(
             title: desktopScreen.title.value,
@@ -726,10 +707,7 @@ class _MyAppState extends State<MyApp>
                 Widget content = FeedbackPortal(
                   taskCenter: getIt<TaskCenter>(),
                   onTaskCancel: cancelGlobalTask,
-                  child: EasyLoading.init()(
-                    context,
-                    DesktopScaffold(child: child),
-                  ),
+                  child: EasyLoading.init()(context, DesktopScaffold(child: child)),
                 );
                 if (Platform.isWindows) {
                   // 规避 Flutter Windows 无障碍桥 AXTree 失配崩溃：

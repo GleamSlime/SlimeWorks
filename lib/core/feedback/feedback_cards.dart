@@ -36,11 +36,7 @@ class FeedbackPalette {
 
 /// 全局或局部 Toast 卡片。
 class FeedbackToastCard extends StatefulWidget {
-  const FeedbackToastCard({
-    super.key,
-    required this.toast,
-    required this.center,
-  });
+  const FeedbackToastCard({super.key, required this.toast, required this.center});
 
   final FeedbackToast toast;
   final FeedbackCenter center;
@@ -80,12 +76,7 @@ class _FeedbackToastCardState extends State<FeedbackToastCard> {
         },
         child: GlassSurface(
           borderRadius: m.radiusCard,
-          padding: EdgeInsets.fromLTRB(
-            m.kSpace12,
-            m.kSpace10,
-            m.kSpace8,
-            m.kSpace10,
-          ),
+          padding: EdgeInsets.fromLTRB(m.kSpace12, m.kSpace10, m.kSpace8, m.kSpace10),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
@@ -109,15 +100,13 @@ class _FeedbackToastCardState extends State<FeedbackToastCard> {
                             ),
                         ],
                       ),
-                      style: AppTextStyles.rowTitle(context)
-                          .copyWith(fontSize: m.fontSize12),
+                      style: AppTextStyles.rowTitle(context).copyWith(fontSize: m.fontSize12),
                     ),
                     if (toast.body != null) ...[
                       SizedBox(height: m.kSpace2),
                       Text(
                         toast.body!,
-                        style: AppTextStyles.caption(context)
-                            .copyWith(color: s.textSecondary),
+                        style: AppTextStyles.caption(context).copyWith(color: s.textSecondary),
                       ),
                     ],
                   ],
@@ -167,16 +156,13 @@ class FeedbackMessageCard extends StatelessWidget {
 
     return GlassSurface(
       borderRadius: m.radiusCard,
-      padding: EdgeInsets.symmetric(
-        horizontal: m.kSpace12,
-        vertical: m.kSpace8,
-      ),
+      padding: EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace8),
       child: Row(
         mainAxisSize: MainAxisSize.min,
+        spacing: m.kSpace8,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           FeedbackStatusIcon(palette: palette),
-          SizedBox(width: m.kSpace8),
           Flexible(
             child: Column(
               key: ValueKey('message-text-${message.key}'),
@@ -192,8 +178,7 @@ class FeedbackMessageCard extends StatelessWidget {
                         message.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.rowTitle(context)
-                            .copyWith(fontSize: m.fontSize12),
+                        style: AppTextStyles.rowTitle(context).copyWith(fontSize: m.fontSize12),
                       ),
                     ),
                     if (global && message.body != null) ...[
@@ -203,8 +188,7 @@ class FeedbackMessageCard extends StatelessWidget {
                           message.body!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.caption(context)
-                              .copyWith(color: s.textSecondary),
+                          style: AppTextStyles.caption(context).copyWith(color: s.textSecondary),
                         ),
                       ),
                     ],
@@ -213,10 +197,7 @@ class FeedbackMessageCard extends StatelessWidget {
                 if (!global && message.body != null)
                   Padding(
                     padding: EdgeInsets.only(top: m.kSpace2),
-                    child: Text(
-                      message.body!,
-                      style: AppTextStyles.caption(context),
-                    ),
+                    child: Text(message.body!, style: AppTextStyles.caption(context)),
                   ),
               ],
             ),
@@ -269,11 +250,7 @@ class FeedbackStatusIcon extends StatelessWidget {
 
 /// 提示卡片内的紧凑胶囊操作按钮。
 class FeedbackCompactAction extends StatelessWidget {
-  const FeedbackCompactAction({
-    super.key,
-    required this.label,
-    required this.onTap,
-  });
+  const FeedbackCompactAction({super.key, required this.label, required this.onTap});
 
   final String label;
   final VoidCallback onTap;
@@ -291,14 +268,12 @@ class FeedbackCompactAction extends StatelessWidget {
           borderRadius: m.radiusPill,
           onTap: onTap,
           child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: m.kSpace8,
-              vertical: m.kSpace4,
-            ),
+            padding: EdgeInsets.symmetric(horizontal: m.kSpace8, vertical: m.kSpace4),
             child: Text(
               label,
-              style: AppTextStyles.caption(context)
-                  .copyWith(color: s.accentText, fontWeight: FontWeight.w600),
+              style: AppTextStyles.caption(
+                context,
+              ).copyWith(color: s.accentText, fontWeight: FontWeight.w600),
             ),
           ),
         ),
@@ -328,16 +303,9 @@ class FeedbackIconButton extends StatelessWidget {
       key: ValueKey(keyValue),
       tooltip: tooltip,
       onPressed: onTap,
-      icon: DrawIcon(
-        icon,
-        size: AppTheme.metrics.iconSize13,
-        trigger: StrokeTrigger.press,
-      ),
+      icon: DrawIcon(icon, size: AppTheme.metrics.iconSize13, trigger: StrokeTrigger.press),
       visualDensity: VisualDensity.compact,
-      constraints: BoxConstraints.tightFor(
-        width: scaleW(26),
-        height: scaleW(26),
-      ),
+      constraints: BoxConstraints.tightFor(width: scaleW(26), height: scaleW(26)),
       padding: EdgeInsets.zero,
     );
   }
@@ -364,14 +332,9 @@ class FeedbackFoldedButton extends StatelessWidget {
       style: TextButton.styleFrom(
         minimumSize: Size.zero,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        padding: EdgeInsets.symmetric(
-          horizontal: scaleW(10),
-          vertical: scaleW(4),
-        ),
+        padding: EdgeInsets.symmetric(horizontal: scaleW(10), vertical: scaleW(4)),
         backgroundColor: s.glassTint,
-        shape: RoundedRectangleBorder(
-          borderRadius: AppTheme.metrics.radiusPill,
-        ),
+        shape: RoundedRectangleBorder(borderRadius: AppTheme.metrics.radiusPill),
       ),
       child: Text('+$count $label', style: AppTextStyles.caption(context)),
     );

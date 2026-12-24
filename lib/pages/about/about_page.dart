@@ -46,35 +46,35 @@ class AboutPage extends StatelessWidget {
         body: Center(
           child: Builder(
             builder: (bodyContext) => SingleChildScrollView(
-            padding: mobileContentPadding(
-              bodyContext,
-              EdgeInsets.symmetric(
-                horizontal: AppTheme.metrics.kSpace40,
-                vertical: AppTheme.metrics.kSpace32,
+              padding: mobileContentPadding(
+                bodyContext,
+                EdgeInsets.symmetric(
+                  horizontal: AppTheme.metrics.kSpace40,
+                  vertical: AppTheme.metrics.kSpace32,
+                ),
               ),
-            ),
-            // 内层 Center 让滚动容器撑满窗口宽度，滚动条才贴着窗口右边缘；
-            // 内容宽度仍由 ConstrainedBox 限制并居中。
-            child: Center(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: ContentWidth.narrow.rawMaxWidth),
-                child: Column(
-                  children: [
-                    _buildHeader(context),
-                    SizedBox(height: AppTheme.metrics.kSpace32),
-                    _buildDescription(context),
-                    SizedBox(height: AppTheme.metrics.kSpace24),
-                    _buildVersionInfo(context),
-                    SizedBox(height: AppTheme.metrics.kSpace24),
-                    _buildUpdateSection(context),
-                    if (Platform.isIOS) OtaPatchSection(service: _otaService),
-                    SizedBox(height: AppTheme.metrics.kSpace32),
-                    _buildCopyright(context),
-                  ],
+              // 内层 Center 让滚动容器撑满窗口宽度，滚动条才贴着窗口右边缘；
+              // 内容宽度仍由 ConstrainedBox 限制并居中。
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: ContentWidth.narrow.rawMaxWidth),
+                  child: Column(
+                    children: [
+                      _buildHeader(context),
+                      SizedBox(height: AppTheme.metrics.kSpace32),
+                      _buildDescription(context),
+                      SizedBox(height: AppTheme.metrics.kSpace24),
+                      _buildVersionInfo(context),
+                      SizedBox(height: AppTheme.metrics.kSpace24),
+                      _buildUpdateSection(context),
+                      if (Platform.isIOS) OtaPatchSection(service: _otaService),
+                      SizedBox(height: AppTheme.metrics.kSpace32),
+                      _buildCopyright(context),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
           ),
         ),
       ),
@@ -100,11 +100,7 @@ class AboutPage extends StatelessWidget {
               colors: viz.lilac.gradient,
             ),
             boxShadow: [
-              BoxShadow(
-                color: s.shadowKey,
-                blurRadius: scaleW(24),
-                offset: Offset(0, scaleH(8)),
-              ),
+              BoxShadow(color: s.shadowKey, blurRadius: scaleW(24), offset: Offset(0, scaleH(8))),
             ],
           ),
           child: Center(
@@ -124,9 +120,7 @@ class AboutPage extends StatelessWidget {
           style: AppTextStyles.pageTitle(context).copyWith(letterSpacing: 1.2),
         ),
         SizedBox(height: m.kSpace4),
-        _VersionBadge(
-          label: AppInfoService.versionWithBuild,
-        ),
+        _VersionBadge(label: AppInfoService.versionWithBuild),
       ],
     );
   }
@@ -162,11 +156,7 @@ class AboutPage extends StatelessWidget {
           // 构建时间只有 GitHub Actions 打包的分发版才有（见 lib/core/build_info.dart）
           if (AppInfoService.buildTime.isNotEmpty) ...[
             Divider(height: 1, color: s.hairline),
-            _InfoRow(
-              icon: StrokeIcons.accessTime,
-              label: '构建时间',
-              value: AppInfoService.buildTime,
-            ),
+            _InfoRow(icon: StrokeIcons.accessTime, label: '构建时间', value: AppInfoService.buildTime),
           ],
         ],
       ),
@@ -187,9 +177,9 @@ class AboutPage extends StatelessWidget {
         if (!_supportsAutoUpdate)
           // 极少数未覆盖平台（如 Linux）：没有检查通道，给一个直达 GitHub 的说明
           AppCard(
-      fullWidth: true,
-      hoverable: false,
-      padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
+            fullWidth: true,
+            hoverable: false,
+            padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -227,9 +217,9 @@ class AboutPage extends StatelessWidget {
           )
         else
           AppCard(
-      fullWidth: true,
-      hoverable: false,
-      padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
+            fullWidth: true,
+            hoverable: false,
+            padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -305,11 +295,7 @@ class AboutPage extends StatelessWidget {
           children: [
             Row(
               children: [
-                DrawIcon(
-                  StrokeIcons.newReleases,
-                  size: m.iconSize16,
-                  color: s.accent,
-                ),
+                DrawIcon(StrokeIcons.newReleases, size: m.iconSize16, color: s.accent),
                 SizedBox(width: m.kSpace6),
                 Expanded(
                   child: Text(
@@ -347,12 +333,7 @@ class AboutPage extends StatelessWidget {
               children: [
                 DrawIcon(StrokeIcons.systemUpdateAlt, size: m.iconSize20, color: s.accent),
                 SizedBox(width: m.kSpace12),
-                Expanded(
-                  child: Text(
-                    '发现新版本后会弹窗提示，也可手动检查',
-                    style: AppTextStyles.body(context),
-                  ),
-                ),
+                Expanded(child: Text('发现新版本后会弹窗提示，也可手动检查', style: AppTextStyles.body(context))),
                 FilledButton.icon(
                   onPressed: checking
                       ? null
@@ -409,20 +390,12 @@ class AboutPage extends StatelessWidget {
       children: [
         Text(
           _copyright,
-          style: AppTextStyles.role(
-            context,
-            fontSize: m.fontSize12,
-            color: s.textDisabled,
-          ),
+          style: AppTextStyles.role(context, fontSize: m.fontSize12, color: s.textDisabled),
         ),
         SizedBox(height: m.kSpace4),
         Text(
           'Made with 💜 by GleamSlime',
-          style: AppTextStyles.role(
-            context,
-            fontSize: m.fontSize11,
-            color: s.textDisabled,
-          ),
+          style: AppTextStyles.role(context, fontSize: m.fontSize11, color: s.textDisabled),
         ),
       ],
     );
@@ -471,10 +444,7 @@ class _VersionBadgeState extends State<_VersionBadge> {
       onTap: _handleTap,
       child: Container(
         padding: EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace4),
-        decoration: BoxDecoration(
-          color: s.accentContainer,
-          borderRadius: m.radius8,
-        ),
+        decoration: BoxDecoration(color: s.accentContainer, borderRadius: m.radius8),
         child: Text(
           widget.label,
           style: AppTextStyles.role(
@@ -509,11 +479,7 @@ class _InfoRow extends StatelessWidget {
           Expanded(child: Text(label, style: AppTextStyles.rowTitle(context))),
           Text(
             value,
-            style: AppTextStyles.role(
-              context,
-              fontSize: m.fontSize13,
-              color: s.textSecondary,
-            ),
+            style: AppTextStyles.role(context, fontSize: m.fontSize13, color: s.textSecondary),
           ),
         ],
       ),
