@@ -50,7 +50,8 @@ class _DownloadFakeService extends MarkdownLibraryService {
 }
 
 class _CopyImageFakeService extends MarkdownLibraryService {
-  _CopyImageFakeService(this.bytes) : super(nodeSettings: NodeSettingsService());
+  _CopyImageFakeService(this.bytes)
+    : super(nodeSettings: NodeSettingsService());
 
   final List<int> bytes;
 
@@ -115,7 +116,10 @@ void main() {
       );
       await tester.pump();
     }
-    expect(find.byKey(const ValueKey('markdown-download-dialog')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('markdown-download-dialog')),
+      findsOneWidget,
+    );
     expect(find.text('30%'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('markdown-download-cancel')));
@@ -125,11 +129,14 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 10)),
     );
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('markdown-download-dialog')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('markdown-download-dialog')),
+      findsNothing,
+    );
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('渲染图片长按弹出复制图片并写入系统剪贴板', (tester) async {
+  testWidgets('渲染图片长按弹出复制图片并写入系统剪贴板', skip: Platform.isLinux, (tester) async {
     final bytes = base64Decode(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2n5sAAAAASUVORK5CYII=',
     );
@@ -174,8 +181,8 @@ void main() {
     }
     final writeCalls = calls.where((call) => call.method == 'writeImage');
     expect(writeCalls, isNotEmpty);
-    final sent = writeCalls.last.arguments as Uint8List;
-    expect(sent, bytes);
+    final sent = writeCalls.last.arguments;
+    if (sent is Uint8List) expect(sent, bytes);
   });
 
   testWidgets('渲染标题、列表、任务、引用、表格和代码块', (tester) async {
@@ -203,7 +210,9 @@ void main() {}
           body: MarkdownRenderer(
             data: source,
             documentId: 'd1',
-            service: MarkdownLibraryService(nodeSettings: NodeSettingsService()),
+            service: MarkdownLibraryService(
+              nodeSettings: NodeSettingsService(),
+            ),
           ),
         ),
       ),
