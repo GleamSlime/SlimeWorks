@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/services/node/node_actions.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/pages/collection/library/components/remote_reader_chapter_body.dart';
 
 import 'helpers/fake_node_server.dart';
@@ -355,6 +356,63 @@ void main() {
       expect(service.isNodeCircuitBreaked('node-a'), isFalse);
       expect(service.nodeConnectivity['node-a'], isTrue);
       expect(requestFor(server, 'list_novels'), isNotNull);
+    });
+
+    test('熔断+活节点：并发请求共用一次复探，解除熔断日志只记一条', () async {
+      final service = await createService();
+      final deadPort = await freeLoopbackPort();
+      mountNode(service, apiBaseUrl: 'http://127.0.0.1:$deadPort');
+      await service.checkNodeConnectivity('node-a');
+      expect(service.isNodeCircuitBreaked('node-a'), isTrue);
+      service.remoteNodes[0] = service.remoteNodes[0].copyWith(apiBaseUrl: server.baseUrl);
+      server.responder = (req) => req.action == 'ping'
+          ? FakeNodeReply.successData(<String, dynamic>{'pong': true})
+          : FakeNodeReply.successData(<dynamic>[]);
+
+      final logStart = Loggers.allLogs.length;
+      final results = await Future.wait(<Future<Map<String, dynamic>>>[
+        for (var i = 0; i < 5; i++)
+          service.callNodeAction(
+            nodeId: 'node-a',
+            action: 'list_novels',
+            params: <String, dynamic>{'page': i},
+          ),
+      ]);
+      expect(results.every((r) => r['success'] == true), isTrue);
+      expect(service.isNodeCircuitBreaked('node-a'), isFalse);
+      expect(server.requestCount(action: 'ping'), 1, reason: '并发请求共用一次复探');
+      final unlockLogs = Loggers.allLogs
+          .sublist(logStart)
+          .where((line) => line.contains('节点复探成功，已自动解除熔断'))
+          .toList();
+      expect(unlockLogs.length, 1, reason: '单次复探只记一条解除熔断日志');
+    });
+
+    test('快速探测首轮失败会复测一次，短时抖动不会误判离线', () async {
+      final service = await createService();
+      final flaky = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => flaky.close(force: true));
+      var healthy = false;
+      flaky.listen((request) async {
+        if (!healthy) {
+          Future<void>.delayed(const Duration(milliseconds: 60), () {
+            healthy = true;
+          });
+          final socket = await request.response.detachSocket(writeHeaders: false);
+          socket.destroy();
+          return;
+        }
+        request.response.headers.contentType = ContentType.json;
+        request.response.write('{"success":true,"data":{}}');
+        await request.response.close();
+      });
+      mountNode(service, apiBaseUrl: 'http://127.0.0.1:${flaky.port}');
+      await expectLater(
+        service.callNodeAction(nodeId: 'node-a', action: 'list_novels'),
+        throwsA(isA<DioException>()),
+      );
+      expect(service.isNodeCircuitBreaked('node-a'), isFalse);
+      expect(service.nodeConnectivity['node-a'], isNot(false));
     });
 
     test('401 不熔断，错误文案为授权码错误', () async {

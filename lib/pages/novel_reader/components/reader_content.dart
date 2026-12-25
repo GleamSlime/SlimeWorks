@@ -22,6 +22,7 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/core/utils/reader_annotation_render.dart';
 import 'package:slime_works/core/utils/reader_load_timing.dart';
+import 'package:slime_works/core/utils/reader_pagination_coalescer.dart';
 import 'package:slime_works/core/utils/reader_paginator.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_menu.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_curl_page_view.dart';
@@ -338,7 +339,10 @@ class ReaderContentState extends State<ReaderContent> {
       GlobalKey<ReaderCurlPageViewState>();
   late final bool _ownsScrollController;
   List<({String text, int startOffset})> _pages = const [];
-  Object? _paginationKey;
+  ReaderPaginationLayout? _paginationKey;
+  bool _paginationSettled = false;
+  final ReaderPaginationCoalescer _paginationCoalesce =
+      ReaderPaginationCoalescer();
   int _paginationChapter = -1;
   bool _paginationActive = false;
   int _pageIndex = 0;
@@ -456,6 +460,7 @@ class ReaderContentState extends State<ReaderContent> {
   @override
   void dispose() {
     _paginationGeneration++;
+    _paginationCoalesce.dispose();
     _searchScrollWorker?.dispose();
     _selectedSearchWorker?.dispose();
     _annotationWorker?.dispose();
@@ -1808,62 +1813,78 @@ class ReaderContentState extends State<ReaderContent> {
       columnWidth,
       constraints.maxHeight - padding.vertical,
     );
-    final key = (
+    final scaledFontSize = scaler.scale(style.fontSize ?? 16);
+    final key = ReaderPaginationLayout(
       chapter: chapterIndex,
-      content,
-      constraints.maxWidth,
-      constraints.maxHeight,
-      padding,
-      style,
-      scaler.scale(style.fontSize ?? 16),
-      columns,
+      text: content,
+      columns: columns,
+      width: pageSize.width,
+      height: pageSize.height,
+      fontSize: style.fontSize ?? 16,
+      lineHeight: style.height ?? 1.0,
+      textScale: scaledFontSize,
+      hasImages: paginateHtml,
     );
-    if (_paginationKey != key) {
+    final previousKey = _paginationKey;
+    if (previousKey != key) {
       // 分页本身要跑一遍文本测量，只在布局真正变化时做，不做每帧重排。
       // 无章节 TXT 的「一章」可能就是整本书（百万字符、几千页），
       // 同步跑完会卡住整帧，所以大章节改成分片分页 + 进度提示。
-      if (source.length > ReaderPaginator.asyncPaginationThreshold) {
-        if (!_paginationInProgress || _paginationPendingKey != key) {
-          _startAsyncPagination(
-            key,
-            source: source,
-            paginateHtml: paginateHtml,
-            pageSize: pageSize,
-            style: style,
-            scaler: scaler,
-            chapterIndex: chapterIndex,
-            columns: columns,
-          );
+      final deferred = previousKey != null &&
+          previousKey.sameLayoutAs(key) &&
+          !_paginationInProgress &&
+          !_paginationSettled;
+      if (deferred) {
+        // 只有视口尺寸在连续变化（窗口拖动/贴靠动画等）：等布局稳定后再重排一次。
+        _paginationCoalesce.schedule(() {
+          _paginationSettled = true;
+          if (mounted) setState(() {});
+        });
+      } else {
+        _paginationSettled = false;
+        if (source.length > ReaderPaginator.asyncPaginationThreshold) {
+          if (!_paginationInProgress || _paginationPendingKey != key) {
+            _startAsyncPagination(
+              key,
+              source: source,
+              paginateHtml: paginateHtml,
+              pageSize: pageSize,
+              style: style,
+              scaler: scaler,
+              chapterIndex: chapterIndex,
+              columns: columns,
+            );
+          }
+          return _buildPaginationLoading(context);
         }
-        return _buildPaginationLoading(context);
+        final pages = ReaderLoadTiming.measurePagination(
+          chapter: chapterIndex,
+          sourceLength: source.length,
+          html: paginateHtml,
+          async: false,
+          run: () => paginateHtml
+              ? ReaderPaginator.paginateHtmlWithOffsets(
+                  html: source,
+                  size: pageSize,
+                  style: style,
+                  scaler: scaler,
+                )
+              : ReaderPaginator.paginateWithOffsets(
+                  text: source,
+                  size: pageSize,
+                  style: style,
+                  scaler: scaler,
+                ),
+        );
+        _applyPagination(
+          key,
+          pages,
+          paginateHtml: paginateHtml,
+          chapterIndex: chapterIndex,
+          columns: columns,
+          async: false,
+        );
       }
-      final pages = ReaderLoadTiming.measurePagination(
-        chapter: chapterIndex,
-        sourceLength: source.length,
-        html: paginateHtml,
-        async: false,
-        run: () => paginateHtml
-            ? ReaderPaginator.paginateHtmlWithOffsets(
-                html: source,
-                size: pageSize,
-                style: style,
-                scaler: scaler,
-              )
-            : ReaderPaginator.paginateWithOffsets(
-                text: source,
-                size: pageSize,
-                style: style,
-                scaler: scaler,
-              ),
-      );
-      _applyPagination(
-        key,
-        pages,
-        paginateHtml: paginateHtml,
-        chapterIndex: chapterIndex,
-        columns: columns,
-        async: false,
-      );
     }
     return NotificationListener<ReaderAnnotationPointerNotification>(
       onNotification: _handleAnnotationPointer,
@@ -1952,7 +1973,7 @@ class ReaderContentState extends State<ReaderContent> {
   }
 
   void _applyPagination(
-    Object key,
+    ReaderPaginationLayout key,
     List<({String text, int startOffset})> pages, {
     required bool paginateHtml,
     required int chapterIndex,
@@ -2017,7 +2038,7 @@ class ReaderContentState extends State<ReaderContent> {
   }
 
   void _startAsyncPagination(
-    Object key, {
+    ReaderPaginationLayout key, {
     required String source,
     required bool paginateHtml,
     required Size pageSize,

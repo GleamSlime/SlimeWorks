@@ -19,6 +19,7 @@ import 'package:slime_works/core/services/reader_search_history.dart';
 import 'package:slime_works/core/services/screen_wake_lock.dart';
 import 'package:slime_works/core/utils/reader_annotation_render.dart';
 import 'package:slime_works/core/utils/reader_load_timing.dart';
+import 'package:slime_works/core/utils/reader_pagination_coalescer.dart';
 import 'package:slime_works/core/utils/reader_paginator.dart';
 import 'package:slime_works/core/utils/reader_immersive_controller.dart';
 import 'package:slime_works/core/utils/reader_keyboard.dart';
@@ -476,7 +477,10 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   double? _pendingPageFraction;
   Timer? _progressSaveTimer;
   Future<void> _progressWrites = Future<void>.value();
-  Object? _paginationKey;
+  ReaderPaginationLayout? _paginationKey;
+  bool _paginationSettled = false;
+  final ReaderPaginationCoalescer _paginationCoalesce =
+      ReaderPaginationCoalescer();
 
   /// 移动端分页正文的预处理结果，按章节内容实例缓存。
   /// 旧实现每次 build 都对整章 trim + 正则 + 视觉文本解析，几 MB 的章节
@@ -870,7 +874,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   }
 
   void _startAsyncPagination(
-    Object key, {
+    ReaderPaginationLayout key, {
     required String source,
     required bool hasImages,
     required int columns,
@@ -933,7 +937,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   );
 
   void _syncPagination(
-    Object key,
+    ReaderPaginationLayout key,
     List<({String text, int startOffset})> nextPages, {
     required bool htmlPages,
     required int columns,
@@ -1722,6 +1726,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     // 关页补存一次：用户往往读完直接退
     _persistProgress();
     _progressSaveTimer?.cancel();
+    _paginationCoalesce.dispose();
     _immersive.dispose();
     _annotationWorker?.dispose();
     _annotationJumpWorker?.dispose();
@@ -1896,7 +1901,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       color: AppReaderPaper.foregroundFor(_readerBgColor),
     );
     final source = mobileSource.source;
-    final paginationKey = (
+    final paginationKey = ReaderPaginationLayout(
       chapter: _selected,
       text: _chapterText,
       columns: columns,
@@ -1907,49 +1912,64 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       textScale: textScaler.scale(_readerFontSize),
       hasImages: hasImages,
     );
+    final previousKey = _paginationKey;
     // 分页只在排版真正变化时做：旧实现在每次 build 都重排整章，
     // 于是「翻一页」= 重新切 2600 页，翻页卡顿就是这么来的。
-    if (_paginationKey != paginationKey) {
-      if (source.length > ReaderPaginator.asyncPaginationThreshold) {
-        if (_paginationPendingKey != paginationKey) {
-          _startAsyncPagination(
-            paginationKey,
-            source: source,
-            hasImages: hasImages,
-            columns: columns,
-            viewport: viewport,
-            style: textStyle,
-            scaler: textScaler,
-          );
+    if (previousKey != paginationKey) {
+      // 只有视口尺寸在连续变化（窗口拖动/贴靠动画等）时先不重排，
+      // 等布局稳定后再统一算一次，避免每帧重复分页刷屏。
+      final deferred = previousKey != null &&
+          previousKey.sameLayoutAs(paginationKey) &&
+          !_paginationInProgress &&
+          !_paginationSettled;
+      if (deferred) {
+        _paginationCoalesce.schedule(() {
+          _paginationSettled = true;
+          if (mounted) setState(() {});
+        });
+      } else {
+        _paginationSettled = false;
+        if (source.length > ReaderPaginator.asyncPaginationThreshold) {
+          if (_paginationPendingKey != paginationKey) {
+            _startAsyncPagination(
+              paginationKey,
+              source: source,
+              hasImages: hasImages,
+              columns: columns,
+              viewport: viewport,
+              style: textStyle,
+              scaler: textScaler,
+            );
+          }
+          return _buildPaginationLoading(context);
         }
-        return _buildPaginationLoading(context);
+        final pages = ReaderLoadTiming.measurePagination(
+          chapter: _selected,
+          sourceLength: source.length,
+          html: hasImages,
+          async: false,
+          run: () => hasImages
+              ? ReaderPaginator.paginateHtmlWithOffsets(
+                  html: source,
+                  size: viewport,
+                  style: textStyle,
+                  scaler: textScaler,
+                )
+              : ReaderPaginator.paginateWithOffsets(
+                  text: source,
+                  size: viewport,
+                  style: textStyle,
+                  scaler: textScaler,
+                ),
+        );
+        _syncPagination(
+          paginationKey,
+          pages,
+          htmlPages: hasImages,
+          columns: columns,
+          async: false,
+        );
       }
-      final pages = ReaderLoadTiming.measurePagination(
-        chapter: _selected,
-        sourceLength: source.length,
-        html: hasImages,
-        async: false,
-        run: () => hasImages
-            ? ReaderPaginator.paginateHtmlWithOffsets(
-                html: source,
-                size: viewport,
-                style: textStyle,
-                scaler: textScaler,
-              )
-            : ReaderPaginator.paginateWithOffsets(
-                text: source,
-                size: viewport,
-                style: textStyle,
-                scaler: textScaler,
-              ),
-      );
-      _syncPagination(
-        paginationKey,
-        pages,
-        htmlPages: hasImages,
-        columns: columns,
-        async: false,
-      );
     } else if (_paginationInProgress) {
       return _buildPaginationLoading(context);
     }

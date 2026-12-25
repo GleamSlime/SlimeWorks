@@ -242,6 +242,10 @@ class NodeSettingsService extends GetxService
   final Map<String, Future<_ProbeResult>> _nodeBreakChecks =
       <String, Future<_ProbeResult>>{};
 
+  /// 失败后快速确认探测的在途表：同一节点并发超时共用一轮探测。
+  final Map<String, Future<_ProbeResult>> _quickProbeChecks =
+      <String, Future<_ProbeResult>>{};
+
   /// nodeId → 最近一次真正应答过的 base。
   ///
   /// 同时配了内网/外网地址时，`effectiveApiBaseUrl` 永远选内网那一个；内网常年不通
@@ -1149,10 +1153,13 @@ class NodeSettingsService extends GetxService
         }));
     trace?.end(note: '结果=$alive');
     if (alive == _ProbeResult.ok) {
-      _circuitBreakedNodes.remove(node.id);
-      nodeConnectivity[node.id] = true;
-      nodeConnectivityError[node.id] = '';
-      _logger.info('节点复探成功，已自动解除熔断: ${node.name}');
+      // 只有发起复探的那个请求负责恢复状态与日志，跟着等的并发请求不重复刷屏。
+      if (isOwner) {
+        _circuitBreakedNodes.remove(node.id);
+        nodeConnectivity[node.id] = true;
+        nodeConnectivityError[node.id] = '';
+        _logger.info('节点复探成功，已自动解除熔断: ${node.name}');
+      }
       return;
     }
     if (alive == _ProbeResult.unauthorized) {
@@ -2932,57 +2939,6 @@ class NodeSettingsService extends GetxService
       );
     } catch (_) {}
     throw error;
-  }
-
-  /// 快速探测节点是否可达（bypass 熔断检查，用于验证重试）。
-  /// 返回 true 表示节点有响应（无论业务是否成功），并把应答的那一路记成后续首选地址。
-  Future<bool> _quickProbeNode(NodeEndpoint node) async {
-    final bases = <String>{
-      if (node.lanApiBaseUrl != null && node.lanApiBaseUrl!.isNotEmpty)
-        node.lanApiBaseUrl!,
-      node.apiBaseUrl,
-    };
-    final probeUrls = <String, List<String>>{
-      for (final base in bases) base: _candidateNodeCallUrls(base),
-    };
-    final total = probeUrls.values
-        .map((l) => l.length)
-        .fold(0, (a, b) => a + b);
-    if (total == 0) return false;
-    const timeout = probeConfirmTimeout;
-    for (final entry in probeUrls.entries) {
-      for (final url in entry.value) {
-        try {
-          await _probeDio.post<dynamic>(
-            url,
-            data: <String, dynamic>{
-              'action': 'ping',
-              'params': <String, dynamic>{},
-            },
-            options: Options(
-              connectTimeout: timeout,
-              receiveTimeout: timeout,
-              sendTimeout: timeout,
-            ),
-          );
-          _nodeAnsweredBase[node.id] = _baseUrlFromNodeCallUrl(url);
-          return true;
-        } on DioException catch (e) {
-          // 只有连接层失败才算这个地址不可达，HTTP 层错误说明节点还活着
-          if (e.type != DioExceptionType.connectionTimeout &&
-              e.type != DioExceptionType.connectionError &&
-              e.type != DioExceptionType.receiveTimeout &&
-              e.type != DioExceptionType.sendTimeout) {
-            _nodeAnsweredBase[node.id] = _baseUrlFromNodeCallUrl(url);
-            return true;
-          }
-        } catch (_) {
-          // 换下一个候选地址继续探
-        }
-      }
-    }
-    _logger.info('节点已熔断: ${node.name}（请求超时且 $total 个候选地址均无响应）');
-    return false;
   }
 
   String _buildNodeCallKey(
