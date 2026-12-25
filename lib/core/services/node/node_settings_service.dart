@@ -2750,14 +2750,14 @@ class NodeSettingsService extends GetxService
     bool localLoopback = false,
   }) async {
     final secretAction = NodeActionTimeouts.isSecretWrite(action);
-    if (secretAction &&
-        !NodeUrls.isSecretTransportSafe(node.effectiveApiBaseUrl)) {
+    final resolvedBaseUrl = _baseUrlFor(node);
+    if (secretAction && !NodeUrls.isSecretTransportSafe(resolvedBaseUrl)) {
       throw const NodeInsecureTransportException();
     }
-    // 秘密请求禁止跨 base、跨协议或跨 origin 重放，只使用用户当前选定的
-    // 单一地址和精确端点；连接失败也不能把明文秘密送到历史/LAN/WAN 地址。
+    // 秘密/控制请求禁止跨 base、跨协议或跨 origin 重放，只使用当前选定的
+    // 单一地址；优先最近应答过的那一路，避免压在已失效的内网地址上超时。
     final candidateUrls = NodeActionTimeouts.preventsFallback(action)
-        ? <String>[NodeUrls.call(node.effectiveApiBaseUrl)]
+        ? <String>[NodeUrls.call(resolvedBaseUrl)]
         : _nodeCallCandidateUrls(node);
     final txBytes = _estimatePayloadBytes(requestPayload);
     // 【临时埋点】整次调用（含换地址重试、忙重试）的墙钟耗时

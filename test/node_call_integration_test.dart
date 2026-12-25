@@ -9,6 +9,7 @@ import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:slime_works/core/services/node/node_actions.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/pages/collection/library/components/remote_reader_chapter_body.dart';
@@ -362,6 +363,37 @@ void main() {
       await service.callNodeAction(nodeId: 'node-a', action: 'list_novels');
       // 一发即中：内网那一路没排在候选地址最前面
       expect(server.requests.length, before + 1);
+    });
+
+    test('禁止重放的控制指令优先走已应答的外网地址，不再先撞死的内网', () async {
+      final service = await createService();
+      final deadPort = await freeLoopbackPort();
+      mountNode(
+        service,
+        apiBaseUrl: server.baseUrl,
+        lanApiBaseUrl: 'http://127.0.0.1:$deadPort',
+      );
+      await service.checkNodeConnectivity('node-a');
+      expect(service.getNodeEffectiveBaseUrl('node-a'), server.baseUrl);
+
+      server.responder = (req) => req.action == NodeActions.subtitleTaskStart
+          ? FakeNodeReply.successData(<String, dynamic>{'task_id': 't1'})
+          : FakeNodeReply.successData(<dynamic>[]);
+      final before = server.requests.length;
+      final response = await service.callNodeAction(
+        nodeId: 'node-a',
+        action: NodeActions.subtitleTaskStart,
+        params: <String, dynamic>{'media_path': '/a.mp3'},
+      );
+      expect(response['success'], isTrue);
+      // 一发即中：不先等内网连接超时，也不跨地址重放
+      expect(server.requests.length, before + 1);
+      expect(
+        server.requests
+            .where((r) => r.action == NodeActions.subtitleTaskStart)
+            .length,
+        1,
+      );
     });
 
     test('改节点地址会作废首选：请求打到新地址而不是旧的首选', () async {
