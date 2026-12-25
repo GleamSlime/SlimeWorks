@@ -114,35 +114,20 @@ class NovelReaderViewModel extends GetxController {
   double currentChapterFraction = 0;
   int _chapterRequestId = 0;
 
-  double _computeProgress() {
-    if (chapters.isEmpty) return 0;
-    return ((currentChapterIndex.value + currentChapterFraction) /
-            chapters.length)
-        .clamp(0.0, 1.0);
-  }
-
   void _saveProgress() {
     if (chapters.isEmpty) return;
-    final progress = _computeProgress();
-    try {
-      updateReadingProgress(novelId: novel.id, progress: progress);
-    } catch (e) {
-      // 离线缓存远程书本机书库查不到记录，不能因此跳过后续节点进度同步。
-      _logger.info('[Novel UI] Failed to save local progress: $e');
-    }
-    syncNovelReadingProgress(novel.id, progress);
-    syncRemoteNovelReadingProgress(novel.id, progress);
+    saveNovelReadingProgress(
+      novel.id,
+      novelReadingProgress(currentChapterIndex.value, currentChapterFraction, chapters.length),
+      (progress) => updateReadingProgress(novelId: novel.id, progress: progress),
+    );
   }
 
   /// 退出前主动落一次当前进度，并立即冲刷远程节点进度。
   void flushProgress() {
     if (chapters.isEmpty) return;
     _saveProgress();
-    syncRemoteNovelReadingProgress(
-      novel.id,
-      _computeProgress(),
-      immediate: true,
-    );
+    syncRemoteNovelReadingProgress(novel.id, novelReadingProgress(currentChapterIndex.value, currentChapterFraction, chapters.length), immediate: true);
   }
 
   void updateChapterFraction(double fraction) {
@@ -196,7 +181,7 @@ class NovelReaderViewModel extends GetxController {
     // 退出阅读器时保存当前阅读位置，并回写已缓存书籍的本地进度元数据
     try {
       if (chapters.isNotEmpty) {
-        final progress = _computeProgress();
+        final progress = novelReadingProgress(currentChapterIndex.value, currentChapterFraction, chapters.length);
         _saveProgress();
         // 缓存书也走远程节点：退出时立即写回节点，避免最近阅读只更新在本机。
         syncRemoteNovelReadingProgress(novel.id, progress, immediate: true);

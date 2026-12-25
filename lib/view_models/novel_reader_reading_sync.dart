@@ -44,6 +44,27 @@ void syncNovelReadingProgress(String novelId, double progress) {
   });
 }
 
+/// 计算阅读器当前进度（章节索引 + 章内比例）；章节未加载时返回 0。
+double novelReadingProgress(int chapterIndex, double chapterFraction, int chapterCount) {
+  if (chapterCount <= 0) return 0;
+  return ((chapterIndex + chapterFraction) / chapterCount).clamp(0.0, 1.0);
+}
+
+/// 保存本机阅读进度并同步书库 VM 与远程节点；本机写入失败不阻断远程同步。
+void saveNovelReadingProgress(
+  String novelId,
+  double progress,
+  void Function(double progress) saveLocal,
+) {
+  try {
+    saveLocal(progress);
+  } catch (e) {
+    _logger.info('[Novel UI] Failed to save local progress: $e');
+  }
+  syncNovelReadingProgress(novelId, progress);
+  syncRemoteNovelReadingProgress(novelId, progress);
+}
+
 /// 远程书籍（含离线缓存书）的阅读进度写回节点，保证最近阅读与进度以节点
 /// 存储为准；普通本机书籍没有 `remote:` 前缀，直接忽略。
 ///
