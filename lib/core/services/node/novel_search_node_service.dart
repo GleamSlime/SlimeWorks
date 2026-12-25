@@ -26,6 +26,31 @@ extension NovelSearchNodeService on NodeSettingsService {
     return _unwrapMap(response['data']);
   }
 
+  /// 按书名模糊搜索节点完整书库（可选文件夹范围），返回与 list_novels 同结构的书籍 JSON。
+  Future<List<Map<String, dynamic>>> searchNodeNovelsByTitle(
+    NodeEndpoint node,
+    String keyword, {
+    String? folderId,
+  }) async {
+    final response = await callNodeAction(
+      nodeId: node.id,
+      action: NodeActions.searchNovelsByTitle,
+      params: <String, dynamic>{
+        'keyword': keyword,
+        'with_cover': false,
+        if (folderId != null && folderId.isNotEmpty) 'folder_id': folderId,
+      },
+      // 旧节点没有该 action 时会报未知动作，不能把整个节点判成离线
+      silent: true,
+    );
+    final data = response['data'];
+    if (data is! List) return <Map<String, dynamic>>[];
+    return data
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
+  }
+
   /// 查询节点书库搜索索引状态。
   Future<Map<String, dynamic>> getNodeNovelSearchIndexStatus(
     NodeEndpoint node,

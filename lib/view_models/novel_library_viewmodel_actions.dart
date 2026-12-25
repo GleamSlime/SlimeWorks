@@ -12,13 +12,9 @@ extension NovelLibraryActions on NovelLibraryViewModel {
     if (query.isNotEmpty && searchByContent.value) {
       results = contentSearchResults.toList();
     } else {
-      results = scopeNovelsToCurrentFolder([...novels, ...remoteNovels]);
-      if (query.isNotEmpty) {
-        final lq = query.toLowerCase();
-        results = results
-            .where((n) => n.title.toLowerCase().contains(lq))
-            .toList();
-      }
+      results = query.isNotEmpty
+          ? searchNovelsByTitle(query)
+          : scopeNovelsToCurrentFolder([...novels, ...remoteNovels]);
     }
     return _filterByTagsAndFavorites(results, filterTags, favoritesOnly).length;
   }
@@ -500,37 +496,12 @@ extension NovelLibraryActions on NovelLibraryViewModel {
     }
 
     // 搜索范围：当前文件夹（含子文件夹）；根目录（null）搜索全书库
-    final scopeFolderId = currentFolderId.value;
+    final scopeFolderId = effectiveSearchFolderId;
     final isRemoteScope =
         scopeFolderId != null && isRemoteFolderId(scopeFolderId);
-    String? scopeNodeId;
-    String? scopeRawFolderId;
-    Set<String>? remoteFolderScope;
-    bool hasNodeFolderRows = false;
-    if (isRemoteScope) {
-      final parsed = parseRemoteFolderSyntheticId(scopeFolderId);
-      scopeNodeId = parsed?.$1;
-      scopeRawFolderId = parsed?.$2;
-      hasNodeFolderRows = scopeNodeId != null &&
-          remoteFolderRows.keys.any((id) {
-            final item = parseRemoteFolderSyntheticId(id);
-            return item != null && item.$1 == scopeNodeId;
-          });
-      _ensureFolderBooksCache();
-      remoteFolderScope = scopeRawFolderId == null
-          ? <String>{}
-          : <String>{scopeRawFolderId};
-      // 节点有目录表时才按客户端子树兜底过滤；旧节点没有目录表，
-      // 新节点则已在服务端按文件夹子树过滤，此时仅做精确夹过滤即可
-      if (hasNodeFolderRows) {
-        for (final synthetic in _folderScopeIds(scopeFolderId)) {
-          final item = parseRemoteFolderSyntheticId(synthetic);
-          if (item != null && item.$1 == scopeNodeId) {
-            remoteFolderScope.add(item.$2);
-          }
-        }
-      }
-    }
+    final nodeScope = _resolveSearchNodeScope(scopeFolderId);
+    final scopeRawFolderId = nodeScope.rawFolderId;
+    final remoteFolderScope = nodeScope.remoteFolderScope;
 
     // 远程节点并行取：节点各自独立扫自己的书库，串行只会把总耗时相加
     // 文件夹内搜索只问该文件夹所属来源，不再广播到无关节点
@@ -538,7 +509,7 @@ extension NovelLibraryActions on NovelLibraryViewModel {
         ? nodeSettingsService.dataRemoteNodes
         : isRemoteScope
         ? nodeSettingsService.dataRemoteNodes
-              .where((node) => node.id == scopeNodeId)
+              .where((node) => nodeScope.nodeIds.contains(node.id))
               .toList()
         : const <NodeEndpoint>[];
     final includeLocal = !nodeSettingsService.isRemoteMode && !isRemoteScope;
@@ -689,10 +660,51 @@ extension NovelLibraryActions on NovelLibraryViewModel {
     }
   }
 
+  /// 解析搜索范围对应的远程节点与文件夹范围。
+  ///
+  /// 根目录/本机文件夹返回 `nodeIds` 为空且 `remoteFolderScope` 为 null；
+  /// 远程文件夹返回其所属节点及客户端兜底过滤集合（节点有目录表时含子树）。
+  ({Set<String> nodeIds, String? rawFolderId, Set<String>? remoteFolderScope})
+  _resolveSearchNodeScope(String? scopeFolderId) {
+    if (scopeFolderId == null || !isRemoteFolderId(scopeFolderId)) {
+      return (
+        nodeIds: const <String>{},
+        rawFolderId: null,
+        remoteFolderScope: null,
+      );
+    }
+    final parsed = parseRemoteFolderSyntheticId(scopeFolderId);
+    final nodeId = parsed?.$1;
+    final rawFolderId = parsed?.$2;
+    final hasNodeFolderRows = nodeId != null &&
+        remoteFolderRows.keys.any((id) {
+          final item = parseRemoteFolderSyntheticId(id);
+          return item != null && item.$1 == nodeId;
+        });
+    _ensureFolderBooksCache();
+    final remoteFolderScope =
+        rawFolderId == null ? <String>{} : <String>{rawFolderId};
+    // 节点有目录表时才按客户端子树兜底过滤；旧节点没有目录表，
+    // 新节点则已在服务端按文件夹子树过滤，此时仅做精确夹过滤即可
+    if (hasNodeFolderRows) {
+      for (final synthetic in _folderScopeIds(scopeFolderId)) {
+        final item = parseRemoteFolderSyntheticId(synthetic);
+        if (item != null && item.$1 == nodeId) {
+          remoteFolderScope.add(item.$2);
+        }
+      }
+    }
+    return (
+      nodeIds: nodeId == null ? const <String>{} : <String>{nodeId},
+      rawFolderId: rawFolderId,
+      remoteFolderScope: remoteFolderScope,
+    );
+  }
+
   /// 把书籍列表收窄到当前文件夹及其子树；根目录（null）保持全书库。
   /// 用于书名/全文搜索：在夹内搜索不返回夹外书籍。
   List<NovelMetadata> scopeNovelsToCurrentFolder(List<NovelMetadata> source) {
-    final fid = currentFolderId.value;
+    final fid = effectiveSearchFolderId;
     if (fid == null) return source;
     _ensureFolderBooksCache();
     final scope = _folderScopeIds(fid).toSet();

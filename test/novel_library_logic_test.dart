@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 // ignore: depend_on_referenced_packages
 import 'package:get/get.dart';
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/services/node/node_actions.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/pages/collection/library/components/library_item.dart';
@@ -27,6 +28,8 @@ import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 class _StubNodeSettingsService extends NodeSettingsService {
   List<Map<String, dynamic>> novelsPayload = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> foldersPayload = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> titleSearchPayloads = <Map<String, dynamic>>[];
+  final List<String?> titleSearchFolderIds = <String?>[];
   bool throwOnFetch = false;
 
   @override
@@ -36,6 +39,28 @@ class _StubNodeSettingsService extends NodeSettingsService {
   }) async {
     if (throwOnFetch) throw Exception('节点离线');
     return novelsPayload;
+  }
+
+  @override
+  Future<Map<String, dynamic>> callNodeAction({
+    required String nodeId,
+    required String action,
+    Map<String, dynamic> params = const {},
+    bool silent = false,
+  }) async {
+    if (action == NodeActions.searchNovelsByTitle) {
+      titleSearchFolderIds.add(params['folder_id']?.toString());
+      return <String, dynamic>{
+        'success': true,
+        'data': titleSearchPayloads,
+      };
+    }
+    return super.callNodeAction(
+      nodeId: nodeId,
+      action: action,
+      params: params,
+      silent: silent,
+    );
   }
 
   @override
@@ -1319,6 +1344,100 @@ void main() {
       vm.toggleSearchResultFormat(NovelFormat.txt.name);
       expect(vm.librarySearchResults.map((n) => n.id), ['a']);
       expect(vm.applySearchResultFilters(vm.contentSearchResults).map((n) => n.id), ['a']);
+    });
+  });
+
+  // ── 书名模糊搜索与节点侧完整书库检索 ──────────────────────────────────────
+
+  group('书名模糊搜索', () {
+    test('归一化忽略空白标点、按序子序列命中并按匹配度排序', () {
+      vm.novels.assignAll([
+        novel('fuzzy', title: '我在综漫世界混迹乐园1-837'),
+        novel('exact', title: '斗罗大陆'),
+        novel('prefix', title: '斗罗大陆外传'),
+        novel('contains', title: '续·斗罗大陆'),
+        novel('other', title: '无关之书'),
+      ]);
+
+      expect(
+        vm.searchNovelsByTitle('斗罗大陆').map((n) => n.id).toList(),
+        ['exact', 'prefix', 'contains'],
+        reason: '完全相等 > 前缀 > 连续包含，无关书名不命中',
+      );
+      expect(
+        vm.searchNovelsByTitle('综漫乐园').map((n) => n.id).toList(),
+        ['fuzzy'],
+        reason: '非连续关键词按字符顺序命中',
+      );
+      expect(
+        vm.searchNovelsByTitle(' 续·斗罗大陆 ').map((n) => n.id).toList(),
+        ['contains'],
+      );
+      expect(
+        vm.searchNovelsByTitle('乐').map((n) => n.id).toList(),
+        ['fuzzy'],
+      );
+      expect(vm.searchNovelsByTitle(' 。 '), isEmpty);
+    });
+
+    test('节点书名搜索补齐懒加载未缓存的远程书并注册远程映射', () async {
+      await mountNodeAndRefresh(
+        novels: [payload('root-book', title: '斗罗大陆')],
+      );
+      nodeService.titleSearchPayloads = [
+        payload('deep-book', title: '我在综漫世界混迹乐园1-837', folderId: 'deep'),
+        payload('root-book', title: '斗罗大陆'),
+      ];
+
+      final results = await vm.searchRemoteNovelsByTitle('综漫乐园');
+      expect(results.map((n) => n.id).toList(), ['remote:node-a:deep-book']);
+      expect(nodeService.titleSearchFolderIds.last, isNull);
+      expect(vm.getRemoteNodeId('remote:node-a:deep-book'), 'node-a');
+      expect(vm.getRemoteRawNovelId('remote:node-a:deep-book'), 'deep-book');
+      expect(
+        vm.searchNovelsByTitle('综漫乐园'),
+        isEmpty,
+        reason: '未加载进内存的远程书由节点侧结果补齐，不依赖目录懒加载',
+      );
+    });
+
+    test('远程文件夹内书名搜索带 folder_id 且按子树兜底过滤', () async {
+      await mountNodeAndRefresh(
+        novels: [payload('root-book', title: '根目录书')],
+        folders: [
+          folderRow('rtop', name: '远程夹'),
+          folderRow('rdeep', name: '远程子夹', parentId: 'rtop'),
+          folderRow('rother', name: '无关夹'),
+        ],
+      );
+      vm.currentFolderId.value = 'remote-folder:node-a:rtop';
+      nodeService.titleSearchPayloads = [
+        payload('in-top', title: '斗罗大陆一', folderId: 'rtop'),
+        payload('in-deep', title: '斗罗大陆二', folderId: 'rdeep'),
+        payload('outside', title: '斗罗大陆三', folderId: 'rother'),
+      ];
+
+      final results = await vm.searchRemoteNovelsByTitle('斗罗大陆');
+      expect(nodeService.titleSearchFolderIds.last, 'rtop');
+      expect(results.map((n) => n.id).toSet(), {
+        'remote:node-a:in-top',
+        'remote:node-a:in-deep',
+      });
+    });
+
+    test('远程模式下书名搜索排除本机书，残留本机文件夹 id 按根目录处理', () async {
+      nodeService.activeNodeId.value = 'node-a';
+      await mountNodeAndRefresh(
+        novels: [payload('r1', title: '斗罗大陆远程')],
+      );
+      vm.novels.assignAll([novel('local', title: '斗罗大陆本机')]);
+      vm.currentFolderId.value = 'local-stale-folder';
+
+      expect(
+        vm.searchNovelsByTitle('斗罗大陆').map((n) => n.id).toList(),
+        ['remote:node-a:r1'],
+        reason: '远程模式不混入本机书，失效的本机文件夹范围回退为全节点',
+      );
     });
   });
 

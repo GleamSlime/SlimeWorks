@@ -156,6 +156,7 @@ void main() {
       'search_in_novel',
       'search_all_novels',
       NodeActions.searchAllNovelsPage,
+      NodeActions.searchNovelsByTitle,
       NodeActions.ensureNovelSearchIndex,
       NodeActions.getNovelSearchIndexStatus,
     ]) {
@@ -166,6 +167,11 @@ void main() {
       expect(options.sendTimeout, Duration.zero, reason: action);
       expect(options.receiveTimeout, Duration.zero, reason: action);
     }
+    // 书名搜索 action 必须与 Rust 分发分支一致
+    expect(
+      File('rust/src/node_server/handlers.rs').readAsStringSync(),
+      contains('"${NodeActions.searchNovelsByTitle}"'),
+    );
   });
 
   test('NodeActions 不重复登记', () {

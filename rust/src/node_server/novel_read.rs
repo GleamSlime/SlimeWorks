@@ -272,6 +272,27 @@ pub fn compute_chapter_counts_blocking(params: &Value) -> Result<Value, String> 
     }))
 }
 
+/// search_novels_by_title 的阻塞实现：按书名模糊搜索全书库（或指定文件夹子树）。
+pub fn search_novels_by_title_blocking(params: &Value) -> Result<Value, String> {
+    let keyword = params["keyword"].as_str().unwrap_or("").to_string();
+    let folder_id = params["folder_id"]
+        .as_str()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let novels = novel_api::search_novels_by_title(keyword, folder_id)
+        .map_err(|e| format!("书名搜索失败: {}", e))?;
+    let folders =
+        novel_api::get_all_folders().map_err(|e| format!("获取小说文件夹失败: {}", e))?;
+    let folder_map: HashMap<_, _> = folders
+        .into_iter()
+        .map(|f| (f.id.clone(), f.name))
+        .collect();
+    let chapter_counts = load_chapter_count_map_shared();
+    let result = build_novel_list_json(novels, &folder_map, &chapter_counts, params);
+    Ok(json!(result))
+}
+
 /// search_all_novels 的阻塞实现。
 pub fn search_all_novels_blocking(keyword: String, params: &Value) -> Result<Value, String> {
     let with_cover = novels_with_cover(params);

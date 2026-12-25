@@ -254,6 +254,15 @@ class NovelLibraryViewModel extends BaseViewModel
   final sortField = 'addedAt'.obs; // 'addedAt', 'title', 'fileSize'
   final sortAscending = false.obs; // true=升序, false=降序
 
+  /// 搜索范围文件夹 id：远程模式下本机文件夹 id 已随切节点失效，按根目录处理，
+  /// 否则搜索会被夹成一个空范围。
+  String? get effectiveSearchFolderId {
+    final fid = currentFolderId.value;
+    if (fid == null) return null;
+    if (nodeSettingsService.isRemoteMode && !isRemoteFolderId(fid)) return null;
+    return fid;
+  }
+
   /// 当前文件夹名称
   String get currentFolderName {
     final fid = currentFolderId.value;
@@ -832,25 +841,7 @@ class NovelLibraryViewModel extends BaseViewModel
       if (searchByContent.value) {
         results = contentSearchResults.toList();
       } else {
-        final lq = query.toLowerCase();
-        final merged = scopeNovelsToCurrentFolder([
-          ...novels,
-          ...remoteNovels,
-        ]);
-        results =
-            merged.where((n) => n.title.toLowerCase().contains(lq)).toList()
-              ..sort((a, b) {
-                final at = a.title.toLowerCase();
-                final bt = b.title.toLowerCase();
-                int rank(String title) {
-                  if (title == lq) return 0;
-                  if (title.startsWith(lq)) return 1;
-                  return 2;
-                }
-
-                final byRank = rank(at).compareTo(rank(bt));
-                return byRank != 0 ? byRank : at.compareTo(bt);
-              });
+        results = searchNovelsByTitle(query);
       }
       results = _filterByTagsAndFavorites(results, filterTags, favoritesOnly);
       results = applySearchResultFilters(results);

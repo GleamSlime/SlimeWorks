@@ -75,6 +75,12 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
   final Set<String> _loadingBooks = {};
   final Map<String, String> _bookMatchErrors = {};
 
+  // 书名模式：节点侧完整书库命中（补齐客户端懒加载未缓存的远程书）
+  final RxList<NovelMetadata> _titleRemoteResults = <NovelMetadata>[].obs;
+  String _titleRemoteKeyword = '';
+  int _titleSearchGeneration = 0;
+  Timer? _titleRemoteDebounce;
+
   @override
   void initState() {
     super.initState();
@@ -100,6 +106,8 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
 
   @override
   void dispose() {
+    _titleRemoteDebounce?.cancel();
+    _titleSearchGeneration++;
     _controller.dispose();
     _focusNode.dispose();
     super.dispose();
@@ -111,7 +119,35 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
       // 全文搜索需要显式提交，输入过程中只回到未搜索状态。
       _contentScanned.value = false;
       _resetExpansion();
+    } else {
+      _scheduleTitleRemoteSearch(_query.value);
     }
+  }
+
+  /// 书名模糊搜索：本机/已缓存远程书即时出结果，节点完整书库结果稍后补齐。
+  void _scheduleTitleRemoteSearch(String keyword, {bool immediate = false}) {
+    _titleRemoteDebounce?.cancel();
+    _titleRemoteDebounce = null;
+    final generation = ++_titleSearchGeneration;
+    if (keyword != _titleRemoteKeyword) {
+      _titleRemoteKeyword = keyword;
+      _titleRemoteResults.clear();
+    }
+    if (keyword.isEmpty) return;
+    if (immediate) {
+      unawaited(_loadTitleRemoteResults(keyword, generation));
+    } else {
+      _titleRemoteDebounce = Timer(const Duration(milliseconds: 180), () {
+        unawaited(_loadTitleRemoteResults(keyword, generation));
+      });
+    }
+  }
+
+  Future<void> _loadTitleRemoteResults(String keyword, int generation) async {
+    final results = await _viewModel.searchRemoteNovelsByTitle(keyword);
+    if (!mounted || generation != _titleSearchGeneration) return;
+    if (_contentSearch.value || _query.value != keyword) return;
+    _titleRemoteResults.assignAll(results);
   }
 
   void _resetExpansion() {
@@ -127,7 +163,10 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
     if (keyword.isEmpty) return;
     _focusNode.unfocus();
     _viewModel.recordLibrarySearchHistory(keyword);
-    if (!_contentSearch.value) return;
+    if (!_contentSearch.value) {
+      _scheduleTitleRemoteSearch(keyword, immediate: true);
+      return;
+    }
     _resetExpansion();
     _contentScanned.value = true;
     await _viewModel.searchInContent(keyword);
@@ -135,15 +174,24 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
 
   void _switchScope(bool content) {
     if (_contentSearch.value == content) return;
+    _titleRemoteDebounce?.cancel();
+    _titleRemoteDebounce = null;
+    _titleSearchGeneration++;
     setState(() {
       _contentSearch.value = content;
       _contentScanned.value = false;
       _resetExpansion();
+      if (content) {
+        _titleRemoteKeyword = '';
+        _titleRemoteResults.clear();
+      }
     });
     // 点范围切换会让输入框失焦，切到全文后直接按现有关键词开搜，
-    // 不再要求用户重新点回输入框再敲一次回车；关键词为空时保持输入焦点。
+    // 不再要求用户重新点回输入框再敲一次回车；切回书名则补齐节点侧结果。
     if (content && _query.value.isNotEmpty) {
       unawaited(_submit());
+    } else if (!content && _query.value.isNotEmpty) {
+      _scheduleTitleRemoteSearch(_query.value, immediate: true);
     } else if (_query.value.isEmpty) {
       _focusNode.requestFocus();
     }
@@ -593,7 +641,25 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
     if (_contentSearch.value) {
       return _viewModel.contentSearchResults;
     }
-    return _viewModel.searchNovelsByTitle(_query.value);
+    final query = _query.value;
+    final merged = <String, NovelMetadata>{};
+    for (final novel in _viewModel.searchNovelsByTitle(query)) {
+      merged[novel.id] = novel;
+    }
+    for (final novel in _titleRemoteResults) {
+      merged[novel.id] = novel;
+    }
+    final results = merged.values.toList();
+    results.sort((a, b) {
+      final ar = fuzzyTitleRank(a.title, query) ?? 99;
+      final br = fuzzyTitleRank(b.title, query) ?? 99;
+      if (ar != br) return ar.compareTo(br);
+      final at = normalizeTitleForSearch(a.title);
+      final bt = normalizeTitleForSearch(b.title);
+      final byTitle = at.compareTo(bt);
+      return byTitle != 0 ? byTitle : a.id.compareTo(b.id);
+    });
+    return results;
   }
 
   /// 关键词结果叠加搜索结果页筛选条件后的展示列表。

@@ -335,6 +335,76 @@ pub fn search_in_all_novels_batched(
     Ok(all_batches)
 }
 
+/// 书名搜索归一化：小写并只保留字母/数字（含 CJK），忽略空白与标点。
+pub fn normalize_title_for_search(input: &str) -> String {
+    input
+        .chars()
+        .flat_map(char::to_lowercase)
+        .filter(|c| c.is_alphanumeric())
+        .collect()
+}
+
+/// 书名模糊匹配等级：0 完全相等、1 前缀、2 连续包含、3 按序子序列；不匹配返回 None。
+pub fn fuzzy_title_rank(title: &str, query: &str) -> Option<u8> {
+    let title_norm = normalize_title_for_search(title);
+    let query_norm = normalize_title_for_search(query);
+    if title_norm.is_empty() || query_norm.is_empty() {
+        return None;
+    }
+    if title_norm == query_norm {
+        return Some(0);
+    }
+    if title_norm.starts_with(&query_norm) {
+        return Some(1);
+    }
+    if title_norm.contains(&query_norm) {
+        return Some(2);
+    }
+    // 单字只接受连续命中，避免过宽召回
+    let query_chars: Vec<char> = query_norm.chars().collect();
+    if query_chars.len() < 2 {
+        return None;
+    }
+    let mut matched = 0usize;
+    for ch in title_norm.chars() {
+        if ch == query_chars[matched] {
+            matched += 1;
+            if matched == query_chars.len() {
+                return Some(3);
+            }
+        }
+    }
+    None
+}
+
+/// 按书名模糊搜索（全书库或指定文件夹子树），按匹配等级与归一化书名排序。
+pub fn search_novels_by_title(
+    keyword: String,
+    folder_id: Option<String>,
+) -> Result<Vec<NovelMetadata>, String> {
+    let query = keyword.trim();
+    if normalize_title_for_search(query).is_empty() {
+        return Ok(Vec::new());
+    }
+    let scope = folder_scope_ids(&folder_id)?;
+    let library = get_library().lock().map_err(|e| e.to_string())?;
+    let novels = filter_novels_by_folder(library.clone(), &scope);
+    drop(library);
+    let mut ranked: Vec<(u8, NovelMetadata)> = novels
+        .into_iter()
+        .filter_map(|novel| fuzzy_title_rank(&novel.title, query).map(|rank| (rank, novel)))
+        .collect();
+    ranked.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then_with(|| {
+                normalize_title_for_search(&a.1.title)
+                    .cmp(&normalize_title_for_search(&b.1.title))
+            })
+            .then_with(|| a.1.id.cmp(&b.1.id))
+    });
+    Ok(ranked.into_iter().map(|(_, novel)| novel).collect())
+}
+
 /// 在所有书籍中搜索关键词（批量搜索，性能优化）
 /// 返回包含关键词的书籍列表及其匹配数；`folder_id` 与批处理版本语义一致。
 /// 注意：此函数不支持取消和进度反馈，建议使用 search_in_all_novels_batched
@@ -635,6 +705,79 @@ mod tests {
             .unwrap();
         assert!(missing.is_empty());
         assert!(search_in_all_novels_batched("灯塔".to_string(), 1, Some("folder_missing".to_string()))
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn search_novels_by_title_fuzzy_ranks_and_respects_folder_scope() {
+        let _serial = lock_db_test_serial();
+        assert_db_isolated();
+        reset_library_state();
+
+        let dir = case_dir("search_title");
+        // 标题由文件名推导：覆盖精确/前缀/包含/按序子序列与归一化忽略标点
+        let exact = write_novel_txt(&dir, "斗罗大陆", "一", "二");
+        let prefix = write_novel_txt(&dir, "斗罗大陆外传", "一", "二");
+        let contains = write_novel_txt(&dir, "续·斗罗大陆", "一", "二");
+        let fuzzy = write_novel_txt(&dir, "我在综漫世界混迹乐园1-837", "一", "二");
+        let other = write_novel_txt(&dir, "无关之书", "一", "二");
+        let n_exact = add_single_novel(&exact);
+        let n_prefix = add_single_novel(&prefix);
+        let n_contains = add_single_novel(&contains);
+        let n_fuzzy = add_single_novel(&fuzzy);
+        add_single_novel(&other);
+
+        let hits = search_novels_by_title("斗罗大陆".to_string(), None).unwrap();
+        let ids: Vec<&str> = hits.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(ids[0], n_exact.id, "完全相等应排最前");
+        assert_eq!(ids[1], n_prefix.id, "前缀匹配次之");
+        assert_eq!(ids[2], n_contains.id, "连续包含排第三");
+        assert_eq!(hits.len(), 3, "无关书名不应命中");
+
+        let fuzzy_hits =
+            search_novels_by_title("综漫乐园".to_string(), None).unwrap();
+        assert_eq!(fuzzy_hits.len(), 1, "按序子序列应命中长书名");
+        assert_eq!(fuzzy_hits[0].id, n_fuzzy.id);
+
+        let normalized =
+            search_novels_by_title(" 续·斗罗大陆 ".to_string(), None).unwrap();
+        assert_eq!(normalized.len(), 1, "空白/标点应被归一化忽略");
+        assert_eq!(normalized[0].id, n_contains.id);
+
+        // 单字不走宽松子序列：'斗罗' 的任一字只在对应书名里连续出现
+        assert!(search_novels_by_title("乐".to_string(), None)
+            .unwrap()
+            .iter()
+            .any(|n| n.id == n_fuzzy.id));
+
+        // 文件夹范围：仅命中夹内子树；不存在的文件夹返回空
+        let folder = crate::api::create_folder("专题".to_string()).unwrap();
+        assert!(crate::api::move_novel_to_folder(
+            n_fuzzy.id.clone(),
+            Some(folder.id.clone())
+        )
+        .unwrap());
+        let scoped = search_novels_by_title(
+            "综漫乐园".to_string(),
+            Some(folder.id.clone()),
+        )
+        .unwrap();
+        assert_eq!(scoped.len(), 1);
+        assert_eq!(scoped[0].id, n_fuzzy.id);
+        assert!(search_novels_by_title(
+            "斗罗大陆".to_string(),
+            Some(folder.id.clone())
+        )
+        .unwrap()
+        .is_empty(), "夹内搜索不应返回夹外书籍");
+        assert!(search_novels_by_title(
+            "斗罗大陆".to_string(),
+            Some("folder_missing".to_string())
+        )
+        .unwrap()
+        .is_empty());
+        assert!(search_novels_by_title("   ".to_string(), None)
             .unwrap()
             .is_empty());
     }

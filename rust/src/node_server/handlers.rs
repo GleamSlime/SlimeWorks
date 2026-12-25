@@ -1414,6 +1414,15 @@ async fn dispatch_action_inner(
             .map_err(|e| format!("分页搜索小说任务失败: {}", e))?
         }
 
+        "search_novels_by_title" => {
+            let params = params.clone();
+            tokio::task::spawn_blocking(move || {
+                super::novel_read::search_novels_by_title_blocking(&params)
+            })
+            .await
+            .map_err(|e| format!("书名搜索任务失败: {}", e))?
+        }
+
         "get_novel_search_index_status" => {
             tokio::task::spawn_blocking(super::novel_read::get_novel_search_index_status_blocking)
                 .await

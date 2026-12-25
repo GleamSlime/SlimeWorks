@@ -1,28 +1,132 @@
 part of 'novel_library_viewmodel.dart';
 
+final RegExp _kTitleSearchAlnum = RegExp(r'[\p{L}\p{N}]', unicode: true);
+
+/// 书名搜索归一化：小写并只保留字母/数字（含 CJK），与 Rust
+/// `normalize_title_for_search` 保持同口径，忽略空白与标点。
+String normalizeTitleForSearch(String input) {
+  final buffer = StringBuffer();
+  for (final rune in input.toLowerCase().runes) {
+    final ch = String.fromCharCode(rune);
+    if (_kTitleSearchAlnum.hasMatch(ch)) {
+      buffer.write(ch);
+    }
+  }
+  return buffer.toString();
+}
+
+/// 书名模糊匹配等级：0 完全相等、1 前缀、2 连续包含、3 按序子序列；不匹配返回 null。
+int? fuzzyTitleRank(String title, String query) {
+  final queryNorm = normalizeTitleForSearch(query);
+  if (queryNorm.isEmpty) return null;
+  final titleNorm = normalizeTitleForSearch(title);
+  if (titleNorm.isEmpty) return null;
+  if (titleNorm == queryNorm) return 0;
+  if (titleNorm.startsWith(queryNorm)) return 1;
+  if (titleNorm.contains(queryNorm)) return 2;
+  final queryRunes = queryNorm.runes.toList(growable: false);
+  // 单字只接受连续命中，避免过宽召回
+  if (queryRunes.length < 2) return null;
+  var matched = 0;
+  for (final rune in titleNorm.runes) {
+    if (rune == queryRunes[matched]) {
+      matched++;
+      if (matched == queryRunes.length) return 3;
+    }
+  }
+  return null;
+}
+
 /// 搜索结果页筛选：格式、分类（文件夹/类型）与标签，与关键词组合生效。
 extension NovelLibrarySearchFilters on NovelLibraryViewModel {
-  /// 按书名搜索（不写入任何 Rx 搜索状态）。
+  /// 按书名模糊搜索已加载的书（本机 + 已缓存的远程书；不写入任何 Rx 搜索状态）。
   ///
   /// 独立搜索页用它实时出结果，避免把 [searchQuery] 写进主列表的过滤条件——
-  /// 搜索页盖在列表上时，下层网格不应跟着每次键入重建。
+  /// 搜索页盖在列表上时，下层网格不应跟着每次键入重建。远程书的完整结果由
+  /// [searchRemoteNovelsByTitle] 向节点补齐。
   List<NovelMetadata> searchNovelsByTitle(String value) {
-    final query = value.trim().toLowerCase();
-    if (query.isEmpty) return const <NovelMetadata>[];
-    final merged = scopeNovelsToCurrentFolder([...novels, ...remoteNovels]);
-    return merged.where((n) => n.title.toLowerCase().contains(query)).toList()
-      ..sort((a, b) {
-        final at = a.title.toLowerCase();
-        final bt = b.title.toLowerCase();
-        int rank(String title) {
-          if (title == query) return 0;
-          if (title.startsWith(query)) return 1;
-          return 2;
-        }
+    final query = value.trim();
+    if (normalizeTitleForSearch(query).isEmpty) {
+      return const <NovelMetadata>[];
+    }
+    final scopeFolderId = effectiveSearchFolderId;
+    final isRemoteScope =
+        scopeFolderId != null && isRemoteFolderId(scopeFolderId);
+    final source = <NovelMetadata>[
+      if (!nodeSettingsService.isRemoteMode && !isRemoteScope) ...novels,
+      ...remoteNovels,
+    ];
+    final merged = scopeNovelsToCurrentFolder(source);
+    final ranked = <({NovelMetadata novel, int rank})>[];
+    for (final novel in merged) {
+      final rank = fuzzyTitleRank(novel.title, query);
+      if (rank != null) ranked.add((novel: novel, rank: rank));
+    }
+    ranked.sort((a, b) {
+      final byRank = a.rank.compareTo(b.rank);
+      if (byRank != 0) return byRank;
+      final at = normalizeTitleForSearch(a.novel.title);
+      final bt = normalizeTitleForSearch(b.novel.title);
+      final byTitle = at.compareTo(bt);
+      return byTitle != 0 ? byTitle : a.novel.id.compareTo(b.novel.id);
+    });
+    return [for (final item in ranked) item.novel];
+  }
 
-        final byRank = rank(at).compareTo(rank(bt));
-        return byRank != 0 ? byRank : at.compareTo(bt);
-      });
+  /// 向节点查询完整书库的书名模糊命中，补齐客户端懒加载未缓存的书籍。
+  Future<List<NovelMetadata>> searchRemoteNovelsByTitle(String value) async {
+    final query = value.trim();
+    if (normalizeTitleForSearch(query).isEmpty) {
+      return const <NovelMetadata>[];
+    }
+    final scopeFolderId = effectiveSearchFolderId;
+    final isRemoteScope =
+        scopeFolderId != null && isRemoteFolderId(scopeFolderId);
+    final nodeScope = _resolveSearchNodeScope(scopeFolderId);
+    final nodes = scopeFolderId == null
+        ? nodeSettingsService.dataRemoteNodes
+        : isRemoteScope
+        ? nodeSettingsService.dataRemoteNodes
+              .where((node) => nodeScope.nodeIds.contains(node.id))
+              .toList()
+        : const <NodeEndpoint>[];
+    if (nodes.isEmpty) return const <NovelMetadata>[];
+    final folderScope = nodeScope.remoteFolderScope;
+    final merged = <String, NovelMetadata>{};
+    await Future.wait(
+      nodes.map((node) async {
+        try {
+          final payloads = await nodeSettingsService.searchNodeNovelsByTitle(
+            node,
+            query,
+            folderId: nodeScope.rawFolderId,
+          );
+          for (final payload in payloads) {
+            if (folderScope != null) {
+              final rawFolder = payload['folder_id']?.toString();
+              if (rawFolder == null || !folderScope.contains(rawFolder)) {
+                continue;
+              }
+            }
+            final rawId = (payload['id'] ?? '').toString();
+            if (rawId.isEmpty) continue;
+            final syntheticId = 'remote:${node.id}:$rawId';
+            if (merged.containsKey(syntheticId)) continue;
+            merged[syntheticId] = _buildRemoteNovelModel(
+              payload,
+              syntheticId,
+              node,
+            );
+            remoteNovelNodeId[syntheticId] = node.id;
+            remoteNovelNodeName[syntheticId] = node.name;
+            remoteNovelRawId[syntheticId] = rawId;
+          }
+        } catch (e) {
+          _logger.log('节点书名搜索失败: ${node.name} -> $e', name: '书库');
+        }
+      }),
+    );
+    return merged.values.toList();
   }
 
   /// 是否存在生效的搜索筛选条件。

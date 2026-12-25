@@ -10,6 +10,8 @@ abstract final class NodeActions {
   static const String ensureNovelFolderCovers = 'ensure_novel_folder_covers';
   /// 小说库正文分页搜索（FTS5 侧车索引，未就绪时节点自动降级扫描）。
   static const String searchAllNovelsPage = 'search_all_novels_page';
+  /// 小说库书名模糊搜索（覆盖节点完整书库，不依赖客户端懒加载的目录缓存）。
+  static const String searchNovelsByTitle = 'search_novels_by_title';
   static const String getNovelSearchIndexStatus = 'get_novel_search_index_status';
   static const String ensureNovelSearchIndex = 'ensure_novel_search_index';
   static const String listRecentNovels = 'list_recent_novels';
@@ -270,6 +272,7 @@ abstract final class NodeActionTimeouts {
     if (action == 'search_in_novel' ||
         action == 'search_all_novels' ||
         action == NodeActions.searchAllNovelsPage ||
+        action == NodeActions.searchNovelsByTitle ||
         action == NodeActions.ensureNovelSearchIndex ||
         action == NodeActions.getNovelSearchIndexStatus) {
       return Options(
