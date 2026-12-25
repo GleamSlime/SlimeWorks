@@ -493,6 +493,16 @@ def build_endpoints(state: dict, auth_digest: str) -> list[Endpoint]:
             isolate_levels=True,
         ),
         call(
+            "novel_search_title",
+            f"search_novels_by_title（书名关键词 {keyword}）",
+            "search_novels_by_title",
+            {"keyword": keyword, "with_cover": False},
+            timeout=15.0,
+            duration=2.0,
+            max_requests=600,
+            warmup=2,
+        ),
+        call(
             "novel_search_index_status",
             "get_novel_search_index_status 侧车索引状态",
             "get_novel_search_index_status",

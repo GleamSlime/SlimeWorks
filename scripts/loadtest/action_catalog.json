@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "note": "节点只读压测动作分类清单：read_only=true 且 endpoint 非空为已压测；其余 read_only 写明未覆盖原因；read_only=false 为破坏性或状态变更动作，压测禁止调用。",
-  "tested_actions": 92,
+  "tested_actions": 93,
   "http_routes": [
     [
       "health",
@@ -1478,6 +1478,12 @@
       "read_only": true,
       "module": "search",
       "endpoint": "novel_content_search",
+      "method": "POST /node/call"
+    },
+    "search_novels_by_title": {
+      "read_only": true,
+      "module": "search",
+      "endpoint": "novel_search_title",
       "method": "POST /node/call"
     },
     "set_debug_log_access": {
