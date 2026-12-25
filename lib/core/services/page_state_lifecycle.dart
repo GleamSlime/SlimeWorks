@@ -8,6 +8,11 @@ import 'package:slime_works/core/routes/role_manager.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/page_state_restoration.dart';
 
+/// 仅凭路径无法恢复的页面：进入时必须由调用方通过路由 extra 传入运行时对象，
+/// 冷启动按 location 重放会丢失 extra（例如 `/novel-reader` 缺少 NovelMetadata），
+/// 这类页面既不保存也不恢复后台快照。
+const Set<String> kNonRestorablePagePaths = {'/novel-reader'};
+
 /// 后台快照的滚动数据由各页面的 [PageStorage] 桶汇聚到这里。
 class PageStateLifecycle extends StatefulWidget {
   const PageStateLifecycle({
@@ -90,6 +95,9 @@ class PageStateLifecycleState extends State<PageStateLifecycle>
   bool get _shouldRestore => widget.enabled && !_restoredColdStart;
 
   bool _routeSupported(String location) {
+    if (kNonRestorablePagePaths.contains(Uri.tryParse(location)?.path)) {
+      return false;
+    }
     if (widget.isRouteSupported != null) {
       return widget.isRouteSupported!(location);
     }

@@ -27,20 +27,19 @@ class NovelReaderRoute extends AppRouteData with $NovelReaderRoute {
 
   @override
   Page<void> buildPage(BuildContext context, GoRouterState state) {
+    // 深链或路由恢复可能拿不到 extra；缺少书籍元数据时回退书库，避免阅读页空指针崩溃。
+    final novel = $extra;
+    final page = novel == null
+        ? const NovelLibraryPage()
+        : NovelReaderPage(novel: novel);
     if (Platform.isIOS) {
-      return AppRoutes.buildFadePage(
-        context,
-        state,
-        NovelReaderPage(novel: $extra),
-      );
+      return AppRoutes.buildFadePage(context, state, page);
     }
     return CustomTransitionPage<void>(
       key: state.pageKey,
       transitionDuration: AppRoutes.kSlowTransitionDuration,
       reverseTransitionDuration: AppRoutes.kSlowReverseTransitionDuration,
-      child: BindingWidget(
-        child: EscapeBackBoundary(child: NovelReaderPage(novel: $extra)),
-      ),
+      child: BindingWidget(child: EscapeBackBoundary(child: page)),
       transitionsBuilder: (context, animation, secondaryAnimation, child) {
         return AppPageTransitions.buildTransitions(
           context,

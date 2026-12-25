@@ -62,6 +62,64 @@ void main() {
     expect(await restoration.read(), isNull);
   });
 
+  testWidgets('冷启动不恢复需要 extra 的阅读器路由', (tester) async {
+    final restoration = PageStateRestoration();
+    await restoration.save(
+      PageStateSnapshot(location: '/novel-reader', savedAt: DateTime.now()),
+    );
+    final router = GoRouter(
+      initialLocation: '/dashboard',
+      routes: [
+        GoRoute(path: '/dashboard', builder: (_, _) => const SizedBox()),
+        GoRoute(path: '/novel-reader', builder: (_, _) => const SizedBox()),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PageStateLifecycle(
+          router: router,
+          restoration: restoration,
+          isRouteSupported: (_) => true,
+          child: Router.withConfig(config: router),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(router.state.uri.path, '/dashboard');
+    expect(await restoration.read(), isNull);
+  });
+
+  testWidgets('停留在需要 extra 的阅读器页面时后台快照不被覆盖', (tester) async {
+    final restoration = PageStateRestoration();
+    await restoration.save(
+      PageStateSnapshot(location: '/b', savedAt: DateTime.now()),
+    );
+    final router = GoRouter(
+      initialLocation: '/novel-reader',
+      routes: [
+        GoRoute(path: '/dashboard', builder: (_, _) => const SizedBox()),
+        GoRoute(path: '/b', builder: (_, _) => const SizedBox()),
+        GoRoute(path: '/novel-reader', builder: (_, _) => const SizedBox()),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PageStateLifecycle(
+          router: router,
+          restoration: restoration,
+          isRouteSupported: (_) => true,
+          child: Router.withConfig(config: router),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pumpAndSettle();
+    expect((await restoration.read())?.location, '/b');
+  });
+
   testWidgets('旧路由实例销毁不会误删当前路由的筛选 provider', (tester) async {
     final restoration = PageStateRestoration();
     final router = GoRouter(
