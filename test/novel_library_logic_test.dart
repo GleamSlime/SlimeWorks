@@ -31,12 +31,15 @@ class _StubNodeSettingsService extends NodeSettingsService {
   List<Map<String, dynamic>> titleSearchPayloads = <Map<String, dynamic>>[];
   final List<String?> titleSearchFolderIds = <String?>[];
   bool throwOnFetch = false;
+  bool throwTitleSearch = false;
+  int fetchNodeNovelsCount = 0;
 
   @override
   Future<List<Map<String, dynamic>>> fetchNodeNovels(
     NodeEndpoint node, {
     String? folderId,
   }) async {
+    fetchNodeNovelsCount++;
     if (throwOnFetch) throw Exception('节点离线');
     return novelsPayload;
   }
@@ -49,6 +52,12 @@ class _StubNodeSettingsService extends NodeSettingsService {
     bool silent = false,
   }) async {
     if (action == NodeActions.searchNovelsByTitle) {
+      if (throwTitleSearch) {
+        throw const NodeBusinessException(
+          500,
+          '不支持的动作: search_novels_by_title',
+        );
+      }
       titleSearchFolderIds.add(params['folder_id']?.toString());
       return <String, dynamic>{
         'success': true,
@@ -1423,6 +1432,30 @@ void main() {
         'remote:node-a:in-top',
         'remote:node-a:in-deep',
       });
+    });
+
+    test('旧节点不支持书名搜索 action 时退回拉取整库列表本地过滤并缓存', () async {
+      await mountNodeAndRefresh(
+        novels: [payload('root-book', title: '斗罗大陆')],
+      );
+      nodeService.throwTitleSearch = true;
+      nodeService.novelsPayload = [
+        payload('deep-book', title: '我在综漫世界混迹乐园1-837', folderId: 'deep'),
+        payload('other-book', title: '斗罗大陆'),
+      ];
+      final beforeFetch = nodeService.fetchNodeNovelsCount;
+
+      final results = await vm.searchRemoteNovelsByTitle('综漫乐园');
+      expect(results.map((n) => n.id).toList(), ['remote:node-a:deep-book']);
+      expect(nodeService.fetchNodeNovelsCount, beforeFetch + 1);
+
+      final again = await vm.searchRemoteNovelsByTitle('综漫');
+      expect(again.map((n) => n.id).toList(), ['remote:node-a:deep-book']);
+      expect(
+        nodeService.fetchNodeNovelsCount,
+        beforeFetch + 1,
+        reason: '回退整库列表在 30 秒缓存内复用，不随每次输入重复拉取',
+      );
     });
 
     test('远程模式下书名搜索排除本机书，残留本机文件夹 id 按根目录处理', () async {

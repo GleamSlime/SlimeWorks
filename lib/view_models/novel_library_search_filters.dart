@@ -112,8 +112,11 @@ extension NovelLibrarySearchFilters on NovelLibraryViewModel {
             if (rawId.isEmpty) continue;
             final syntheticId = 'remote:${node.id}:$rawId';
             if (merged.containsKey(syntheticId)) continue;
+            // 先用原始标题按同一模糊口径预过滤，避免旧节点回退整库时对每本
+            // 未命中的书都构造封面路径和模型，拖慢输入响应。
+            final rawTitle = (payload['title'] ?? '未命名书籍').toString();
+            if (fuzzyTitleRank(rawTitle, query) == null) continue;
             final novel = _buildRemoteNovelModel(payload, syntheticId, node);
-            // 兜底按同一模糊口径过滤，避免旧节点或异常 payload 混入未命中书籍
             if (fuzzyTitleRank(novel.title, query) == null) continue;
             merged[syntheticId] = novel;
             remoteNovelNodeId[syntheticId] = node.id;

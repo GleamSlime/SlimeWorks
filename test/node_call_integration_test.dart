@@ -11,6 +11,7 @@ import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/services/node/node_actions.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
+import 'package:slime_works/core/services/node/novel_search_node_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/pages/collection/library/components/remote_reader_chapter_body.dart';
@@ -413,6 +414,48 @@ void main() {
       );
       expect(service.isNodeCircuitBreaked('node-a'), isFalse);
       expect(service.nodeConnectivity['node-a'], isNot(false));
+    });
+
+    test('旧节点不支持书名搜索 action 时回退书库列表并缓存，不判节点离线', () async {
+      final service = await createService();
+      mountNode(service, apiBaseUrl: server.baseUrl);
+      server.responder = (req) {
+        if (req.action == NodeActions.searchNovelsByTitle) {
+          return FakeNodeReply.businessError(
+            '不支持的动作: search_novels_by_title',
+          );
+        }
+        if (req.action == 'list_novels') {
+          return FakeNodeReply.successData(<dynamic>[
+            <String, dynamic>{
+              'id': 'deep-book',
+              'title': '我在综漫世界混迹乐园',
+              'folder_id': 'deep',
+            },
+          ]);
+        }
+        return FakeNodeReply.successData(<String, dynamic>{});
+      };
+      final node = service.remoteNodes.first;
+
+      final first = await service.searchNodeNovelsByTitle(node, '综漫乐园');
+      expect(first.map((p) => p['id']).toList(), ['deep-book']);
+      final listCalls = server.requestCount(action: 'list_novels');
+      expect(listCalls, 1);
+      expect(service.nodeConnectivity[node.id], isNot(false));
+
+      final second = await service.searchNodeNovelsByTitle(node, '综漫');
+      expect(second.map((p) => p['id']).toList(), ['deep-book']);
+      expect(
+        server.requestCount(action: 'list_novels'),
+        listCalls,
+        reason: '回退列表缓存复用，且 60 秒内不再反复请求不支持的 action',
+      );
+      expect(
+        server.requestCount(action: NodeActions.searchNovelsByTitle),
+        1,
+        reason: '不支持标记生效后不应每次输入都重试旧节点不认识的 action',
+      );
     });
 
     test('401 不熔断，错误文案为授权码错误', () async {
