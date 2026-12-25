@@ -150,6 +150,24 @@ void main() {
     expect(nodes.nodeCallOptionsForActionForTest('get_node_info'), isNull);
   });
 
+  test('全文搜索与命中展开不设超时', () {
+    final nodes = NodeSettingsService();
+    for (final action in [
+      'search_in_novel',
+      'search_all_novels',
+      NodeActions.searchAllNovelsPage,
+      NodeActions.ensureNovelSearchIndex,
+      NodeActions.getNovelSearchIndexStatus,
+    ]) {
+      final options = nodes.nodeCallOptionsForActionForTest(action);
+      expect(options, isNotNull, reason: '$action 不应回落默认超时');
+      // 跨隧道建连与慢盘大书扫描都不可预期，三档超时全部关闭
+      expect(options!.connectTimeout, Duration.zero, reason: action);
+      expect(options.sendTimeout, Duration.zero, reason: action);
+      expect(options.receiveTimeout, Duration.zero, reason: action);
+    }
+  });
+
   test('NodeActions 不重复登记', () {
     expect(NodeActions.mediaPilot.toSet(), hasLength(NodeActions.mediaPilot.length));
   });

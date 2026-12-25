@@ -264,13 +264,18 @@ abstract final class NodeActionTimeouts {
         receiveTimeout: const Duration(seconds: 30),
       );
     }
-    // 全文搜索：节点要解压 EPUB 并逐章扫描，慢盘/大书上远超默认 12s。
+    // 全文搜索（含展开结果取命中章节）：节点要解压 EPUB 并逐章扫描，慢盘/大书上
+    // 远超默认 12s；跨公网/隧道建连也可能超过默认 3s，这里连接、发送与接收都不设上限。
+    // Dio 需要显式 Duration.zero 才能覆盖 BaseOptions 默认值（传 null 会继续继承）。
     if (action == 'search_in_novel' ||
         action == 'search_all_novels' ||
-        action == 'search_all_novels_page') {
+        action == NodeActions.searchAllNovelsPage ||
+        action == NodeActions.ensureNovelSearchIndex ||
+        action == NodeActions.getNovelSearchIndexStatus) {
       return Options(
-        sendTimeout: const Duration(seconds: 30),
-        receiveTimeout: const Duration(seconds: 90),
+        connectTimeout: Duration.zero,
+        sendTimeout: Duration.zero,
+        receiveTimeout: Duration.zero,
       );
     }
     if (action == NodeActions.ensureNovelFolderCovers) {

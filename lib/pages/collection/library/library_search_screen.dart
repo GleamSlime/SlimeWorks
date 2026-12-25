@@ -140,6 +140,13 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
       _contentScanned.value = false;
       _resetExpansion();
     });
+    // 点范围切换会让输入框失焦，切到全文后直接按现有关键词开搜，
+    // 不再要求用户重新点回输入框再敲一次回车；关键词为空时保持输入焦点。
+    if (content && _query.value.isNotEmpty) {
+      unawaited(_submit());
+    } else if (_query.value.isEmpty) {
+      _focusNode.requestFocus();
+    }
   }
 
   Future<List<LibrarySearchBookMatch>> _fetchBookMatches(
@@ -311,12 +318,16 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
                         Obx(() {
                           final results = _results;
                           final count = results.length;
-                          if (_query.value.isEmpty) {
+                          final searching = _viewModel.isSearching.value;
+                          // 全文模式未搜索/搜索中不展示计数，避免把未开始搜索误显示成「找到 0 本」
+                          if (_query.value.isEmpty ||
+                              (_contentSearch.value &&
+                                  (!_contentScanned.value || searching))) {
                             return const SizedBox.shrink();
                           }
                           final showExpand = _contentSearch.value &&
                               _contentScanned.value &&
-                              !_viewModel.isSearching.value &&
+                              !searching &&
                               results.isNotEmpty;
                           final allExpanded = showExpand &&
                               results.every(

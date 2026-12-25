@@ -343,7 +343,10 @@ pub fn search_novels_page(
 
     let degraded_reason: String;
     if let Some(ctx) = ready_ctx {
-        if !keyword_indexable {
+        if ctx.indexed_books == 0 {
+            // 空索引（书库为空时构建过）会永远返回 0 命中；降到扫描保证有书就能搜到
+            degraded_reason = "index_empty".to_string();
+        } else if !keyword_indexable {
             degraded_reason = "keyword_not_indexable".to_string();
         } else {
             match search_index_novels_page(
@@ -673,7 +676,7 @@ pub(crate) fn legacy_index_search_ids(
     folder_id: &Option<String>,
 ) -> Option<Vec<String>> {
     let ctx = search_index::ready_query_context()?;
-    if !ctx.dirty_ids.is_empty() {
+    if ctx.indexed_books == 0 || !ctx.dirty_ids.is_empty() {
         return None;
     }
     if !crate::search_index::tokenizer::is_indexable_keyword(keyword) {

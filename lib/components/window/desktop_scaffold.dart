@@ -478,7 +478,10 @@ class DesktopTopBar extends StatelessWidget {
                         Row(
                           spacing: AppTheme.metrics.kSpace12,
                           mainAxisSize: MainAxisSize.min,
-                          children: chrome.actions,
+                          // 反馈铃铛由全局顶栏统一渲染，页面自带的同类入口在这里剔除，避免出现两个
+                          children: chrome.actions
+                              .where((widget) => widget is! FeedbackBell)
+                              .toList(growable: false),
                         ),
                       if (chrome.hasToolbar)
                         Flexible(
@@ -537,7 +540,10 @@ class DesktopTopBar extends StatelessWidget {
               Row(
                 spacing: AppTheme.metrics.kSpace12,
                 mainAxisSize: MainAxisSize.min,
-                children: chrome.actions,
+                // 同顶栏：全局铃铛已在下方追加，剔除页面重复入口
+                children: chrome.actions
+                    .where((widget) => widget is! FeedbackBell)
+                    .toList(growable: false),
               ),
             if (chrome.hasToolbar)
               Flexible(
