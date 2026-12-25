@@ -151,23 +151,9 @@ fn read_node_json(path: &Path) -> Result<Option<Value>, String> {
 }
 
 fn write_node_json(path: &Path, value: &Value) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("创建节点配置目录 {} 失败: {}", parent.display(), e))?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    let text = serde_json::to_vec_pretty(value).map_err(|e| format!("序列化节点配置失败: {}", e))?;
-    fs::write(&tmp, text)
-        .map_err(|e| format!("写入临时节点配置 {} 失败: {}", tmp.display(), e))?;
-    // Windows 不允许 rename 覆盖已有文件；先删目标只影响替换瞬间，临时文件
-    // 始终是完整 JSON，崩溃后也能从 tmp 人工恢复，不会写坏原配置。
-    #[cfg(windows)]
-    if path.exists() {
-        let _ = fs::remove_file(path);
-    }
-    fs::rename(&tmp, path)
-        .map_err(|e| format!("替换节点配置 {} 失败: {}", path.display(), e))?;
-    Ok(())
+    let text = serde_json::to_vec_pretty(value)
+        .map_err(|e| format!("序列化节点配置失败: {}", e))?;
+    super::atomic_file::write_bytes(path, &text)
 }
 
 fn load_saved_node_config(module: &str) -> Option<Value> {
@@ -495,6 +481,21 @@ pub async fn dispatch_action(
     match guarded {
         Ok(result) => result,
         Err(message) => Err(message),
+    }
+}
+
+/// 带写操作幂等保护的分发入口：`operation_id` 存在时由节点缓存成功结果并串行去重。
+pub async fn dispatch_action_with_idempotency(
+    action: &str,
+    params: Value,
+    config: &NodeServerConfig,
+    context: RequestContext,
+    operation_id: Option<&str>,
+) -> Result<Value, String> {
+    let future = dispatch_action(action, params, config, context);
+    match operation_id {
+        Some(id) => super::idempotency::run(action, Some(id), future).await,
+        None => future.await,
     }
 }
 
@@ -3377,11 +3378,8 @@ pub fn save_chapter_count_map(
     map: &std::collections::HashMap<String, i32>,
 ) -> Result<(), String> {
     let path = get_app_data_path("chapter_counts.json");
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("创建章节数据目录失败: {}", e))?;
-    }
     let content = serde_json::to_string(map).map_err(|e| format!("序列化章节数失败: {}", e))?;
-    fs::write(&path, content).map_err(|e| format!("写入章节数失败: {}", e))?;
+    super::atomic_file::write_bytes(&path, content.as_bytes())?;
     // 写入后立刻失效缓存，下一次读取必须看到新内容。
     super::novel_read::invalidate_chapter_count_cache();
     Ok(())

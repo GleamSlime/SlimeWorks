@@ -231,25 +231,8 @@ fn now_ms() -> i64 {
 }
 
 fn atomic_write_json(path: &Path, value: &Value) -> Result<(), String> {
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(parent).map_err(|e| format!("创建日志目录失败: {e}"))?;
-    let file_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("metadata.json");
-    let sequence = TEMP_FILE_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp_name = format!(".{file_name}.{}.{sequence}.tmp", std::process::id());
-    let tmp = path.with_file_name(&tmp_name);
     let bytes = serde_json::to_vec(value).map_err(|e| format!("序列化设置失败: {e}"))?;
-    {
-        let mut file =
-            open_new_no_follow_at(parent, &tmp_name).map_err(|e| format!("写入设置失败: {e}"))?;
-        file.write_all(&bytes)
-            .and_then(|_| file.flush())
-            .map_err(|e| format!("保存设置失败: {e}"))?;
-    }
-    fs::rename(&tmp, path).map_err(|e| format!("替换设置失败: {e}"))?;
-    Ok(())
+    super::atomic_file::write_bytes(path, &bytes).map_err(|e| format!("保存设置失败: {e}"))
 }
 
 fn settings_path(root: &Path) -> PathBuf {
@@ -560,17 +543,6 @@ fn open_append_no_follow(dir: &LogDir, name: &str) -> std::io::Result<File> {
 }
 
 #[cfg(unix)]
-fn open_new_no_follow_at(dir: &Path, name: &str) -> std::io::Result<File> {
-    let dir = open_device_dir(dir)?;
-    openat_file(
-        &dir,
-        name,
-        libc::O_CREAT | libc::O_EXCL | libc::O_WRONLY,
-        0o600,
-    )
-}
-
-#[cfg(unix)]
 fn openat_file(dir: &LogDir, name: &str, flags: i32, mode: u32) -> std::io::Result<File> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
@@ -644,16 +616,6 @@ fn open_append_no_follow(dir: &LogDir, name: &str) -> std::io::Result<File> {
         // 打开 reparse point 本身，随后用元数据类型检查拒绝链接。
         .custom_flags(0x0020_0000)
         .open(dir.0.join(name))
-}
-
-#[cfg(not(unix))]
-fn open_new_no_follow_at(dir: &Path, name: &str) -> std::io::Result<File> {
-    use std::os::windows::fs::OpenOptionsExt;
-    OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .custom_flags(0x0020_0000)
-        .open(dir.join(name))
 }
 
 #[cfg(not(unix))]

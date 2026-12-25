@@ -1,4 +1,6 @@
+mod atomic_file;
 mod dashboard_layout;
+mod idempotency;
 mod library_search_history;
 pub mod debug_logs;
 pub mod handlers;
@@ -625,11 +627,9 @@ fn handle_connection_with_deadline(mut stream: TcpStream, config: Arc<NodeServer
                     } else {
                         // 复用全局共享的 tokio runtime，避免每次请求创建/销毁 runtime
                         let action_started = std::time::Instant::now();
-                        let result = shared_runtime().block_on(handlers::dispatch_action(
-                            &node_req.action,
-                            node_req.params,
-                            &config,
-                            context,
+                        let result = shared_runtime().block_on(handlers::dispatch_action_with_idempotency(
+                            &node_req.action, node_req.params, &config, context,
+                            node_req.operation_id.as_deref(),
                         ));
                         // 【临时埋点】节点侧动作执行耗时，>300ms 的都会被看到
                         trace_elapsed(

@@ -6,7 +6,6 @@
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 /// 节点 action 名称（与客户端 `NodeActions` 保持一致）。
@@ -20,7 +19,6 @@ const HISTORY_DIR_NAME: &str = "library";
 const HISTORY_FILE_NAME: &str = "search_history.json";
 
 static HISTORY_LOCK: Mutex<()> = Mutex::new(());
-static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 /// 分发书库搜索历史 action，未命中返回 None。
 pub async fn try_handle(action: &str, params: &Value) -> Option<Result<Value, String>> {
@@ -107,28 +105,9 @@ fn read_history(path: &Path) -> Result<Vec<String>, String> {
 }
 
 fn write_history(path: &Path, items: &[String]) -> Result<(), String> {
-    let parent = path
-        .parent()
-        .filter(|dir| !dir.as_os_str().is_empty())
-        .ok_or_else(|| format!("书库搜索历史路径无效: {}", path.display()))?;
-    fs::create_dir_all(parent)
-        .map_err(|error| format!("创建书库搜索历史目录 {} 失败: {error}", parent.display()))?;
     let bytes = serde_json::to_vec(&json!({"items": items}))
         .map_err(|error| format!("序列化书库搜索历史失败: {error}"))?;
-    let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let temp_path = path.with_file_name(format!(
-        ".{}.tmp.{}.{sequence}",
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or(HISTORY_FILE_NAME),
-        std::process::id(),
-    ));
-    fs::write(&temp_path, &bytes)
-        .map_err(|error| format!("写入书库搜索历史临时文件失败: {error}"))?;
-    fs::rename(&temp_path, path).map_err(|error| {
-        let _ = fs::remove_file(&temp_path);
-        format!("保存书库搜索历史 {} 失败: {error}", path.display())
-    })
+    super::atomic_file::write_bytes(path, &bytes)
 }
 
 fn add_history(path: &Path, keyword: &str) -> Result<Vec<String>, String> {
@@ -157,9 +136,12 @@ fn clear_history(path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TEST_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
     fn temp_history_path(tag: &str) -> PathBuf {
-        let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let sequence = TEST_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         std::env::temp_dir().join(format!(
             "slime_library_search_history_{tag}_{}_{sequence}.json",
             std::process::id()

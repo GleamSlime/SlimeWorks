@@ -116,6 +116,60 @@ void main() {
       expect(service.nodeConnectivityError['node-a'], isEmpty);
     });
 
+    test('写操作附带稳定 operation_id，繁忙重试复用同一个值', () async {
+      final service = await createService();
+      mountNode(service, apiBaseUrl: server.baseUrl);
+      var attempts = 0;
+      server.responder = (req) {
+        if (req.action != 'save_dashboard_layout') {
+          return FakeNodeReply.successData(<String, dynamic>{});
+        }
+        attempts++;
+        if (attempts == 1) {
+          return FakeNodeReply(
+            statusCode: HttpStatus.serviceUnavailable,
+            json: <String, dynamic>{'success': false, 'error': '节点繁忙'},
+          );
+        }
+        return FakeNodeReply.successData(<String, dynamic>{'document': {}});
+      };
+
+      await service.callNodeAction(
+        nodeId: 'node-a',
+        action: 'save_dashboard_layout',
+        params: <String, dynamic>{'document': <String, dynamic>{}},
+      );
+
+      final requests = server.requests
+          .where((r) => r.action == 'save_dashboard_layout')
+          .toList();
+      expect(requests, hasLength(2));
+      final operationId = requests.first.jsonBody?['operation_id'];
+      expect(
+        operationId,
+        isA<String>().having(
+          (id) => id,
+          'format',
+          matches(RegExp(r'^op_[0-9a-z]+_[0-9a-f]{24}$')),
+        ),
+      );
+      expect(requests.last.jsonBody?['operation_id'], operationId);
+    });
+
+    test('只读操作不附带 operation_id', () async {
+      final service = await createService();
+      mountNode(service, apiBaseUrl: server.baseUrl);
+      server.responder = (req) => FakeNodeReply.successData(<dynamic>[]);
+
+      await service.callNodeAction(
+        nodeId: 'node-a',
+        action: 'list_novels',
+      );
+
+      final recorded = requestFor(server, 'list_novels');
+      expect(recorded.jsonBody?.containsKey('operation_id'), isFalse);
+    });
+
     test('success:false 时抛出含节点 error 文案的异常，且不熔断', () async {
       final service = await createService();
       mountNode(service, apiBaseUrl: server.baseUrl);

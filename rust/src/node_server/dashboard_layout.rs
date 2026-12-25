@@ -2,7 +2,6 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -60,7 +59,6 @@ const WIDGET_SIZES: &[&str] = &[
 
 /// 同一进程内串行化“读当前 revision → 校验 → 替换文件”，避免并发保存丢 revision。
 static SAVE_LOCK: Mutex<()> = Mutex::new(());
-static TEMP_FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 fn layout_path() -> PathBuf {
     super::handlers::get_app_data_path("dashboard").join(LAYOUT_FILE_NAME)
@@ -276,37 +274,9 @@ fn now_millis_string() -> Result<String, String> {
 }
 
 fn atomic_write_layout(path: &Path, document: &Value) -> Result<(), String> {
-    let parent = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .ok_or_else(|| format!("概览布局路径 {} 缺少父目录", path.display()))?;
-    fs::create_dir_all(parent)
-        .map_err(|error| format!("创建概览布局目录 {} 失败: {error}", parent.display()))?;
-
     let bytes =
         serde_json::to_vec(document).map_err(|error| format!("序列化概览布局失败: {error}"))?;
-    let sequence = TEMP_FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let temp_path = path.with_file_name(format!(
-        ".{}.tmp.{}.{}.{}",
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("dashboard_layout.json"),
-        std::process::id(),
-        sequence,
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_nanos())
-            .unwrap_or(0)
-    ));
-    fs::write(&temp_path, bytes)
-        .map_err(|error| format!("写入临时概览布局 {} 失败: {error}", temp_path.display()))?;
-
-    // Unix 直接原子替换；Rust 在 Windows 的 rename 也使用 MOVEFILE_REPLACE_EXISTING。
-    if let Err(error) = fs::rename(&temp_path, path) {
-        let _ = fs::remove_file(&temp_path);
-        return Err(format!("替换概览布局 {} 失败: {error}", path.display()));
-    }
-    Ok(())
+    super::atomic_file::write_bytes(path, &bytes)
 }
 
 fn save_layout_to(path: &Path, document: &Value) -> Result<Value, String> {

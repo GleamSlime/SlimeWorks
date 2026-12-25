@@ -49,6 +49,45 @@ void main() {
       expect(busy.message, '节点繁忙');
     });
 
+    test('稳定错误码覆盖限流、服务不可用、结果未知与不安全传输', () {
+      expect(
+        AppError.from(const NodeBusinessException(429, 'too many')).code,
+        AppErrorCode.rateLimited,
+      );
+      expect(
+        AppError.from(const NodeBusinessException(503, '维护中')).code,
+        AppErrorCode.serverUnavailable,
+      );
+      expect(
+        AppError.from(const NodeBusinessException(403, '无权限')).code,
+        AppErrorCode.forbidden,
+      );
+      final connect = AppError.from(
+        DioException(
+          requestOptions: RequestOptions(path: '/node/call'),
+          type: DioExceptionType.connectionTimeout,
+        ),
+      );
+      final receive = AppError.from(
+        DioException(
+          requestOptions: RequestOptions(path: '/node/call'),
+          type: DioExceptionType.receiveTimeout,
+        ),
+      );
+      final send = AppError.from(
+        DioException(
+          requestOptions: RequestOptions(path: '/node/call'),
+          type: DioExceptionType.sendTimeout,
+        ),
+      );
+      expect(connect.code, AppErrorCode.connectTimeout);
+      expect(receive.code, AppErrorCode.readTimeout);
+      expect(send.code, AppErrorCode.outcomeUnknown);
+      final insecure = AppError.from(const NodeInsecureTransportException());
+      expect(insecure.code, AppErrorCode.insecureTransport);
+      expect(insecure.retryable, isFalse);
+    });
+
     test('未知异常使用通用文案并脱敏', () {
       final error = AppError.from(
         Exception('password=super-secret-token'),

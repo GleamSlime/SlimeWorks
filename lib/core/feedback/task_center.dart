@@ -280,33 +280,38 @@ class TaskCenter extends ChangeNotifier {
         break;
       }
     }
+    if (kind == null || status == null) return null;
     final isFinished =
         status == AppTaskStatus.done ||
         status == AppTaskStatus.failed ||
         status == AppTaskStatus.cancelled;
-    if (kind == null || status == null || !isFinished) return null;
     final autoRemove = json['autoRemove'] is bool
         ? json['autoRemove'] as bool
         : true;
-    if (status != AppTaskStatus.failed && autoRemove) return null;
+    if (isFinished && status != AppTaskStatus.failed && autoRemove) return null;
     final detailRaw = json['detail'];
     final routeRaw = json['route'];
     final progressRaw = json['progress'];
     final doneItemsRaw = json['doneItems'];
     final totalItemsRaw = json['totalItems'];
+    // 上次退出时仍在运行的任务已失去执行者，恢复为中断失败记录，
+    // 避免静默消失；若后台服务仍在运行，适配器后续 upsert 会用实时状态覆盖它。
+    final interrupted = !isFinished;
     return AppTask(
       id: id,
       title: _capStoredText(title)!,
       kind: kind,
-      status: status,
-      detail: detailRaw is String ? _capStoredText(detailRaw) : null,
+      status: interrupted ? AppTaskStatus.failed : status,
+      detail: interrupted
+          ? '应用退出导致任务中断，请返回原页面重新发起'
+          : (detailRaw is String ? _capStoredText(detailRaw) : null),
       progress: progressRaw is num
           ? progressRaw.toDouble().clamp(0.0, 1.0).toDouble()
           : null,
-      indeterminate: json['indeterminate'] == true,
+      indeterminate: !interrupted && json['indeterminate'] == true,
       doneItems: doneItemsRaw is int ? doneItemsRaw : 0,
       totalItems: totalItemsRaw is int ? totalItemsRaw : 0,
-      canRetry: json['canRetry'] == true,
+      canRetry: !interrupted && json['canRetry'] == true,
       route: routeRaw is String && routeRaw.startsWith('/')
           ? _capStoredText(routeRaw)
           : null,
@@ -315,28 +320,31 @@ class TaskCenter extends ChangeNotifier {
   }
 
   bool _shouldPersist(AppTask task) =>
-      task.failed || (task.finished && !task.autoRemove);
+      !task.finished || task.failed || !task.autoRemove;
 
   String _serializeSnapshot() {
     final storedTasks = <Map<String, dynamic>>[];
     for (final id in _order) {
       final task = _tasks[id];
       if (task == null || !_shouldPersist(task)) continue;
+      final active = !task.finished;
+      // 活动任务只落稳定字段：进度/明细高频变化，落盘会放大写入；
+      // 重启后按中断记录恢复，具体进度以业务服务重新上报为准。
       storedTasks.add({
         'id': task.id,
         'title': _capStoredText(task.title),
         'kind': task.kind.name,
         'status': task.status.name,
-        'detail': _capStoredText(task.detail),
-        'progress': task.progress,
-        'indeterminate': task.indeterminate,
-        'doneItems': task.doneItems,
-        'totalItems': task.totalItems,
-        'canRetry': task.canRetry,
         'route': task.route != null && task.route!.startsWith('/')
             ? _capStoredText(task.route)
             : null,
         'autoRemove': task.autoRemove,
+        if (!active) 'detail': _capStoredText(task.detail),
+        if (!active) 'progress': task.progress,
+        if (!active) 'indeterminate': task.indeterminate,
+        if (!active) 'doneItems': task.doneItems,
+        if (!active) 'totalItems': task.totalItems,
+        if (!active) 'canRetry': task.canRetry,
       });
     }
     return jsonEncode({

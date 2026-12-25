@@ -39,6 +39,9 @@ pub struct NodeRequest {
     /// 参数（JSON 格式）
     #[serde(default)]
     pub params: serde_json::Value,
+    /// 写操作幂等键；相同 key 的重复请求只执行一次（旧客户端可省略）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation_id: Option<String>,
 }
 
 /// 节点响应数据

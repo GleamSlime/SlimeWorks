@@ -200,6 +200,65 @@ void main() {
     expect(restoredFeedback.toasts, isEmpty);
   });
 
+  test('重启时活动任务恢复为中断失败记录，实时上报可覆盖', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    final first = TaskCenter(
+      feedback: feedback,
+      successRetention: const Duration(hours: 1),
+    );
+    await first.restore();
+    first.upsert(
+      const AppTask(
+        id: 'running-1',
+        title: '导入书籍',
+        kind: AppTaskKind.scan,
+        status: AppTaskStatus.running,
+        detail: '已处理 3/10',
+        progress: .3,
+        route: '/library',
+      ),
+    );
+    first.upsert(
+      const AppTask(
+        id: 'done-auto',
+        title: '成功摘要',
+        kind: AppTaskKind.scan,
+        status: AppTaskStatus.done,
+      ),
+    );
+    await first.flushPersistence();
+    first.dispose();
+
+    final restoredFeedback = FeedbackCenter();
+    addTearDown(restoredFeedback.dispose);
+    final restored = TaskCenter(
+      feedback: restoredFeedback,
+      successRetention: const Duration(hours: 1),
+    );
+    addTearDown(restored.dispose);
+    await restored.restore();
+
+    final interrupted = restored.visibleTasks.single;
+    expect(interrupted.id, 'running-1');
+    expect(interrupted.status, AppTaskStatus.failed);
+    expect(interrupted.detail, contains('中断'));
+    expect(interrupted.route, '/library');
+    expect(restoredFeedback.toasts, isEmpty);
+    expect(restoredFeedback.history, isEmpty);
+
+    restored.upsert(
+      const AppTask(
+        id: 'running-1',
+        title: '导入书籍',
+        kind: AppTaskKind.scan,
+        status: AppTaskStatus.running,
+        detail: '已恢复上报',
+      ),
+    );
+    expect(restored.visibleTasks.single.status, AppTaskStatus.running);
+  });
+
   test('已移除与已清理记录重启后仍被记住，forgetDismissed 后可重新显示', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     SharedPreferences.setMockInitialValues({});

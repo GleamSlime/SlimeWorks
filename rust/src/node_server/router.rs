@@ -124,12 +124,14 @@ async fn handle_node_call(
         }
     };
 
-    // 分发动作
-    match super::handlers::dispatch_action(
+    // 分发动作（写操作附带 operation_id 时由节点侧幂等去重）
+    let operation_id = node_req.operation_id;
+    match super::handlers::dispatch_action_with_idempotency(
         &node_req.action,
         node_req.params,
         &config,
         context,
+        operation_id.as_deref(),
     )
     .await
     {
