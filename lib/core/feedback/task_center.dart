@@ -66,6 +66,7 @@ class AppTask {
     this.outputPath,
     this.route,
     this.autoRemove = true,
+    this.libraryOnly = false,
     this.onTogglePause,
     this.onRetry,
   });
@@ -93,6 +94,9 @@ class AppTask {
 
   /// 一次性任务完成后可自动清理；目录型长期任务组应设为 false。
   final bool autoRemove;
+
+  /// 是否只在书库页面展示（如书库 AI 解析任务），其他页面的任务坞会过滤掉。
+  final bool libraryOnly;
 
   /// 暂停 / 继续动作；为 null 时任务行不显示该按钮。回调只能捕获业务服务，
   /// 禁止捕获 BuildContext 或页面 State（与 FeedbackAction 约定一致）。
@@ -130,6 +134,7 @@ class AppTask {
     String? outputPath,
     String? route,
     bool? autoRemove,
+    bool? libraryOnly,
     void Function()? onTogglePause,
     void Function()? onRetry,
   }) {
@@ -149,6 +154,7 @@ class AppTask {
       outputPath: outputPath ?? this.outputPath,
       route: route ?? this.route,
       autoRemove: autoRemove ?? this.autoRemove,
+      libraryOnly: libraryOnly ?? this.libraryOnly,
       onTogglePause: onTogglePause ?? this.onTogglePause,
       onRetry: onRetry ?? this.onRetry,
     );
@@ -316,6 +322,7 @@ class TaskCenter extends ChangeNotifier {
           ? _capStoredText(routeRaw)
           : null,
       autoRemove: autoRemove,
+      libraryOnly: json['libraryOnly'] == true,
     );
   }
 
@@ -339,6 +346,7 @@ class TaskCenter extends ChangeNotifier {
             ? _capStoredText(task.route)
             : null,
         'autoRemove': task.autoRemove,
+        'libraryOnly': task.libraryOnly,
         if (!active) 'detail': _capStoredText(task.detail),
         if (!active) 'progress': task.progress,
         if (!active) 'indeterminate': task.indeterminate,

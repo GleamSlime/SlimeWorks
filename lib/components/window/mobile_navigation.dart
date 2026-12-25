@@ -101,15 +101,28 @@ bool shellFullscreenRouteForLocation(String location) {
   return _matchesRoutePrefix(kMobileNavHiddenPrefixes, location);
 }
 
-/// 任务坞只在书库相关路由显示。
-const List<String> kTaskDockRoutePrefixes = <String>[
+/// 书库路由前缀：书库专属 AI 解析任务只在书库页面进入任务坞。
+const List<String> kLibraryRoutePrefixes = <String>[
   '/collection/library',
   '/novel-library',
 ];
 
-/// 任务坞是否允许在 [location] 显示：仅书库及其子页面。
+/// 任务坞沉浸隐藏路由：仅阅读器与全屏媒体查看器；其余页面均正常显示任务坞。
+const List<String> kTaskDockHiddenRoutePrefixes = <String>[
+  ...kReaderImmersiveRoutePrefixes,
+  '/media-viewer',
+  '/manga-image-viewer',
+];
+
+/// 当前路径是否属于书库页面。
+bool isLibraryRouteForTaskDock(String location) {
+  return _matchesRoutePrefix(kLibraryRoutePrefixes, location);
+}
+
+/// 任务坞是否允许在 [location] 显示：除沉浸阅读/查看页外均显示。
 bool taskDockVisibleForLocation(String location) {
-  return _matchesRoutePrefix(kTaskDockRoutePrefixes, location);
+  if (location.isEmpty) return false;
+  return !_matchesRoutePrefix(kTaskDockHiddenRoutePrefixes, location);
 }
 
 /// 当前路径是否为四个底部主导航之一的根页（精确匹配，不含二级路径）。

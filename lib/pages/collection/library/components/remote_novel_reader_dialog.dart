@@ -374,11 +374,14 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   bool get _floatingWindowSupported =>
       !widget.floatingWindow && ReaderWindowLauncher.isSupported;
 
-  void _closeReader() {
+  Future<void> _closeReader() async {
     if (widget.floatingWindow) {
       widget.onCloseFloatingWindow?.call();
       return;
     }
+    // 先等阅读进度写入节点再返回，避免书库刷新最近阅读时拿到旧时间。
+    await _persistProgress();
+    if (!mounted) return;
     Navigator.of(context).maybePop();
   }
 

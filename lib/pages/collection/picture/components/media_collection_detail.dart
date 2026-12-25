@@ -195,6 +195,7 @@ class MediaCollectionDetailView extends StatelessWidget {
                 }
                 final isMobile = Platform.isAndroid || Platform.isIOS;
                 final route = PageRouteBuilder<void>(
+                  settings: const RouteSettings(name: '/media-viewer'),
                   opaque: true,
                   barrierColor: s.scrim,
                   pageBuilder: (_, _, _) => MediaViewerPage(
@@ -308,6 +309,7 @@ class MediaCollectionDetailView extends StatelessWidget {
                     viewModel.lastViewedItemId.value = item.id;
                     final isMobile = Platform.isAndroid || Platform.isIOS;
                     final route = PageRouteBuilder<void>(
+                      settings: const RouteSettings(name: '/media-viewer'),
                       opaque: true,
                       barrierColor: s.scrim,
                       pageBuilder: (_, _, _) => MediaViewerPage(

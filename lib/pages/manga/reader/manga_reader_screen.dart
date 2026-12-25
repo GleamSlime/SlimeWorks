@@ -1135,6 +1135,7 @@ class _MangaReaderScreenState extends BasePageState<MangaReaderViewModel, MangaR
   /// （fade+scale 转场、rootNavigator、可缩放/平移并前后翻页）。
   void _openZoomViewer(int index) {
     final route = PageRouteBuilder<void>(
+      settings: const RouteSettings(name: '/manga-image-viewer'),
       opaque: true,
       barrierColor: AppSemantic.of(context).scrim,
       pageBuilder: (_, _, _) => MangaImageViewerPage(

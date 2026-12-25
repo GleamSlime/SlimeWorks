@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/scheduler.dart' show SchedulerPhase;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -23,7 +24,8 @@ part 'task_dock_panel.dart';
 /// 任务坞三态：最小圆环、当前任务展开、列表展开。
 enum _TaskDockView { minimal, peek, list }
 
-/// 全局任务坞：只在书库页面显示，N/N 为已结束任务组（含失败）/ 总任务组。
+/// 全局任务坞：除阅读器 / 全屏查看器外均正常显示；书库专属任务仅在书库展示，
+/// N/N 为当前页面可见任务组的已结束任务组（含失败）/ 总任务组。
 class TaskDock extends StatefulWidget {
   const TaskDock({
     super.key,
@@ -127,6 +129,19 @@ class _TaskDockState extends State<TaskDock> {
 
   void _onOverlayRoutesChanged() {
     if (!mounted) return;
+    final binding = WidgetsBinding.instance;
+    // 路由观察器可能在构建阶段同步回调（如根 Navigator 首次 push），
+    // 此时延迟到帧后刷新，避免 setState during build。
+    if (binding.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      binding.addPostFrameCallback((_) {
+        if (mounted) _applyOverlayRouteChange();
+      });
+      return;
+    }
+    _applyOverlayRouteChange();
+  }
+
+  void _applyOverlayRouteChange() {
     setState(() {
       if (_readerOverlayActive) _resetInteraction();
     });
@@ -136,10 +151,23 @@ class _TaskDockState extends State<TaskDock> {
       _routeObserver?.readerIn(_router?.routerDelegate.navigatorKey.currentState) ??
       false;
 
+  /// 当前页面应展示的任务：书库相关任务只在书库页面出现，其他页面过滤掉。
+  List<AppTask> get _locationTasks {
+    final tasks = widget.center.visibleTasks;
+    if (isLibraryRouteForTaskDock(_location)) return tasks;
+    return tasks.where((task) => !task.libraryOnly).toList(growable: false);
+  }
+
+  int get _locationFinishedGroups =>
+      _locationTasks.where((task) => task.finished).length;
+
+  int get _locationFailedGroups =>
+      _locationTasks.where((task) => task.failed).length;
+
   bool get _visible =>
       taskDockVisibleForLocation(_location) &&
       !_readerOverlayActive &&
-      widget.center.totalGroups > 0;
+      _locationTasks.isNotEmpty;
 
   void _resetInteraction() {
     _collapseTimer?.cancel();
@@ -211,8 +239,7 @@ class _TaskDockState extends State<TaskDock> {
     setState(() => _view = _TaskDockView.minimal);
   }
 
-  double _progressOf(TaskCenter center) {
-    final tasks = center.visibleTasks;
+  double _progressOf(List<AppTask> tasks) {
     if (tasks.isEmpty) return 0;
     var sum = 0.0;
     for (final task in tasks) {
@@ -290,6 +317,7 @@ class _TaskDockState extends State<TaskDock> {
                     width: panelWidth,
                     child: TaskPanel(
                       center: widget.center,
+                      tasks: _locationTasks,
                       onCancel: widget.onCancel,
                       onClose: _closeList,
                       onOpenNotifications: widget.onOpenNotifications,
@@ -360,14 +388,14 @@ class _TaskDockState extends State<TaskDock> {
   }
 
   Widget _buildMinimal(BuildContext context) {
-    final center = widget.center;
+    final tasks = _locationTasks;
     return SizedBox.expand(
       key: const ValueKey('task-dock-minimal'),
       child: TaskDockProgressRing(
         key: const ValueKey('task-dock-progress-ring'),
-        progress: _progressOf(center),
-        label: '${center.finishedGroups}/${center.totalGroups}',
-        failed: center.hasFailures,
+        progress: _progressOf(tasks),
+        label: '$_locationFinishedGroups/${tasks.length}',
+        failed: _locationFailedGroups > 0,
       ),
     );
   }
@@ -375,12 +403,14 @@ class _TaskDockState extends State<TaskDock> {
   Widget _buildPeek(BuildContext context) {
     final m = AppTheme.metrics;
     final s = AppSemantic.of(context);
-    final center = widget.center;
-    final failed = center.hasFailures;
-    final active = center.activeTasks;
+    final tasks = _locationTasks;
+    final failed = _locationFailedGroups > 0;
+    final active = tasks
+        .where((task) => !task.finished)
+        .toList(growable: false);
     final running = active.any((task) => task.status != AppTaskStatus.paused);
     final paused = active.isNotEmpty && !running;
-    final allFinished = center.finishedGroups == center.totalGroups;
+    final allFinished = _locationFinishedGroups == tasks.length;
     final title = failed
         ? (active.isNotEmpty ? '后台任务 · 有失败项' : '任务已结束 · 有待处理失败')
         : allFinished
@@ -425,7 +455,7 @@ class _TaskDockState extends State<TaskDock> {
             ),
             SizedBox(width: m.kSpace8),
             Text(
-              '${center.finishedGroups}/${center.totalGroups}',
+              '$_locationFinishedGroups/${tasks.length}',
               key: const ValueKey('task-dock-peek-count'),
               style: AppTextStyles.caption(context).copyWith(
                 color: failed ? s.danger.color : s.textSecondary,

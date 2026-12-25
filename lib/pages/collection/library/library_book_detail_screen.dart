@@ -178,7 +178,13 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
   /// 缓存确实不可用时重新下载并重跑详情加载。
   Future<void> _redownloadCachedNovel() async {
     final cache = bookCacheService;
-    final source = cache.cachedBooks[widget.novel.id]?.novel ?? widget.novel;
+    // 优先使用书库实时元数据：旧的缓存元数据封面可能指向已删除的缓存文件，
+    // 直接拿它重下会让新缓存继续缺封面。
+    final live = Get.isRegistered<NovelLibraryViewModel>()
+        ? Get.find<NovelLibraryViewModel>().novelById(widget.novel.id)
+        : null;
+    final source =
+        live ?? cache.cachedBooks[widget.novel.id]?.novel ?? widget.novel;
     setState(() {
       _loading = true;
       _error = null;

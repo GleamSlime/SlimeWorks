@@ -4,12 +4,16 @@ class TaskPanel extends StatelessWidget {
   const TaskPanel({
     super.key,
     required this.center,
+    this.tasks,
     this.onCancel,
     this.onClose,
     this.onOpenNotifications,
   });
 
   final TaskCenter center;
+
+  /// 当前页面可见的任务；为空时回退到任务中心全量列表。
+  final List<AppTask>? tasks;
   final ValueChanged<String>? onCancel;
   final VoidCallback? onClose;
   final VoidCallback? onOpenNotifications;
@@ -18,6 +22,9 @@ class TaskPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = AppTheme.metrics;
     final s = AppSemantic.of(context);
+    final tasks = this.tasks ?? center.visibleTasks;
+    final finishedGroups = tasks.where((task) => task.finished).length;
+    final failedGroups = tasks.where((task) => task.failed).length;
     return GlassFloat(
       borderRadius: m.radiusPanel,
       padding: EdgeInsets.zero,
@@ -45,7 +52,7 @@ class TaskPanel extends StatelessWidget {
                         ),
                         SizedBox(height: scaleW(2)),
                         Text(
-                          '${center.finishedGroups}/${center.totalGroups} 组结束${center.hasFailures ? ' · ${center.failedGroups} 项失败' : ''}',
+                          '$finishedGroups/${tasks.length} 组结束${failedGroups > 0 ? ' · $failedGroups 项失败' : ''}',
                           style: AppTextStyles.caption(context),
                         ),
                       ],
@@ -61,7 +68,7 @@ class TaskPanel extends StatelessWidget {
               ),
             ),
             Flexible(
-              child: TaskList(center: center, onCancel: onCancel),
+              child: TaskList(center: center, tasks: tasks, onCancel: onCancel),
             ),
             Divider(height: scaleW(1), color: s.hairline),
             Padding(
@@ -91,14 +98,15 @@ class TaskPanel extends StatelessWidget {
 }
 
 class TaskList extends StatelessWidget {
-  const TaskList({super.key, required this.center, this.onCancel});
+  const TaskList({super.key, required this.center, this.tasks, this.onCancel});
 
   final TaskCenter center;
+  final List<AppTask>? tasks;
   final ValueChanged<String>? onCancel;
 
   @override
   Widget build(BuildContext context) {
-    final tasks = center.visibleTasks;
+    final tasks = this.tasks ?? center.visibleTasks;
     if (tasks.isEmpty) {
       return Padding(
         padding: EdgeInsets.all(AppTheme.metrics.kSpace24),

@@ -16,7 +16,12 @@ void main() {
     service = MangaDownloadService();
     service.entries.clear();
     feedback = FeedbackCenter();
-    center = TaskCenter(feedback: feedback, successRetention: const Duration(milliseconds: 30));
+    // 保留窗口放宽到数秒：全量并行测试时 30ms 可能被调度抖动吃掉，
+    // 导致「完成即清理」早于断言执行而误报。
+    center = TaskCenter(
+      feedback: feedback,
+      successRetention: const Duration(seconds: 3),
+    );
     adapter = MangaDownloadTaskAdapter(service: service, center: center);
   });
 
@@ -78,7 +83,7 @@ void main() {
     expect(center.finishedGroups, 1);
 
     // 成功后按保留期清理，不影响任务组总数统计。
-    await Future<void>.delayed(const Duration(milliseconds: 45));
+    await Future<void>.delayed(const Duration(milliseconds: 3200));
     expect(center.visibleTasks, isEmpty);
   });
 

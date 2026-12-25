@@ -17,6 +17,7 @@ import 'package:slime_works/pages/collection/library/components/library_clear_co
 import 'package:slime_works/pages/collection/library/components/library_move_folder_dialog.dart';
 import 'package:slime_works/pages/collection/library/components/remote_novel_reader_dialog.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
+import 'package:slime_works/view_models/novel_reader_reading_sync.dart';
 import 'package:slime_works/pages/novel_library/components/novel_card.dart';
 import 'package:slime_works/pages/novel_library/components/novel_library_states.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
@@ -646,6 +647,8 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                                               ),
                                             ),
                                           );
+                                          await flushRemoteNovelReadingProgress(novel.id);
+                                          unawaited(controller.refreshRemoteRecentReading());
                                           await controller.refreshRemoteNovels();
                                           return;
                                         }

@@ -347,6 +347,44 @@ void main() {
       1,
     );
   });
+
+  test('书库专属任务标记持久化并在重启后保留', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    final first = TaskCenter(
+      feedback: feedback,
+      successRetention: const Duration(hours: 1),
+    );
+    await first.restore();
+    first.upsert(
+      const AppTask(
+        id: 'library-task',
+        title: '书库 AI 解析',
+        kind: AppTaskKind.scan,
+        status: AppTaskStatus.running,
+        detail: '解析中',
+        libraryOnly: true,
+        autoRemove: false,
+      ),
+    );
+    await first.flushPersistence();
+    first.dispose();
+
+    final restoredFeedback = FeedbackCenter();
+    addTearDown(restoredFeedback.dispose);
+    final restored = TaskCenter(
+      feedback: restoredFeedback,
+      successRetention: const Duration(hours: 1),
+    );
+    addTearDown(restored.dispose);
+    await restored.restore();
+
+    expect(restored.visibleTasks.single.libraryOnly, isTrue);
+    final copied = restored.visibleTasks.single.copyWith(
+      status: AppTaskStatus.done,
+    );
+    expect(copied.libraryOnly, isTrue);
+  });
 }
 
 class _RecordingSender implements SystemNotificationSender {

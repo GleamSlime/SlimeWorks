@@ -465,10 +465,15 @@ class BookCacheService {
     downloadTasks[novelId] = BookCacheDownloadTask(progress: normalized);
   }
 
-  /// 缓存封面：本地复制、data URI 或远程 URL 下载；原始来源失败时再尝试客户端
-  /// 已落盘的封面缓存，避免远程节点暂时不可达时缓存书没有封面。
+  /// 缓存封面：本地复制、data URI 或远程 URL 下载。
+  ///
+  /// 原始来源失败时按三级兜底：
+  /// 1. 封面缓存服务解析出的来源（本地落盘文件 / data URI / 节点按需 URL）；
+  /// 2. 远程书直接向节点按需拉取封面字节（修复重新下载后旧封面路径已失效）；
+  /// 3. 均失败返回 null，由调用方回退原封面路径或占位。
   Future<String?> _cacheCover(NovelMetadata novel, Directory tempDir) async {
     final raw = (novel.coverPath ?? '').trim();
+    // 元数据明确无封面时不额外请求节点，保持已缓存详情零节点请求契约。
     if (raw.isEmpty) return null;
     final primary = await _cacheCoverFromRaw(raw, tempDir);
     if (primary != null) return primary;
@@ -477,24 +482,80 @@ class BookCacheService {
         novel,
         kNovelCoverDetailWidth,
       );
-      if (resolved == null || resolved == raw) return null;
-      if (resolved.startsWith('data:image')) {
-        return await _cacheCoverFromRaw(resolved, tempDir);
+      if (resolved != null && resolved != raw) {
+        if (resolved.startsWith('data:image') ||
+            resolved.startsWith('http://') ||
+            resolved.startsWith('https://')) {
+          final downloaded = await _cacheCoverFromRaw(resolved, tempDir);
+          if (downloaded != null) return downloaded;
+        } else {
+          final source = File(resolved);
+          if (await source.exists()) {
+            final stat = await source.stat();
+            if (stat.size > 0 && stat.size <= 20 * 1024 * 1024) {
+              final ext = _safeImageExt(
+                p.extension(resolved).replaceFirst('.', ''),
+              );
+              final name = 'cover.$ext';
+              await source.copy(p.join(tempDir.path, name));
+              return name;
+            }
+          }
+        }
       }
-      if (resolved.startsWith('http://') || resolved.startsWith('https://')) {
-        return null;
-      }
-      final source = File(resolved);
-      if (!await source.exists()) return null;
-      final stat = await source.stat();
-      if (stat.size <= 0 || stat.size > 20 * 1024 * 1024) return null;
-      final ext = _safeImageExt(p.extension(resolved).replaceFirst('.', ''));
-      final name = 'cover.$ext';
-      await source.copy(p.join(tempDir.path, name));
+    } catch (_) {
+      // 继续尝试远程节点兜底
+    }
+    return _cacheCoverFromNode(novel, tempDir);
+  }
+
+  /// 远程书籍封面兜底：按合成 ID 直接请求节点按需封面接口并写入缓存目录。
+  Future<String?> _cacheCoverFromNode(
+    NovelMetadata novel,
+    Directory tempDir,
+  ) async {
+    final remote = parseRemoteNovelId(novel.id);
+    if (remote == null) return null;
+    final nodeService = _resolveNodeService();
+    if (nodeService == null) return null;
+    try {
+      final bytes = await nodeService.fetchNodeNovelCoverBytes(
+        nodeId: remote.nodeId,
+        novelId: remote.rawId,
+        width: kNovelCoverDetailWidth,
+        cacheBuster: novel.modifiedAt > 0 ? novel.modifiedAt.toInt() : null,
+      );
+      if (bytes.isEmpty || bytes.length > 20 * 1024 * 1024) return null;
+      final name = 'cover.${_sniffImageExt(bytes)}';
+      await File(p.join(tempDir.path, name)).writeAsBytes(bytes, flush: true);
       return name;
     } catch (_) {
       return null;
     }
+  }
+
+  /// 按文件头魔数识别图片扩展名，节点未返回 content-type 时也能正确落盘。
+  String _sniffImageExt(List<int> bytes) {
+    if (bytes.length >= 4) {
+      if (bytes[0] == 0x89 &&
+          bytes[1] == 0x50 &&
+          bytes[2] == 0x4E &&
+          bytes[3] == 0x47) {
+        return 'png';
+      }
+      if (bytes[0] == 0xFF && bytes[1] == 0xD8) return 'jpg';
+      if (bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46) {
+        return 'gif';
+      }
+      if (bytes[0] == 0x52 &&
+          bytes[1] == 0x49 &&
+          bytes[2] == 0x46 &&
+          bytes[3] == 0x46) {
+        return 'webp';
+      }
+      if (bytes[0] == 0x42 && bytes[1] == 0x4D) return 'bmp';
+    }
+    return 'jpg';
   }
 
   Future<String?> _cacheCoverFromRaw(String raw, Directory tempDir) async {

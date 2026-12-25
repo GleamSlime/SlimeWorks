@@ -11,7 +11,8 @@ import 'task_center.dart';
 /// 将书库导入 / AI 解析进度映射为任务中心的一个任务组。
 ///
 /// 数据仍全部来自 [NovelLibraryViewModel]，适配器只负责快照转换以及暂停/继续
-/// 转发；书库页面不再维护独立的进度横幅，统一由右下角任务坞呈现。
+/// 转发；书库页面不再维护独立的进度横幅，统一由右下角任务坞呈现，且该组任务
+/// 仅在书库页面展示，避免在媒体库等其他页面误显示书库 AI 解析进度。
 class NovelImportTaskAdapter {
   NovelImportTaskAdapter({required TaskCenter center, RxBool? privacyMode})
     : _center = center,
@@ -143,6 +144,7 @@ class NovelImportTaskAdapter {
         canCancel: false,
         route: null,
         autoRemove: false,
+        libraryOnly: true,
         onTogglePause: showPauseAction
             ? () => unawaited(togglePause())
             : null,

@@ -9,6 +9,7 @@ import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/novel_book_cache_service.dart';
+import 'package:slime_works/core/services/novel_cover_cache_service.dart';
 import 'package:slime_works/core/utils/novel_book_cache_paths.dart';
 
 const _pixelPng =
@@ -53,6 +54,9 @@ void main() {
   });
 
   tearDown(() async {
+    NovelCoverCacheService.instance.buildCoverUrlOverride = null;
+    NovelCoverCacheService.instance.fetchCoverBytesOverride = null;
+    NovelCoverCacheService.instance.nodeSettingsServiceOverride = null;
     if (await tempDir.exists()) {
       await tempDir.delete(recursive: true);
     }
@@ -92,6 +96,106 @@ void main() {
     final coverFile = File(entry.coverFilePath!);
     expect(await coverFile.exists(), isTrue);
     expect(await coverFile.readAsBytes(), pngBytes);
+    expect(entry.novel.coverPath, entry.coverFilePath);
+  });
+
+  test('原始封面路径失效时会下载封面缓存服务解析出的远程封面', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final pngBytes = base64Decode(_pixelPng.split(',').last);
+    var coverRequests = 0;
+    server.listen((request) async {
+      coverRequests++;
+      request.response.headers.contentType = ContentType('image', 'png');
+      request.response.add(pngBytes);
+      await request.response.close();
+    });
+    final service = BookCacheService(
+      rootDirOverride: rootDir.path,
+      remoteFileDownloader:
+          ({
+            required nodeId,
+            required novelId,
+            required savePath,
+            onProgress,
+          }) async {
+            File(savePath).writeAsStringSync('remote-resolved-book');
+          },
+    );
+    final novel = _book(
+      'remote:node-a:raw-resolved-cover',
+      '/remote/raw-resolved-cover.epub',
+      // 模拟重新下载时旧缓存封面已被删除的失效本地路径
+      coverPath: '${tempDir.path}/deleted-cover.jpg',
+    );
+    NovelCoverCacheService.instance.registerRemoteNovel(
+      novelId: novel.id,
+      nodeId: 'node-a',
+      rawId: 'raw-resolved-cover',
+      modifiedAt: novel.modifiedAt,
+    );
+    NovelCoverCacheService.instance.buildCoverUrlOverride =
+        ({
+          required nodeId,
+          required novelId,
+          width,
+          cacheBuster,
+          coverVersion,
+        }) {
+          return 'http://127.0.0.1:${server.port}/cover.png';
+        };
+
+    await service.cacheBook(novel);
+
+    final entry = service.cachedBooks[novel.id]!;
+    expect(coverRequests, greaterThan(0));
+    expect(entry.coverFilePath, isNotNull);
+    expect(await File(entry.coverFilePath!).readAsBytes(), pngBytes);
+    expect(entry.novel.coverPath, entry.coverFilePath);
+  });
+
+  test('远程封面下载失败时按合成 ID 向节点拉取封面字节兜底', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final pngBytes = base64Decode(_pixelPng.split(',').last);
+    server.listen((request) async {
+      request.response.headers.contentType = ContentType('image', 'png');
+      request.response.add(pngBytes);
+      await request.response.close();
+    });
+    final nodeService = NodeSettingsService();
+    nodeService.remoteNodes.add(
+      NodeEndpoint(
+        id: 'node-a',
+        name: '测试节点',
+        apiBaseUrl: 'http://127.0.0.1:${server.port}',
+      ),
+    );
+    final service = BookCacheService(
+      rootDirOverride: rootDir.path,
+      nodeSettingsService: nodeService,
+      remoteFileDownloader:
+          ({
+            required nodeId,
+            required novelId,
+            required savePath,
+            onProgress,
+          }) async {
+            File(savePath).writeAsStringSync('remote-node-cover-book');
+          },
+    );
+    final novel = _book(
+      'remote:node-a:raw-node-cover',
+      '/remote/raw-node-cover.epub',
+      coverPath: '${tempDir.path}/missing-cover.jpg',
+    );
+
+    await service.cacheBook(novel);
+
+    final entry = service.cachedBooks[novel.id]!;
+    expect(entry.coverFilePath, isNotNull);
+    expect(await File(entry.coverFilePath!).readAsBytes(), pngBytes);
     expect(entry.novel.coverPath, entry.coverFilePath);
   });
 

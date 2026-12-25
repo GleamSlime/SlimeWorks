@@ -10,24 +10,23 @@ import 'package:slime_works/core/feedback/task_dock_route_observer.dart';
 
 void main() {
   group('taskDockVisibleForLocation', () {
-    test('只在书库及其子页面显示任务坞', () {
+    test('除沉浸阅读/全屏查看器外，所有普通页面均显示任务坞', () {
       expect(taskDockVisibleForLocation('/collection/library'), isTrue);
       expect(taskDockVisibleForLocation('/collection/library/search'), isTrue);
-      expect(taskDockVisibleForLocation('/collection/library/tags'), isTrue);
-      expect(
-        taskDockVisibleForLocation('/collection/library/book-detail'),
-        isTrue,
-      );
       expect(taskDockVisibleForLocation('/collection/library/cached'), isTrue);
       expect(taskDockVisibleForLocation('/novel-library'), isTrue);
+      expect(taskDockVisibleForLocation('/dashboard'), isTrue);
+      expect(taskDockVisibleForLocation('/collection/picture'), isTrue);
+      expect(taskDockVisibleForLocation('/music'), isTrue);
+      expect(taskDockVisibleForLocation('/markdown/document'), isTrue);
     });
 
-    test('其他页面隐藏任务坞，不影响全局底栏既有隐藏规则', () {
-      expect(taskDockVisibleForLocation('/dashboard'), isFalse);
-      expect(taskDockVisibleForLocation('/music'), isFalse);
-      expect(taskDockVisibleForLocation('/markdown/document'), isFalse);
-      expect(taskDockVisibleForLocation('/manga/read/comic-1/2'), isFalse);
+    test('沉浸阅读器与全屏查看器隐藏任务坞，不影响全局底栏既有隐藏规则', () {
       expect(taskDockVisibleForLocation('/novel-reader'), isFalse);
+      expect(taskDockVisibleForLocation('/novel-reader/book-1'), isFalse);
+      expect(taskDockVisibleForLocation('/manga/read/comic-1/2'), isFalse);
+      expect(taskDockVisibleForLocation('/media-viewer'), isFalse);
+      expect(taskDockVisibleForLocation('/manga-image-viewer'), isFalse);
       expect(taskDockVisibleForLocation(''), isFalse);
 
       // 既有底栏隐藏规则不变：阅读器、音乐、文档仍隐藏底栏。
@@ -37,9 +36,17 @@ void main() {
       expect(shellFullscreenRouteForLocation('/markdown/document'), isTrue);
       expect(shellFullscreenRouteForLocation('/dashboard'), isFalse);
     });
+
+    test('书库路由判定只匹配书库前缀', () {
+      expect(isLibraryRouteForTaskDock('/collection/library'), isTrue);
+      expect(isLibraryRouteForTaskDock('/collection/library/search'), isTrue);
+      expect(isLibraryRouteForTaskDock('/novel-library'), isTrue);
+      expect(isLibraryRouteForTaskDock('/collection/picture'), isFalse);
+      expect(isLibraryRouteForTaskDock('/dashboard'), isFalse);
+    });
   });
 
-  testWidgets('非书库页面隐藏，进入书库显示，离开时播放退场动画后移除', (tester) async {
+  testWidgets('普通任务在其他页面正常显示，进入沉浸阅读器再隐藏并恢复', (tester) async {
     final feedback = FeedbackCenter();
     final tasks = TaskCenter(
       feedback: feedback,
@@ -47,28 +54,32 @@ void main() {
     );
     tasks.upsert(
       const AppTask(
-        id: 'parse-route',
-        title: '后台任务',
-        kind: AppTaskKind.scan,
+        id: 'subtitle-task',
+        title: '识别字幕',
+        kind: AppTaskKind.speech,
         status: AppTaskStatus.running,
         detail: '处理中',
         progress: 0.5,
       ),
     );
     final router = GoRouter(
-      initialLocation: '/dashboard',
+      initialLocation: '/collection/picture',
       routes: [
+        GoRoute(
+          path: '/collection/picture',
+          builder: (_, _) => const Scaffold(body: Text('picture')),
+        ),
         GoRoute(
           path: '/dashboard',
           builder: (_, _) => const Scaffold(body: Text('dashboard')),
         ),
         GoRoute(
-          path: '/music',
-          builder: (_, _) => const Scaffold(body: Text('music')),
-        ),
-        GoRoute(
           path: '/collection/library',
           builder: (_, _) => const Scaffold(body: Text('library')),
+        ),
+        GoRoute(
+          path: '/novel-reader/book-1',
+          builder: (_, _) => const Scaffold(body: Text('reader')),
         ),
       ],
     );
@@ -91,33 +102,111 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.byKey(const ValueKey('task-dock-trigger')), findsNothing);
+    await tester.pump(const Duration(milliseconds: 300));
+    // 媒体库页直接可见任务坞，不需要切到书库。
+    expect(find.byKey(const ValueKey('task-dock-trigger')), findsOneWidget);
+
+    router.go('/dashboard');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('task-dock-trigger')), findsOneWidget);
 
     router.go('/collection/library');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const ValueKey('task-dock-trigger')), findsOneWidget);
 
-    // 离开书库先进入退场动画，不能立即从树里消失。
-    router.go('/dashboard');
+    // 沉浸阅读路由才隐藏任务坞。
+    router.go('/novel-reader/book-1');
     await tester.pump();
-    expect(find.byKey(const ValueKey('task-dock-visible')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('task-dock-visible')), findsNothing);
+  });
+
+  testWidgets('书库专属任务只在书库显示，其他页面过滤且不占计数', (tester) async {
+    final feedback = FeedbackCenter();
+    final tasks = TaskCenter(
+      feedback: feedback,
+      successRetention: const Duration(hours: 1),
+    );
+    tasks.upsert(
+      const AppTask(
+        id: 'library-parse',
+        title: '书库 AI 解析',
+        kind: AppTaskKind.scan,
+        status: AppTaskStatus.running,
+        detail: '解析中',
+        progress: 0.4,
+        libraryOnly: true,
+        autoRemove: false,
+      ),
+    );
+    final router = GoRouter(
+      initialLocation: '/collection/library',
+      routes: [
+        GoRoute(
+          path: '/collection/library',
+          builder: (_, _) => const Scaffold(body: Text('library')),
+        ),
+        GoRoute(
+          path: '/collection/picture',
+          builder: (_, _) => const Scaffold(body: Text('picture')),
+        ),
+      ],
+    );
+    addTearDown(() {
+      router.dispose();
+      tasks.dispose();
+      feedback.dispose();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp.router(
+        routerConfig: router,
+        builder: (context, child) => Stack(
+          fit: StackFit.expand,
+          children: [
+            child ?? const SizedBox.shrink(),
+            TaskDock(center: tasks, router: router),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('task-dock-trigger')), findsOneWidget);
+
+    // 离开书库后书库专属任务被过滤，没有其他任务时任务坞整体隐藏。
+    router.go('/collection/picture');
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const ValueKey('task-dock-visible')), findsNothing);
     expect(find.byKey(const ValueKey('task-dock-trigger')), findsNothing);
 
-    router.go('/collection/library');
+    // 其他页面新建普通任务后立即显示，且计数只统计当前页面可见任务。
+    tasks.upsert(
+      const AppTask(
+        id: 'subtitle-2',
+        title: '识别字幕',
+        kind: AppTaskKind.speech,
+        status: AppTaskStatus.running,
+        detail: '处理中',
+        progress: 0.2,
+      ),
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const ValueKey('task-dock-trigger')), findsOneWidget);
+    expect(find.text('0/1'), findsOneWidget);
 
-    router.go('/music');
+    // 回到书库后两个任务都可见，计数包含书库专属任务。
+    router.go('/collection/library');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.byKey(const ValueKey('task-dock-trigger')), findsNothing);
+    expect(find.text('0/2'), findsOneWidget);
   });
 
-  testWidgets('书库上根 Navigator 推入阅读器时隐藏，返回后恢复', (tester) async {
+  testWidgets('书库上根 Navigator 推入沉浸路由时隐藏，普通路由与返回后恢复', (tester) async {
     final feedback = FeedbackCenter();
     final tasks = TaskCenter(
       feedback: feedback,
@@ -167,6 +256,7 @@ void main() {
     await tester.pump();
     expect(find.byKey(const ValueKey('task-dock-trigger')), findsOneWidget);
 
+    // 普通根路由（含无名字的详情页）不再隐藏任务坞。
     rootNavigator.currentState!.push(
       MaterialPageRoute<void>(
         builder: (_) => const Scaffold(body: Text('unnamed page')),
@@ -175,11 +265,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('unnamed page'), findsOneWidget);
-    expect(find.byKey(const ValueKey('task-dock-trigger')), findsNothing);
+    expect(find.byKey(const ValueKey('task-dock-trigger')), findsOneWidget);
     rootNavigator.currentState!.pop();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byKey(const ValueKey('task-dock-trigger')), findsOneWidget);
 
     rootNavigator.currentState!.push(
       MaterialPageRoute<void>(
@@ -191,19 +280,25 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('root novel reader'), findsOneWidget);
     expect(find.byKey(const ValueKey('task-dock-trigger')), findsNothing);
+    rootNavigator.currentState!.pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('task-dock-trigger')), findsOneWidget);
 
     rootNavigator.currentState!.push(
       MaterialPageRoute<void>(
-        builder: (_) => const Scaffold(body: Text('ordinary page')),
+        settings: const RouteSettings(name: '/media-viewer'),
+        builder: (_) => const Scaffold(body: Text('media viewer')),
       ),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('ordinary page'), findsOneWidget);
+    expect(find.text('media viewer'), findsOneWidget);
     expect(find.byKey(const ValueKey('task-dock-trigger')), findsNothing);
     rootNavigator.currentState!.pop();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('task-dock-trigger')), findsOneWidget);
 
     rootNavigator.currentState!.push(
       MaterialPageRoute<void>(

@@ -25,6 +25,7 @@ import 'package:slime_works/pages/collection/library/components/remote_novel_rea
 import 'package:slime_works/pages/novel_reader/novel_reader_page.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
+import 'package:slime_works/view_models/novel_reader_reading_sync.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
@@ -96,6 +97,10 @@ Future<void> openLibraryNovel(
     } else {
       viewModel.applyReturnedReadingProgress(metadata);
     }
+    // 缓存远程书退出时已立即把进度写回节点；等同步完成后再刷新最近阅读，
+    // 避免旧节点时间覆盖刚读出的新进度。
+    await flushRemoteNovelReadingProgress(metadata.id);
+    unawaited(viewModel.refreshRemoteRecentReading());
     await recordSession(localOnly: true);
     return;
   }
@@ -142,6 +147,7 @@ Future<void> openLibraryNovel(
       ),
     );
     viewModel.applyReturnedReadingProgress(metadata);
+    await flushRemoteNovelReadingProgress(metadata.id);
     unawaited(viewModel.refreshRemoteRecentReading());
     unawaited(viewModel.refreshRemoteNovels());
     await recordSession();
@@ -186,6 +192,8 @@ Future<void> _openLocalNovel(
     await NovelReaderRoute($extra: metadata).push<void>(context);
   }
   viewModel.applyReturnedReadingProgress(metadata);
+  // 离线缓存远程书也通过同一个节点进度入口落盘，退出后最近阅读以节点为准。
+  await flushRemoteNovelReadingProgress(metadata.id);
   unawaited(viewModel.loadNovels());
 }
 
