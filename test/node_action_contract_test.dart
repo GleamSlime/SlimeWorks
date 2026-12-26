@@ -50,6 +50,10 @@ void main() {
     expect(NodeActionTimeouts.preventsFallback(NodeActions.subtitleTaskStart), isTrue);
     expect(NodeActionTimeouts.preventsFallback(NodeActions.subtitleTaskCancel), isTrue);
     expect(NodeActionTimeouts.preventsFallback(NodeActions.subtitleTaskStatus), isFalse);
+    // 节点缺少本地 ASR 引擎时自动部署，并把部署阶段纳入状态回报供任务坞展示。
+    expect(subtitleSource, contains('ensure_local_engine_ready'));
+    expect(subtitleSource, contains('asr_api::deploy_all()'));
+    expect(subtitleSource, contains('"deploying"'));
   });
 
   test('Markdown action 与 Rust 分发分支一致', () {

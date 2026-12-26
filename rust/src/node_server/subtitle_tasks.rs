@@ -36,6 +36,8 @@ type TaskHandle = Arc<Mutex<TaskRecord>>;
 
 static TASKS: OnceLock<Mutex<HashMap<String, TaskHandle>>> = OnceLock::new();
 static TASK_COUNTER: AtomicU64 = AtomicU64::new(1);
+/// 节点本地引擎自动部署串行锁，避免多个远程任务同时下载运行时与模型。
+static LOCAL_DEPLOY_LOCK: Mutex<()> = Mutex::new(());
 
 #[path = "subtitle_tasks_http.rs"]
 mod http;
@@ -99,13 +101,6 @@ fn start_task(params: &Value) -> Result<Value, String> {
         "recognize" => {
             let servers = parse_asr_servers(params)?;
             let prefer_remote = params["prefer_remote"].as_bool().unwrap_or(true);
-            let has_remote = prefer_remote && !servers.is_empty();
-            if !has_remote && !asr_api::is_ready() {
-                return Err(
-                    "远程节点未部署本地语音识别引擎，且客户端未提供可用的内网识别服务"
-                        .to_string(),
-                );
-            }
             registry()
                 .lock()
                 .map_err(|_| "字幕任务注册表锁异常".to_string())?
@@ -262,6 +257,13 @@ fn cancel_task(params: &Value) -> Result<Value, String> {
 fn snapshot_json(rec: &TaskRecord) -> Value {
     let (progress, indeterminate) = if rec.status == "running" && rec.phase == "local" {
         let raw = asr_api::get_transcribe_progress();
+        if raw >= 0.0 {
+            ((raw / 100.0).clamp(0.0, 0.99), false)
+        } else {
+            (rec.progress, rec.indeterminate)
+        }
+    } else if rec.status == "running" && rec.phase == "deploying" {
+        let raw = asr_api::get_deploy_progress();
         if raw >= 0.0 {
             ((raw / 100.0).clamp(0.0, 0.99), false)
         } else {
@@ -500,6 +502,30 @@ fn build_client(timeout_secs: u64) -> Result<Client, String> {
         .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))
 }
 
+/// 节点本地 SenseVoice 未部署时自动部署一次；并发任务共用部署锁并复用结果。
+fn ensure_local_engine_ready(rec: &TaskHandle) -> Result<(), String> {
+    if asr_api::is_ready() {
+        return Ok(());
+    }
+    if is_cancelled(rec) {
+        return Err("任务已取消".to_string());
+    }
+    set_phase(rec, Some("节点 SenseVoice（部署中）"), "deploying", 0.0, true);
+    slime_logger::sw_info!("[node-subtitle] 节点本地识别引擎未部署，开始自动部署");
+    let _guard = LOCAL_DEPLOY_LOCK
+        .lock()
+        .map_err(|_| "本地识别引擎部署锁异常".to_string())?;
+    if asr_api::is_ready() {
+        return Ok(());
+    }
+    asr_api::deploy_all().map_err(|e| format!("自动部署本地语音识别引擎失败: {}", e))?;
+    if !asr_api::is_ready() {
+        return Err("自动部署后本地语音识别引擎仍未就绪".to_string());
+    }
+    slime_logger::sw_info!("[node-subtitle] 节点本地识别引擎自动部署完成");
+    Ok(())
+}
+
 fn run_recognize(
     rec: TaskHandle,
     media: String,
@@ -544,13 +570,15 @@ fn run_recognize(
         }
     }
 
-    if !asr_api::is_ready() {
-        let mut message =
-            "远程节点未部署本地语音识别引擎，且内网识别服务不可用".to_string();
+    if let Err(error) = ensure_local_engine_ready(&rec) {
+        let mut message = format!("远程节点本地语音识别引擎不可用: {}", error);
         if !remote_errors.is_empty() {
             message.push_str(&format!("（{}）", remote_errors.join("; ")));
         }
         return Err(message);
+    }
+    if is_cancelled(&rec) {
+        return Err("任务已取消".to_string());
     }
     set_phase(&rec, Some("节点 SenseVoice"), "local", 0.0, false);
     asr_module::audio::set_ffmpeg_paths(
