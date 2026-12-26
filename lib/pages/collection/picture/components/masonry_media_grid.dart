@@ -12,6 +12,7 @@ import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/services/asr/subtitle_action.dart';
+import 'package:slime_works/core/services/asr/subtitle_entry_policy.dart';
 import 'package:slime_works/pages/collection/picture/components/media_cutout_card.dart';
 import 'package:slime_works/pages/collection/picture/components/media_item_tag_dialog.dart';
 import 'package:slime_works/pages/collection/picture/components/media_item_tile.dart';
@@ -320,8 +321,11 @@ class MasonryMediaGridState extends State<MasonryMediaGrid> {
         widget.isRemote
             ? widget.viewModel.getRemoteNodeId(widget.collectionId)
             : null;
-    final canSubtitle =
-        (isVideo || isAudio) && (!widget.isRemote || remoteNodeId != null);
+    final canSubtitle = supportsSubtitleEntry(
+      isAudioOrVideo: isVideo || isAudio,
+      isRemote: widget.isRemote,
+      nodeId: remoteNodeId,
+    );
     final tile = MediaItemTile(
       key: tileKey,
       item: item,
