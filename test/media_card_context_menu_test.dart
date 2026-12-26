@@ -608,6 +608,7 @@ void main() {
 
   testWidgets('资源卡：识别字幕使用二级语言菜单并回传语言代码', (tester) async {
     String? language;
+    var translateTaps = 0;
     var opened = 0;
     final card = MediaItemTile(
       item: media_api.MediaItem(
@@ -624,6 +625,7 @@ void main() {
       onTap: () => opened++,
       onEditTags: () {},
       onRecognizeSubtitle: (code) => language = code,
+      onTranslateSubtitle: () => translateTaps++,
     );
     await _mount(tester, card);
 
@@ -634,6 +636,12 @@ void main() {
 
     await _tapMenuItem(tester, '日语');
     expect(language, 'ja');
+
+    // 翻译字幕必须作为带文字的菜单项出现，不能被纯图标快捷栏吞掉。
+    await _openWithSecondaryClick(tester, find.byType(MediaItemTile));
+    expect(_quickAction('translate_subtitle'), findsNothing);
+    await _tapMenuItem(tester, '翻译字幕为中文');
+    expect(translateTaps, 1);
 
     await _openWithSecondaryClick(tester, find.byType(MediaItemTile));
     await _tapQuickAction(tester, 'edit_tags');

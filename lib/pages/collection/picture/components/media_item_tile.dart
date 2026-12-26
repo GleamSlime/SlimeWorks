@@ -512,10 +512,10 @@ class _MediaItemTileState extends State<MediaItemTile> {
         hasMenuActions ? _menuItems(context) : const <SmartContextMenuItem>[];
     final tile = MediaCardContextMenu(
       items: menuItems,
+      // 翻译字幕需要明确文字入口，不放进纯图标快捷栏。
       quickActionIds: const {
         'open_folder',
         'save',
-        'translate_subtitle',
         'edit_tags',
       },
       onPreviewTap: widget.onTap,
