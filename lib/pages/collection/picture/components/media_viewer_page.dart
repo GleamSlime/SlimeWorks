@@ -22,6 +22,8 @@ import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
+import 'package:slime_works/core/services/asr/subtitle_mount.dart';
+import 'package:slime_works/core/services/asr/subtitle_parser.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/services/video_waveform_service.dart';
 import 'package:slime_works/core/utils/format.dart';
@@ -29,6 +31,7 @@ import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/core/widgets/privacy_media_gate.dart';
 import 'package:slime_works/pages/collection/picture/components/video_playback_ui.dart';
 import 'package:slime_works/pages/collection/picture/components/video_playback_session.dart';
+import 'package:slime_works/pages/collection/picture/components/video_subtitle_overlay.dart';
 import 'package:slime_works/components/dialogs/confirm_dialog.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -41,6 +44,7 @@ part 'media_viewer_glass.dart';
 part 'media_viewer_image.dart';
 part 'media_viewer_video.dart';
 part 'media_viewer_mini.dart';
+part 'media_viewer_loading_speed.dart';
 
 class MediaViewerPage extends StatefulWidget {
   const MediaViewerPage({
@@ -646,6 +650,8 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
         source: source,
         title: item.title,
         coverSource: coverSource,
+        subtitleMediaPath: item.filePath,
+        subtitleNodeId: widget.viewModel.getRemoteNodeId(widget.collectionId),
         isActive: isActive,
         onReady: index == _currentIndex ? _preloadNeighborMedia : null,
         onDragStart: () => _onDragStart(horizontal: false),
