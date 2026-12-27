@@ -254,6 +254,7 @@ void main() {
     await _openTab(tester, '通用实验室');
     expect(find.byType(GeneralLabScreen), findsOneWidget);
     expect(find.text('实验 01 · 内容解析'), findsOneWidget);
+    expect(find.text('实验 02 · 运行卡片'), findsOneWidget);
     // 等自动骨架演示走完，避免遗留定时器/动画。
     for (var i = 0; i < 36; i++) {
       await tester.pump(const Duration(milliseconds: 120));

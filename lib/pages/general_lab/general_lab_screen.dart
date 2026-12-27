@@ -3,6 +3,7 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/pages/debug_lab/widgets/lab_ui.dart';
 import 'package:slime_works/pages/general_lab/experiments/content_resolve_experiment.dart';
+import 'package:slime_works/pages/general_lab/experiments/run_card_experiment.dart';
 
 /// 通用实验室：沉淀可复用的通用交互组件实验。
 class GeneralLabScreen extends StatelessWidget {
@@ -31,6 +32,8 @@ class GeneralLabScreen extends StatelessWidget {
         ),
         SizedBox(height: m.kSpace16),
         const ContentResolveExperiment(),
+        SizedBox(height: m.kSpace16),
+        const RunCardExperiment(),
       ],
     );
   }
