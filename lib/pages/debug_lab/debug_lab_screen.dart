@@ -10,6 +10,9 @@ import 'package:slime_works/pages/debug_lab/widgets/motion_lab_section.dart';
 import 'package:slime_works/pages/debug_lab/widgets/overlay_lab_section.dart';
 import 'package:slime_works/pages/debug_lab/widgets/state_lab_section.dart';
 import 'package:slime_works/pages/debug_lab/widgets/task_lab_section.dart';
+import 'package:slime_works/pages/interaction_lab/interaction_lab_screen.dart';
+import 'package:slime_works/pages/motion_lab/motion_lab_screen.dart';
+import 'package:slime_works/pages/surface_lab/surface_lab_screen.dart';
 
 /// 隐藏的自测实验室：人工验证全局反馈、弹窗、任务坞与状态页公共能力。
 class DebugLabScreen extends StatefulWidget {
@@ -30,6 +33,9 @@ class _DebugLabScreenState extends State<DebugLabScreen>
     '任务坞',
     '状态页',
     '动画演示',
+    '动效实验室',
+    '交互实验室',
+    '表面实验室',
   ];
 
   late final TabController _controller;
@@ -97,6 +103,9 @@ class _DebugLabScreenState extends State<DebugLabScreen>
           TaskLabSection(simulator: _simulator),
           const StateLabSection(),
           const MotionLabSection(),
+          const MotionLabScreen(),
+          const InteractionLabScreen(),
+          const SurfaceLabScreen(),
         ],
       ),
     );

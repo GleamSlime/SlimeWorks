@@ -17,6 +17,9 @@ import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:slime_works/pages/about/about_page.dart';
 import 'package:slime_works/pages/debug_lab/debug_lab_screen.dart';
 import 'package:slime_works/pages/debug_lab/lab_task_simulator.dart';
+import 'package:slime_works/pages/interaction_lab/interaction_lab_screen.dart';
+import 'package:slime_works/pages/motion_lab/motion_lab_screen.dart';
+import 'package:slime_works/pages/surface_lab/surface_lab_screen.dart';
 
 import 'helpers/page_golden.dart';
 
@@ -238,6 +241,14 @@ void main() {
     await tester.pump();
     expect(find.text('当前时长：0ms'), findsOneWidget);
     expect(find.text('子树 disableAnimations = true'), findsOneWidget);
+
+    // 原侧栏三个实验室页并入自测实验室，release 下也能从隐藏入口验收。
+    await _openTab(tester, '动效实验室');
+    expect(find.byType(MotionLabScreen), findsOneWidget);
+    await _openTab(tester, '交互实验室');
+    expect(find.byType(InteractionLabScreen), findsOneWidget);
+    await _openTab(tester, '表面实验室');
+    expect(find.byType(SurfaceLabScreen), findsOneWidget);
   });
 
   testWidgets('Toast 与 Message 各类型按钮产生对应反馈并在退出时清理', (tester) async {
