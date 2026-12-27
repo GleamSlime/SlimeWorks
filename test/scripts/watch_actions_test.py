@@ -35,17 +35,30 @@ if scenario == "follow-success-then-failure" and args[:2] == ["run", "view"]:
             break
 
 
+def rerun_count():
+    path = os.path.join(os.environ["TMPDIR"], "rerun-count")
+    if not os.path.exists(path):
+        return 0
+    return int(open(path, encoding="utf-8").read() or "0")
+
+
 def emit_run(with_jobs):
     if scenario == "malformed-jobs" and with_jobs:
         print("{not-json")
         return
     if scenario in {"success", "short-sha-latest-run"} or (
         scenario == "follow-success-then-failure" and run_id == "9001"
-    ):
+    ) or (scenario == "capacity-auto-rerun" and rerun_count() >= 1):
         conclusion = "success"
         jobs = [
             {"databaseId": 40, "name": "test", "status": "completed", "conclusion": "success", "steps": []},
             {"databaseId": 41, "name": "ota-auto-publish", "status": "completed", "conclusion": "skipped", "steps": []},
+        ]
+    elif scenario == "real-failure":
+        conclusion = "failure"
+        jobs = [
+            {"databaseId": 40, "name": "test", "status": "completed", "conclusion": "success", "steps": []},
+            {"databaseId": 42, "name": "build-ios", "status": "completed", "conclusion": "failure", "steps": []},
         ]
     elif scenario == "run-success-with-cancelled-job":
         conclusion = "success"
@@ -98,6 +111,12 @@ if args[:2] == ["run", "list"]:
 elif args[:2] == ["run", "view"] and "--job" in args:
     print("log not found", file=sys.stderr)
     sys.exit(1)
+elif args[:2] == ["run", "rerun"]:
+    path = os.path.join(os.environ["TMPDIR"], "rerun-count")
+    count = rerun_count() + 1
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(str(count))
+    print("rerun requested: " + " ".join(args))
 elif args[:2] == ["run", "view"]:
     json_fields = ""
     if "--json" in args:
@@ -110,7 +129,10 @@ elif args[:1] == ["api"]:
     if "/commits/" in endpoint:
         print("abc1234def456")
     elif endpoint.endswith("/annotations"):
-        print("The job was not acquired by Runner of type hosted even after multiple attempts")
+        if scenario == "real-failure":
+            print("Process completed with exit code 1.")
+        else:
+            print("The job was not acquired by Runner of type hosted even after multiple attempts")
     # job 详情查询没有 steps，保持空输出。
 else:
     print("unexpected gh args: " + " ".join(args), file=sys.stderr)
@@ -156,6 +178,12 @@ class WatchActionsTest(unittest.TestCase):
                 log_dir = Path(line.split("=", 1)[1])
                 break
         return result, log_dir
+
+    def rerun_count(self, log_dir):
+        path = log_dir.parent.parent / "rerun-count"
+        if not path.exists():
+            return 0
+        return int(path.read_text(encoding="utf-8") or "0")
 
     def test_short_sha_falls_back_to_matching_latest_run_in_once_mode(self):
         result, _ = self.run_watch(
@@ -227,6 +255,40 @@ class WatchActionsTest(unittest.TestCase):
         self.assertIn("ACTIONS_RESULT=success", result.stdout)
         failed = (log_dir / "failed-jobs.tsv").read_text(encoding="utf-8")
         self.assertEqual("", failed)
+
+    def test_capacity_cancelled_jobs_are_auto_rerun_until_success(self):
+        result, log_dir = self.run_watch(
+            "capacity-auto-rerun",
+            extra_args=("--once", "--auto-rerun", "--rerun-delay", "10"),
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("自动重跑", result.stdout)
+        self.assertIn("ACTIONS_RERUN=triggered", result.stdout)
+        self.assertIn("ACTIONS_RESULT=success", result.stdout)
+        self.assertEqual(self.rerun_count(log_dir), 1)
+
+    def test_capacity_auto_rerun_stops_at_max_reruns(self):
+        result, log_dir = self.run_watch(
+            "capacity-rerun-limit",
+            extra_args=(
+                "--once", "--auto-rerun", "--rerun-delay", "10",
+                "--max-reruns", "2",
+            ),
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("已达到自动重跑上限 2 次", result.stdout)
+        self.assertIn("ACTIONS_RESULT=failure", result.stdout)
+        self.assertEqual(self.rerun_count(log_dir), 2)
+
+    def test_real_failure_never_auto_reruns(self):
+        result, log_dir = self.run_watch(
+            "real-failure",
+            extra_args=("--once", "--auto-rerun", "--rerun-delay", "10"),
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertNotIn("自动重跑", result.stdout)
+        self.assertIn("ACTIONS_RESULT=failure", result.stdout)
+        self.assertEqual(self.rerun_count(log_dir), 0)
 
 
 if __name__ == "__main__":

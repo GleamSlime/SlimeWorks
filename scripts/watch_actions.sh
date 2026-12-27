@@ -8,12 +8,17 @@
 #   bash scripts/watch_actions.sh --sha <commit>          # 等待指定 SHA 的 run 出现
 #   bash scripts/watch_actions.sh --interval 60           # 默认 60 秒查询一次
 #   bash scripts/watch_actions.sh --timeout 14400         # --once 默认 4 小时；--follow 默认不限时
+#   bash scripts/watch_actions.sh --auto-rerun            # runner 容量取消时自动重跑并继续监听
+#   bash scripts/watch_actions.sh --rerun-delay 120       # 自动重跑前等待秒数（默认 120，>=10）
+#   bash scripts/watch_actions.sh --max-reruns 20         # 同一 run 最多自动重跑次数（默认 20；0 不限）
 #
 # 出现更新的 main run 时自动切换，旧 run 因并发取消不会唤醒 Agent。
-# --follow 下成功不退出，继续发现后续 run；失败/取消/查询异常会退出并
+# --follow 下成功不退出，继续发现后续 run；真实失败/查询异常会退出并
 # 触发后台任务完成通知，避免 Agent 因一次成功结束而漏掉之后的新失败。
+# --auto-rerun 开启后，仅当异常 job 全部是 runner 容量不足导致的 cancelled/timed_out
+# 才自动 `gh run rerun --failed` 并继续等待，不打断长期监听；真实失败不重跑，直接退出。
 # 完整日志：$TMPDIR/slime_works_actions/<时间戳>-<run-id>/
-# 退出码：0 --once 成功；1 有失败 job；2 查询/参数异常；3 最新 run 被取消；4 等待超时。
+# 退出码：0 --once 成功；1 有失败 job；2 查询/参数/重跑异常；3 最新 run 被取消；4 等待超时。
 
 set -uo pipefail
 
@@ -29,6 +34,10 @@ TIMEOUT=14400
 FOLLOW=1
 TIMEOUT_SET=0
 IGNORE_RUN_ID=""
+AUTO_RERUN=0
+RERUN_DELAY=120
+MAX_RERUNS=20
+AUTO_RERUN_COUNT=0
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -54,8 +63,16 @@ while [ "$#" -gt 0 ]; do
     --timeout)
       [ "$#" -ge 2 ] || { echo "缺少 --timeout 参数"; exit 2; }
       TIMEOUT="$2"; TIMEOUT_SET=1; shift 2 ;;
+    --auto-rerun)
+      AUTO_RERUN=1; shift ;;
+    --rerun-delay)
+      [ "$#" -ge 2 ] || { echo "缺少 --rerun-delay 参数"; exit 2; }
+      RERUN_DELAY="$2"; shift 2 ;;
+    --max-reruns)
+      [ "$#" -ge 2 ] || { echo "缺少 --max-reruns 参数"; exit 2; }
+      MAX_RERUNS="$2"; shift 2 ;;
     -h|--help)
-      awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print} NR>1 && !/^#/ {exit}' "${BASH_SOURCE[0]}"
+      awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "${BASH_SOURCE[0]}"
       exit 0 ;;
     *) echo "未知参数: $1（--help 查看用法）"; exit 2 ;;
   esac
@@ -66,6 +83,12 @@ if ! [[ "$INTERVAL" =~ ^[0-9]+$ ]] || [ "$INTERVAL" -lt 10 ]; then
 fi
 if ! [[ "$TIMEOUT" =~ ^[0-9]+$ ]]; then
   echo "--timeout 必须是非负整数秒"; exit 2
+fi
+if ! [[ "$RERUN_DELAY" =~ ^[0-9]+$ ]] || [ "$RERUN_DELAY" -lt 10 ]; then
+  echo "--rerun-delay 必须是 >=10 的整数秒"; exit 2
+fi
+if ! [[ "$MAX_RERUNS" =~ ^[0-9]+$ ]]; then
+  echo "--max-reruns 必须是非负整数"; exit 2
 fi
 if ! command -v gh >/dev/null 2>&1; then
   echo "未找到 gh，请先安装并登录 GitHub CLI"; exit 2
@@ -308,6 +331,27 @@ PY
   done < "$failed_file"
 }
 
+# 仅当所有异常 job 都是 cancelled/timed_out 且注解明确指向 runner 容量不足时
+# 才视为可自动重跑的容量问题；真实构建失败不自动重试，避免掩盖代码缺陷。
+is_capacity_cancellation() {
+  local failed_file="$LOG_DIR/failed-jobs.tsv"
+  [ -s "$failed_file" ] || return 1
+  local count=0
+  while IFS=$'\t' read -r job_id _job_name job_conclusion; do
+    [ -n "$job_id" ] || continue
+    count=$((count + 1))
+    if [ "$job_conclusion" != "cancelled" ] && [ "$job_conclusion" != "timed_out" ]; then
+      return 1
+    fi
+    local annotations_file="$LOG_DIR/job-$job_id.annotations"
+    if [ ! -f "$annotations_file" ] \
+      || ! grep -qiE 'not acquired by Runner|capacity constraints|runner capacity|no runner|runner.*unavailable' "$annotations_file"; then
+      return 1
+    fi
+  done < "$failed_file"
+  [ "$count" -gt 0 ]
+}
+
 while :; do
   if [ -z "$RUN_ID" ]; then
     if ! LATEST_STATE="$(fetch_latest_run)"; then
@@ -332,6 +376,7 @@ while :; do
     LOG_DIR="$LOG_ROOT/$START_STAMP-$RUN_ID"
     mkdir -p "$LOG_DIR"
     LAST_STATUS=""
+    AUTO_RERUN_COUNT=0
     START_SECONDS=$SECONDS
     echo "[watch] 发现新 run=$RUN_ID sha=$EXPECTED_SHA"
     continue
@@ -366,6 +411,7 @@ while :; do
       RUN_ID="$LATEST_ID"
       EXPECTED_SHA="${LATEST_STATE#*$'\t'}"
       LAST_STATUS=""
+      AUTO_RERUN_COUNT=0
       LOG_DIR="$LOG_ROOT/$START_STAMP-$RUN_ID"
       mkdir -p "$LOG_DIR"
       START_SECONDS=$SECONDS
@@ -389,6 +435,30 @@ while :; do
       abnormal_count="${abnormal_count:-0}"
     fi
 
+    if [ "$AUTO_RERUN" -eq 1 ] && [ "$abnormal_count" -gt 0 ] && is_capacity_cancellation; then
+      if [ "$MAX_RERUNS" -gt 0 ] && [ "$AUTO_RERUN_COUNT" -ge "$MAX_RERUNS" ]; then
+        echo "已达到自动重跑上限 ${MAX_RERUNS} 次，停止自动重跑；请手动检查 ${RUN_URL:-run $RUN_ID}"
+      else
+        AUTO_RERUN_COUNT=$((AUTO_RERUN_COUNT + 1))
+        if gh run rerun "$RUN_ID" --failed >>"$LOG_DIR/auto-rerun.log" 2>>"$GH_ERR_LOG" \
+          || gh run rerun "$RUN_ID" >>"$LOG_DIR/auto-rerun.log" 2>>"$GH_ERR_LOG"; then
+          if [ "$MAX_RERUNS" -gt 0 ]; then
+            echo "[watch] 检测到 runner 容量不足导致 job 被取消，自动重跑（第 ${AUTO_RERUN_COUNT}/${MAX_RERUNS} 次，等待 ${RERUN_DELAY}s）"
+          else
+            echo "[watch] 检测到 runner 容量不足导致 job 被取消，自动重跑（第 ${AUTO_RERUN_COUNT} 次，不限次数，等待 ${RERUN_DELAY}s）"
+          fi
+          echo "ACTIONS_RERUN=triggered"
+          LAST_STATUS=""
+          START_SECONDS=$SECONDS
+          sleep "$RERUN_DELAY"
+          continue
+        fi
+        echo "[watch] 自动重跑触发失败，详见 $GH_ERR_LOG"
+        echo "ACTIONS_RESULT=rerun_error"
+        exit 2
+      fi
+    fi
+
     # 以 run 结论为主，同时核对 job 明细。曾出现 run 仍为 success、
     # 个别 job 已 cancelled 的异常数据，不能仅凭顶层结论放行。
     if [ "$abnormal_count" -gt 0 ] && [ "$CONCLUSION" = "success" ]; then
@@ -407,6 +477,7 @@ while :; do
           RUN_SHA=""
           RUN_URL=""
           LAST_STATUS=""
+          AUTO_RERUN_COUNT=0
           START_SECONDS=$SECONDS
           sleep "$INTERVAL"
           continue
