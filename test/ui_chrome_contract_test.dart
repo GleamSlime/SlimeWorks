@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 ///
 /// 允许保留的例外只有沉浸/实验室/样式展示页（PRD 已明确例外），其余内容页必须接入统一外壳。
 const Set<String> _allowedWithoutChrome = <String>{
+  'lib/pages/general_lab/general_lab_screen.dart',
   'lib/pages/interaction_lab/interaction_lab_screen.dart',
   'lib/pages/motion_lab/motion_lab_screen.dart',
   'lib/pages/surface_lab/surface_lab_screen.dart',

@@ -10,6 +10,7 @@ import 'package:slime_works/pages/debug_lab/widgets/motion_lab_section.dart';
 import 'package:slime_works/pages/debug_lab/widgets/overlay_lab_section.dart';
 import 'package:slime_works/pages/debug_lab/widgets/state_lab_section.dart';
 import 'package:slime_works/pages/debug_lab/widgets/task_lab_section.dart';
+import 'package:slime_works/pages/general_lab/general_lab_screen.dart';
 import 'package:slime_works/pages/interaction_lab/interaction_lab_screen.dart';
 import 'package:slime_works/pages/motion_lab/motion_lab_screen.dart';
 import 'package:slime_works/pages/surface_lab/surface_lab_screen.dart';
@@ -36,6 +37,7 @@ class _DebugLabScreenState extends State<DebugLabScreen>
     '动效实验室',
     '交互实验室',
     '表面实验室',
+    '通用实验室',
   ];
 
   late final TabController _controller;
@@ -89,9 +91,7 @@ class _DebugLabScreenState extends State<DebugLabScreen>
           padding: EdgeInsets.symmetric(horizontal: m.kSpace12),
           child: AppPillTabBar(
             controller: _controller,
-            items: [
-              for (final label in _tabLabels) AppTabItem(label: label),
-            ],
+            items: [for (final label in _tabLabels) AppTabItem(label: label)],
           ),
         ),
       ),
@@ -106,6 +106,7 @@ class _DebugLabScreenState extends State<DebugLabScreen>
           const MotionLabScreen(),
           const InteractionLabScreen(),
           const SurfaceLabScreen(),
+          const GeneralLabScreen(),
         ],
       ),
     );

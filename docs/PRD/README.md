@@ -69,7 +69,7 @@
 | 项 | 原因 |
 |----|------|
 | 数据捕获（`/capture`，`lib/pages/capture_screen_page.dart`） | 当前为占位页，无实际功能；已在节点 PRD 的远程不支持清单中登记，不写成既有功能 |
-| UI 实验室 / 交互演示（`/motion-lab`、`/interaction-lab`、`/surface-lab`） | 开发/实验性页面，release 隐藏或非用户功能；三个实验室页已并入隐藏的「自测实验室」（关于页连点版本号 10 次进入）页签供 release 验收；`docs/ui_labs.md` 已有技术说明 |
+| UI 实验室 / 交互演示（`/motion-lab`、`/interaction-lab`、`/surface-lab`） | 开发/实验性页面，release 隐藏或非用户功能；三个实验室页已并入隐藏的「自测实验室」（关于页连点版本号 10 次进入）页签供 release 验收；同一隐藏入口还包含「通用实验室」，首个实验为 `ContentResolve` 内容解析组件；`docs/ui_labs.md` 已有技术说明 |
 | 模块管理（`/module-management`）、HTTP/WebSocket 测试页、样式展示/主题预览 | 开发调试页面，不对应用户功能域 |
 | 备忘录邮件备份 | 已有独立 PRD，未在新 PRD 中重复展开 |
 | 自适应压缩 | 已有独立 PRD，未在新 PRD 中重复展开 |

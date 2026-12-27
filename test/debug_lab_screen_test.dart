@@ -17,6 +17,7 @@ import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:slime_works/pages/about/about_page.dart';
 import 'package:slime_works/pages/debug_lab/debug_lab_screen.dart';
 import 'package:slime_works/pages/debug_lab/lab_task_simulator.dart';
+import 'package:slime_works/pages/general_lab/general_lab_screen.dart';
 import 'package:slime_works/pages/interaction_lab/interaction_lab_screen.dart';
 import 'package:slime_works/pages/motion_lab/motion_lab_screen.dart';
 import 'package:slime_works/pages/surface_lab/surface_lab_screen.dart';
@@ -249,6 +250,15 @@ void main() {
     expect(find.byType(InteractionLabScreen), findsOneWidget);
     await _openTab(tester, '表面实验室');
     expect(find.byType(SurfaceLabScreen), findsOneWidget);
+
+    await _openTab(tester, '通用实验室');
+    expect(find.byType(GeneralLabScreen), findsOneWidget);
+    expect(find.text('实验 01 · 内容解析'), findsOneWidget);
+    // 等自动骨架演示走完，避免遗留定时器/动画。
+    for (var i = 0; i < 36; i++) {
+      await tester.pump(const Duration(milliseconds: 120));
+    }
+    expect(find.text('解析完成'), findsOneWidget);
   });
 
   testWidgets('Toast 与 Message 各类型按钮产生对应反馈并在退出时清理', (tester) async {
