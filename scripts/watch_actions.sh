@@ -336,7 +336,7 @@ PY
 # 1. cancelled/timed_out 且 check-run 注解明确指向 runner 容量不足；
 # 2. failure 且失败日志命中明确的非代码关键词（资源占用、网络抖动、网关错误等）。
 # 只要夹带一个代码级失败就不重跑，避免掩盖真实缺陷。
-TRANSIENT_FAILURE_PATTERN='hdiutil: create failed - Resource busy|Resource busy|Device or resource busy|Text file busy|resource temporarily unavailable|Could not resolve host|Temporary failure in name resolution|Connection reset by peer|Connection timed out|TLS handshake timeout|502 Bad Gateway|503 Service Unavailable|504 Gateway Time-out|The process cannot access the file'
+TRANSIENT_FAILURE_PATTERN='hdiutil: create failed - Resource busy|Resource busy|Device or resource busy|Text file busy|resource temporarily unavailable|Could not resolve host|Temporary failure in name resolution|Temporary failure resolving|Connection reset by peer|Connection timed out|TLS handshake timeout|Operation too slow|Timeout was reached|502 Bad Gateway|503 Service Unavailable|504 Gateway Time-out|The process cannot access the file|apt update 连续 [0-9]+ 次失败|apt 依赖安装连续 [0-9]+ 次失败|请检查 Ubuntu 镜像连通性|pod install 连续 [0-9]+ 次失败|请检查 CocoaPods Specs 与 SDK 下载源|连续 [0-9]+ 次拉取 libmpv 失败'
 CAPACITY_ANNOTATION_PATTERN='not acquired by Runner|capacity constraints|runner capacity|no runner|runner.*unavailable'
 
 is_transient_infra_failure() {

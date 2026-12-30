@@ -49,7 +49,7 @@ def emit_run(with_jobs):
     if scenario in {"success", "short-sha-latest-run"} or (
         scenario == "follow-success-then-failure" and run_id == "9001"
     ) or (
-        scenario in {"capacity-auto-rerun", "capacity-four-cancelled", "hdiutil-busy-rerun"}
+        scenario in {"capacity-auto-rerun", "capacity-four-cancelled", "hdiutil-busy-rerun", "apt-mirror-slow-rerun"}
         and rerun_count() >= 1
     ):
         conclusion = "success"
@@ -71,6 +71,12 @@ def emit_run(with_jobs):
         jobs = [
             {"databaseId": 40, "name": "test", "status": "completed", "conclusion": "success", "steps": []},
             {"databaseId": 43, "name": "build-client-macos", "status": "completed", "conclusion": "failure", "steps": []},
+        ]
+    elif scenario == "apt-mirror-slow-rerun":
+        conclusion = "failure"
+        jobs = [
+            {"databaseId": 40, "name": "test", "status": "completed", "conclusion": "success", "steps": []},
+            {"databaseId": 46, "name": "build-headless-linux", "status": "completed", "conclusion": "failure", "steps": []},
         ]
     elif scenario == "hdiutil-plus-code-failure":
         conclusion = "failure"
@@ -134,6 +140,10 @@ if args[:2] == ["run", "list"]:
         print(f"{run_id}\t{sha}")
 elif args[:2] == ["run", "view"] and "--job" in args:
     job_id = args[args.index("--job") + 1]
+    if scenario == "apt-mirror-slow-rerun" and job_id == "46":
+        print("2026-12-30T14:02:02Z\t安装构建依赖\t2026-12-30 14:02:02 +0000\tGet:5 http://azure.archive.ubuntu.com/ubuntu resolute/main amd64v3 cmake amd64 4.2.3-2ubuntu2 [14.1 MB]")
+        print("2026-12-30T14:06:16Z\t安装构建依赖\t2026-12-30 14:06:16 +0000\t##[error]apt 依赖安装连续 3 次失败，请检查 Ubuntu 镜像连通性")
+        sys.exit(0)
     if scenario == "hdiutil-busy-rerun" and job_id == "43":
         print("2026-12-30T06:10:00Z\tSign client\t2026-12-30 06:10:00 +0000\thdiutil: create failed - Resource busy")
         sys.exit(0)
@@ -327,6 +337,18 @@ class WatchActionsTest(unittest.TestCase):
     def test_hdiutil_resource_busy_failure_is_auto_rerun(self):
         result, log_dir = self.run_watch(
             "hdiutil-busy-rerun",
+            extra_args=("--once", "--auto-rerun", "--rerun-delay", "10"),
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("非代码基础设施失败", result.stdout)
+        self.assertIn("ACTIONS_RERUN=triggered", result.stdout)
+        self.assertIn("ACTIONS_RERUN_REASON=transient_infra", result.stdout)
+        self.assertIn("ACTIONS_RESULT=success", result.stdout)
+        self.assertEqual(self.rerun_count(log_dir), 1)
+
+    def test_apt_mirror_download_exhausted_failure_is_auto_rerun(self):
+        result, log_dir = self.run_watch(
+            "apt-mirror-slow-rerun",
             extra_args=("--once", "--auto-rerun", "--rerun-delay", "10"),
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
