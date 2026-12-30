@@ -49,13 +49,22 @@ def emit_run(with_jobs):
     if scenario in {"success", "short-sha-latest-run"} or (
         scenario == "follow-success-then-failure" and run_id == "9001"
     ) or (
-        scenario in {"capacity-auto-rerun", "hdiutil-busy-rerun"}
+        scenario in {"capacity-auto-rerun", "capacity-four-cancelled", "hdiutil-busy-rerun"}
         and rerun_count() >= 1
     ):
         conclusion = "success"
         jobs = [
             {"databaseId": 40, "name": "test", "status": "completed", "conclusion": "success", "steps": []},
             {"databaseId": 41, "name": "ota-auto-publish", "status": "completed", "conclusion": "skipped", "steps": []},
+        ]
+    elif scenario == "capacity-four-cancelled":
+        conclusion = "failure"
+        jobs = [
+            {"databaseId": 40, "name": "test", "status": "completed", "conclusion": "success", "steps": []},
+            {"databaseId": 42, "name": "build-headless-macos", "status": "completed", "conclusion": "cancelled", "steps": []},
+            {"databaseId": 43, "name": "build-ios", "status": "completed", "conclusion": "cancelled", "steps": []},
+            {"databaseId": 44, "name": "build-client-macos", "status": "completed", "conclusion": "cancelled", "steps": []},
+            {"databaseId": 45, "name": "build-embedded-macos", "status": "completed", "conclusion": "cancelled", "steps": []},
         ]
     elif scenario == "hdiutil-busy-rerun":
         conclusion = "failure"
@@ -291,6 +300,16 @@ class WatchActionsTest(unittest.TestCase):
         self.assertIn("ACTIONS_RERUN=triggered", result.stdout)
         self.assertIn("ACTIONS_RESULT=success", result.stdout)
         self.assertEqual(self.rerun_count(log_dir), 1)
+
+    def test_fourth_capacity_cancelled_job_still_auto_reruns(self):
+        result, log_dir = self.run_watch(
+            "capacity-four-cancelled",
+            extra_args=("--once", "--auto-rerun", "--rerun-delay", "10"),
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.rerun_count(log_dir), 1)
+        self.assertIn("ACTIONS_RERUN=triggered", result.stdout)
+        self.assertIn("ACTIONS_RERUN_REASON=transient_infra", result.stdout)
 
     def test_capacity_auto_rerun_stops_at_max_reruns(self):
         result, log_dir = self.run_watch(

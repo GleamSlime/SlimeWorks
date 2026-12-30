@@ -349,7 +349,18 @@ is_transient_infra_failure() {
     case "$job_conclusion" in
       cancelled|timed_out)
         local annotations_file="$LOG_DIR/job-$job_id.annotations"
-        if [ ! -f "$annotations_file" ] \
+        # 失败摘要只展开前 3 个异常 job 的注解；其余 job 在判定时按需补拉，
+        # 否则第 4 个起的容量取消 job 因缺少注解文件会被误判为非临时失败。
+        if [ ! -s "$annotations_file" ]; then
+          local annotations_repo
+          annotations_repo="$(gh repo view --json nameWithOwner --jq '.nameWithOwner' 2>>"$GH_ERR_LOG" || true)"
+          if [ -n "$annotations_repo" ]; then
+            gh api "repos/$annotations_repo/check-runs/$job_id/annotations" \
+              --jq '.[] | [.annotation_level, .message] | @tsv' \
+              >"$annotations_file" 2>>"$GH_ERR_LOG" || true
+          fi
+        fi
+        if [ ! -s "$annotations_file" ] \
           || ! grep -qiE "$CAPACITY_ANNOTATION_PATTERN" "$annotations_file"; then
           return 1
         fi
