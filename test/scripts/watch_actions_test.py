@@ -48,11 +48,26 @@ def emit_run(with_jobs):
         return
     if scenario in {"success", "short-sha-latest-run"} or (
         scenario == "follow-success-then-failure" and run_id == "9001"
-    ) or (scenario == "capacity-auto-rerun" and rerun_count() >= 1):
+    ) or (
+        scenario in {"capacity-auto-rerun", "hdiutil-busy-rerun"}
+        and rerun_count() >= 1
+    ):
         conclusion = "success"
         jobs = [
             {"databaseId": 40, "name": "test", "status": "completed", "conclusion": "success", "steps": []},
             {"databaseId": 41, "name": "ota-auto-publish", "status": "completed", "conclusion": "skipped", "steps": []},
+        ]
+    elif scenario == "hdiutil-busy-rerun":
+        conclusion = "failure"
+        jobs = [
+            {"databaseId": 40, "name": "test", "status": "completed", "conclusion": "success", "steps": []},
+            {"databaseId": 43, "name": "build-client-macos", "status": "completed", "conclusion": "failure", "steps": []},
+        ]
+    elif scenario == "hdiutil-plus-code-failure":
+        conclusion = "failure"
+        jobs = [
+            {"databaseId": 43, "name": "build-client-macos", "status": "completed", "conclusion": "failure", "steps": []},
+            {"databaseId": 44, "name": "test", "status": "completed", "conclusion": "failure", "steps": []},
         ]
     elif scenario == "real-failure":
         conclusion = "failure"
@@ -109,6 +124,16 @@ if args[:2] == ["run", "list"]:
     else:
         print(f"{run_id}\t{sha}")
 elif args[:2] == ["run", "view"] and "--job" in args:
+    job_id = args[args.index("--job") + 1]
+    if scenario == "hdiutil-busy-rerun" and job_id == "43":
+        print("2026-12-30T06:10:00Z\tSign client\t2026-12-30 06:10:00 +0000\thdiutil: create failed - Resource busy")
+        sys.exit(0)
+    if scenario == "hdiutil-plus-code-failure" and job_id == "43":
+        print("2026-12-30T06:10:00Z\tSign client\t2026-12-30 06:10:00 +0000\thdiutil: create failed - Resource busy")
+        sys.exit(0)
+    if scenario == "hdiutil-plus-code-failure" and job_id == "44":
+        print("2026-12-30T06:10:00Z\tRun tests\t2026-12-30 06:10:00 +0000\tExpected: true, Actual: false")
+        sys.exit(0)
     print("log not found", file=sys.stderr)
     sys.exit(1)
 elif args[:2] == ["run", "rerun"]:
@@ -279,6 +304,28 @@ class WatchActionsTest(unittest.TestCase):
         self.assertIn("已达到自动重跑上限 2 次", result.stdout)
         self.assertIn("ACTIONS_RESULT=failure", result.stdout)
         self.assertEqual(self.rerun_count(log_dir), 2)
+
+    def test_hdiutil_resource_busy_failure_is_auto_rerun(self):
+        result, log_dir = self.run_watch(
+            "hdiutil-busy-rerun",
+            extra_args=("--once", "--auto-rerun", "--rerun-delay", "10"),
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("非代码基础设施失败", result.stdout)
+        self.assertIn("ACTIONS_RERUN=triggered", result.stdout)
+        self.assertIn("ACTIONS_RERUN_REASON=transient_infra", result.stdout)
+        self.assertIn("ACTIONS_RESULT=success", result.stdout)
+        self.assertEqual(self.rerun_count(log_dir), 1)
+
+    def test_mixed_code_failure_with_infra_failure_never_auto_reruns(self):
+        result, log_dir = self.run_watch(
+            "hdiutil-plus-code-failure",
+            extra_args=("--once", "--auto-rerun", "--rerun-delay", "10"),
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertNotIn("自动重跑", result.stdout)
+        self.assertIn("ACTIONS_RESULT=failure", result.stdout)
+        self.assertEqual(self.rerun_count(log_dir), 0)
 
     def test_real_failure_never_auto_reruns(self):
         result, log_dir = self.run_watch(

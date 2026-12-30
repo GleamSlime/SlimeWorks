@@ -76,7 +76,7 @@ nohup bash scripts/watch_actions.sh --follow --auto-rerun --interval 60 \
 ```
 
 - 轮询交给 `scripts/watch_actions.sh`，不要让 Agent 每 1/2/5 分钟唤醒查询；默认每 60 秒检查一次。支持后台进程及完成通知的环境中，启动脚本后等待通知，不反复调用 `gh`、不轮询后台任务、不读取进度。
-- `--auto-rerun` 仅在所有异常 job 都是 `cancelled`/`timed_out` 且 check-run 注解明确指向 runner 容量不足（如 `not acquired by Runner`、`capacity constraints`）时自动执行 `gh run rerun --failed` 并继续跟随；真实构建 `failure` 不自动重试，仍按失败退出通知 Agent。可用 `--rerun-delay`（秒，>=10）和 `--max-reruns`（默认 20，0 不限）调整；同一 run 达到上限后不再重跑并输出失败摘要。切换到更新 run 或成功后重跑计数自动清零。
+- `--auto-rerun` 仅在所有异常 job 都属于基础设施层明确可重试问题才自动执行 `gh run rerun --failed` 并继续跟随：一类是 `cancelled`/`timed_out` 且 check-run 注解明确指向 runner 容量不足（如 `not acquired by Runner`、`capacity constraints`）；另一类是 `failure` 且失败日志命中明确的非代码关键词（如 `hdiutil: create failed - Resource busy`、`Device or resource busy`、DNS 解析失败/连接重置/超时、502/503/504 网关错误等）。只要夹带任意代码级失败就不自动重试，仍按失败退出通知 Agent；不可用延长超时或忽略失败掩盖真实问题。可用 `--rerun-delay`（秒，>=10）和 `--max-reruns`（默认 20，0 不限）调整；同一 run 达到上限后不再重跑并输出失败摘要。切换到更新 run 或成功后重跑计数自动清零。
 - 默认持续跟随 `main`：当前 run 成功也不退出；后续新 run 的失败/取消或连续查询异常会退出并通知 Agent。脚本最终输出全部 job 结论及过滤后的失败摘要，完整日志落在 `$TMPDIR/slime_works_actions/`。
 - `--once` 仅用于明确只需要单次结论的场景，不能在持续开发时用它代替跟随；不要因为切换监控 SHA 或人工整理后台任务而停止仍在跟随 `main` 的进程。
 - 脚本发现更新的 `main` run 会自动切换。旧 run 被 `cancelled` 且已有新提交时，不要重跑旧 run，也不要把它算成失败；没有更新提交但最新 run 被取消时，再重跑或重新触发 workflow。

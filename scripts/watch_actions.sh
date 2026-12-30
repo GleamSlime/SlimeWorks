@@ -8,15 +8,16 @@
 #   bash scripts/watch_actions.sh --sha <commit>          # 等待指定 SHA 的 run 出现
 #   bash scripts/watch_actions.sh --interval 60           # 默认 60 秒查询一次
 #   bash scripts/watch_actions.sh --timeout 14400         # --once 默认 4 小时；--follow 默认不限时
-#   bash scripts/watch_actions.sh --auto-rerun            # runner 容量取消时自动重跑并继续监听
+#   bash scripts/watch_actions.sh --auto-rerun            # 容量取消/明显非代码基础设施失败时自动重跑并继续监听
 #   bash scripts/watch_actions.sh --rerun-delay 120       # 自动重跑前等待秒数（默认 120，>=10）
 #   bash scripts/watch_actions.sh --max-reruns 20         # 同一 run 最多自动重跑次数（默认 20；0 不限）
 #
 # 出现更新的 main run 时自动切换，旧 run 因并发取消不会唤醒 Agent。
 # --follow 下成功不退出，继续发现后续 run；真实失败/查询异常会退出并
 # 触发后台任务完成通知，避免 Agent 因一次成功结束而漏掉之后的新失败。
-# --auto-rerun 开启后，仅当异常 job 全部是 runner 容量不足导致的 cancelled/timed_out
-# 才自动 `gh run rerun --failed` 并继续等待，不打断长期监听；真实失败不重跑，直接退出。
+# --auto-rerun 开启后，仅当异常 job 全部是 runner 容量不足导致的 cancelled/timed_out，
+# 或失败日志命中明确的基础设施关键词（如 hdiutil Resource busy、网络抖动、503 等），
+# 才自动 `gh run rerun --failed` 并继续等待，不打断长期监听；代码级真实失败不重跑，直接退出。
 # 完整日志：$TMPDIR/slime_works_actions/<时间戳>-<run-id>/
 # 退出码：0 --once 成功；1 有失败 job；2 查询/参数/重跑异常；3 最新 run 被取消；4 等待超时。
 
@@ -331,23 +332,42 @@ PY
   done < "$failed_file"
 }
 
-# 仅当所有异常 job 都是 cancelled/timed_out 且注解明确指向 runner 容量不足时
-# 才视为可自动重跑的容量问题；真实构建失败不自动重试，避免掩盖代码缺陷。
-is_capacity_cancellation() {
+# 仅当所有异常 job 都属于基础设施层的明确可重试问题才自动重跑：
+# 1. cancelled/timed_out 且 check-run 注解明确指向 runner 容量不足；
+# 2. failure 且失败日志命中明确的非代码关键词（资源占用、网络抖动、网关错误等）。
+# 只要夹带一个代码级失败就不重跑，避免掩盖真实缺陷。
+TRANSIENT_FAILURE_PATTERN='hdiutil: create failed - Resource busy|Resource busy|Device or resource busy|Text file busy|resource temporarily unavailable|Could not resolve host|Temporary failure in name resolution|Connection reset by peer|Connection timed out|TLS handshake timeout|502 Bad Gateway|503 Service Unavailable|504 Gateway Time-out|The process cannot access the file'
+CAPACITY_ANNOTATION_PATTERN='not acquired by Runner|capacity constraints|runner capacity|no runner|runner.*unavailable'
+
+is_transient_infra_failure() {
   local failed_file="$LOG_DIR/failed-jobs.tsv"
   [ -s "$failed_file" ] || return 1
   local count=0
   while IFS=$'\t' read -r job_id _job_name job_conclusion; do
     [ -n "$job_id" ] || continue
     count=$((count + 1))
-    if [ "$job_conclusion" != "cancelled" ] && [ "$job_conclusion" != "timed_out" ]; then
-      return 1
-    fi
-    local annotations_file="$LOG_DIR/job-$job_id.annotations"
-    if [ ! -f "$annotations_file" ] \
-      || ! grep -qiE 'not acquired by Runner|capacity constraints|runner capacity|no runner|runner.*unavailable' "$annotations_file"; then
-      return 1
-    fi
+    case "$job_conclusion" in
+      cancelled|timed_out)
+        local annotations_file="$LOG_DIR/job-$job_id.annotations"
+        if [ ! -f "$annotations_file" ] \
+          || ! grep -qiE "$CAPACITY_ANNOTATION_PATTERN" "$annotations_file"; then
+          return 1
+        fi
+        ;;
+      failure)
+        local job_log="$LOG_DIR/job-$job_id.log"
+        if [ ! -s "$job_log" ]; then
+          gh run view --job "$job_id" --log >"$job_log" 2>>"$GH_ERR_LOG" || true
+        fi
+        if [ ! -s "$job_log" ] \
+          || ! grep -aqiE "$TRANSIENT_FAILURE_PATTERN" "$job_log"; then
+          return 1
+        fi
+        ;;
+      *)
+        return 1
+        ;;
+    esac
   done < "$failed_file"
   [ "$count" -gt 0 ]
 }
@@ -435,7 +455,7 @@ while :; do
       abnormal_count="${abnormal_count:-0}"
     fi
 
-    if [ "$AUTO_RERUN" -eq 1 ] && [ "$abnormal_count" -gt 0 ] && is_capacity_cancellation; then
+    if [ "$AUTO_RERUN" -eq 1 ] && [ "$abnormal_count" -gt 0 ] && is_transient_infra_failure; then
       if [ "$MAX_RERUNS" -gt 0 ] && [ "$AUTO_RERUN_COUNT" -ge "$MAX_RERUNS" ]; then
         echo "已达到自动重跑上限 ${MAX_RERUNS} 次，停止自动重跑；请手动检查 ${RUN_URL:-run $RUN_ID}"
       else
@@ -443,11 +463,12 @@ while :; do
         if gh run rerun "$RUN_ID" --failed >>"$LOG_DIR/auto-rerun.log" 2>>"$GH_ERR_LOG" \
           || gh run rerun "$RUN_ID" >>"$LOG_DIR/auto-rerun.log" 2>>"$GH_ERR_LOG"; then
           if [ "$MAX_RERUNS" -gt 0 ]; then
-            echo "[watch] 检测到 runner 容量不足导致 job 被取消，自动重跑（第 ${AUTO_RERUN_COUNT}/${MAX_RERUNS} 次，等待 ${RERUN_DELAY}s）"
+            echo "[watch] 检测到 runner 容量取消或非代码基础设施失败，自动重跑（第 ${AUTO_RERUN_COUNT}/${MAX_RERUNS} 次，等待 ${RERUN_DELAY}s）"
           else
-            echo "[watch] 检测到 runner 容量不足导致 job 被取消，自动重跑（第 ${AUTO_RERUN_COUNT} 次，不限次数，等待 ${RERUN_DELAY}s）"
+            echo "[watch] 检测到 runner 容量取消或非代码基础设施失败，自动重跑（第 ${AUTO_RERUN_COUNT} 次，不限次数，等待 ${RERUN_DELAY}s）"
           fi
           echo "ACTIONS_RERUN=triggered"
+          echo "ACTIONS_RERUN_REASON=transient_infra"
           LAST_STATUS=""
           START_SECONDS=$SECONDS
           sleep "$RERUN_DELAY"
