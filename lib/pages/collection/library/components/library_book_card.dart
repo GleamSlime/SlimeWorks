@@ -15,6 +15,7 @@ import 'package:slime_works/core/services/novel_book_cache_service.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/core/utils/novel_cover_cache_paths.dart';
+import 'package:slime_works/core/widgets/expandable_card_route.dart';
 import 'package:slime_works/core/widgets/novel_cover_image.dart';
 import 'package:slime_works/pages/collection/picture/components/lost_badge.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_context_menu.dart';
@@ -229,6 +230,7 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
       widget.viewModel.toggleSelection(widget.metadata.id);
       return;
     }
+    ExpandableCardOrigin.capture(context);
     CollectionLibraryBookDetailRoute($extra: widget.metadata).push<void>(context);
   }
 

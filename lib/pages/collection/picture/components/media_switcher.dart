@@ -1,7 +1,10 @@
+import 'dart:ui' show lerpDouble;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/window/window_backdrop.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
 
 /// 媒体浏览/集合详情切换时的方向感知过渡。
 class MediaAnimatedSwitcherWrapper extends StatelessWidget {
@@ -11,17 +14,27 @@ class MediaAnimatedSwitcherWrapper extends StatelessWidget {
     required this.navForward,
     required this.pageContentKey,
     required this.child,
+    this.expandOrigin,
   });
 
   final Animation<double> animation;
   final bool navForward;
   final String pageContentKey;
   final Widget child;
+  final Rect? expandOrigin;
 
   @override
   Widget build(BuildContext context) {
     final isIncoming =
         (child.key as ValueKey<String>?)?.value == pageContentKey;
+    final origin = expandOrigin;
+    if (isIncoming && navForward && origin != null) {
+      return _ExpandFromCard(
+        animation: animation,
+        startRect: origin,
+        child: child,
+      );
+    }
     final dir = navForward ? 1.0 : -1.0;
     final tween = isIncoming
         ? Tween<Offset>(begin: Offset(dir, 0), end: Offset.zero)
@@ -40,6 +53,75 @@ class MediaAnimatedSwitcherWrapper extends StatelessWidget {
           child: child,
         ),
       ),
+    );
+  }
+}
+
+/// 从被点击卡片矩形放大到内容区的入场过渡。
+class _ExpandFromCard extends StatelessWidget {
+  const _ExpandFromCard({
+    required this.animation,
+    required this.startRect,
+    required this.child,
+  });
+
+  final Animation<double> animation;
+  final Rect startRect;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = constraints.biggest;
+        final full = Offset.zero & size;
+        final t = Curves.easeOutCubic.transform(
+          animation.value.clamp(0.0, 1.0),
+        );
+        final clampedStart = Rect.fromLTWH(
+          startRect.left
+              .clamp(0.0, size.width > 1 ? size.width - 1 : 0.0)
+              .toDouble(),
+          startRect.top
+              .clamp(0.0, size.height > 1 ? size.height - 1 : 0.0)
+              .toDouble(),
+          startRect.width
+              .clamp(1.0, size.width > 1 ? size.width : 1.0)
+              .toDouble(),
+          startRect.height
+              .clamp(1.0, size.height > 1 ? size.height : 1.0)
+              .toDouble(),
+        );
+        final rect = Rect.lerp(clampedStart, full, t)!;
+        final radius = lerpDouble(
+          AppTheme.metrics.radius16.topLeft.x,
+          0,
+          t,
+        )!;
+        return ClipRect(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned.fromRect(
+                rect: rect,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(radius),
+                  child: FittedBox(
+                    fit: BoxFit.fitWidth,
+                    alignment: Alignment.topLeft,
+                    clipBehavior: Clip.hardEdge,
+                    child: SizedBox(
+                      width: size.width,
+                      height: size.height,
+                      child: child,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

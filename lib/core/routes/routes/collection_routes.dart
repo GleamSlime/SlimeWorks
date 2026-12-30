@@ -73,6 +73,7 @@ class CollectionLibraryBookDetailRoute extends AppRouteData
 
   @override
   Page<void> buildPage(BuildContext context, GoRouterState state) {
+    final origin = ExpandableCardOrigin.take();
     final novel = $extra;
     if (novel == null) {
       return AppRoutes.buildPage(
@@ -81,10 +82,22 @@ class CollectionLibraryBookDetailRoute extends AppRouteData
         const CollectionLibraryScreen(),
       );
     }
-    return AppRoutes.buildPage(
-      context,
-      state,
-      LibraryBookDetailScreen(novel: novel),
+    if (origin == null) {
+      return AppRoutes.buildPage(
+        context,
+        state,
+        LibraryBookDetailScreen(novel: novel),
+      );
+    }
+    return ExpandableCardPage<void>(
+      key: state.pageKey,
+      name: state.name,
+      startRect: origin,
+      builder: (_) => BindingWidget(
+        child: EscapeBackBoundary(
+          child: LibraryBookDetailScreen(novel: novel),
+        ),
+      ),
     );
   }
 }

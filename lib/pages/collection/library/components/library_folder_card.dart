@@ -20,6 +20,7 @@ import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/expandable_card_route.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
 
 class LibraryFolderCard extends StatefulWidget {
@@ -336,7 +337,12 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
     final hasCover = !widget.isBookHover && (cachedCoverPath != null || coverPaths.isNotEmpty);
 
     final card = GestureDetector(
-      onTap: widget.isSelecting || _isEditing ? null : widget.onTap,
+      onTap: widget.isSelecting || _isEditing
+          ? null
+          : () {
+              ExpandableCardOrigin.capture(context);
+              widget.onTap();
+            },
       // 移动端普通模式长按交给悬浮菜单；桌面与选择模式保留原多选手势。
       onLongPress: !_isEditing && (widget.isSelecting || !mediaCardIsMobile)
           ? widget.onLongPress

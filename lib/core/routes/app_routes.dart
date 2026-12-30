@@ -38,6 +38,7 @@ import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/core/widgets/breadcrumb.dart';
 import 'package:slime_works/core/widgets/binding_widget.dart';
 import 'package:slime_works/core/widgets/escape_back_boundary.dart';
+import 'package:slime_works/core/widgets/expandable_card_route.dart';
 import 'package:slime_works/core/routes/role_manager.dart';
 import 'package:slime_works/pages/theme_preview_screen.dart';
 import 'package:slime_works/pages/style_showcase_screen.dart';

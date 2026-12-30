@@ -6,6 +6,7 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/pages/collection/picture/components/lost_badge.dart';
+import 'package:slime_works/core/widgets/expandable_card_route.dart';
 import 'package:slime_works/pages/collection/picture/components/media_cutout_card.dart';
 import 'package:slime_works/pages/collection/picture/components/smart_folder.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -159,7 +160,10 @@ class _SmartFolderCardState extends State<SmartFolderCard> {
     final sf = widget.smartFolder;
     final pattern = sf.effectivePattern;
     return GestureDetector(
-      onTap: widget.onTap,
+      onTap: () {
+        ExpandableCardOrigin.capture(context);
+        widget.onTap();
+      },
       onLongPress: PlatformUtil.isMobile ? null : widget.onLongPress,
       onLongPressStart: PlatformUtil.isMobile
           ? (details) => _showContextMenu(context, details.globalPosition)

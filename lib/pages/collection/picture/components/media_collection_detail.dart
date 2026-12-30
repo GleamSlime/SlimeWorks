@@ -39,6 +39,9 @@ class MediaCollectionDetailView extends StatelessWidget {
   /// 查看器打开/关闭时回调（桌面端用于重定向操作栏返回按钮）
   final void Function(bool isActive)? onViewerStateChanged;
 
+  /// 主滚动控制器，由外层塞入以支持展开后的下拉跟手返回
+  final ScrollController? scrollController;
+
   const MediaCollectionDetailView({
     super.key,
     required this.viewModel,
@@ -46,6 +49,7 @@ class MediaCollectionDetailView extends StatelessWidget {
     required this.onConfirmDelete,
     this.onConfirmDeleteNodeLocalFile,
     this.onViewerStateChanged,
+    this.scrollController,
   });
 
   @override
@@ -186,6 +190,7 @@ class MediaCollectionDetailView extends StatelessWidget {
               isRemote: isRemote,
               viewModel: viewModel,
               columnCount: columnCount,
+              scrollController: scrollController,
               // 注意：这里**不要**再读 lastViewedItemId.value 传给网格。
               // 本方法在 Obx 的依赖收集窗口内，那次读取会把整个 Obx（= 整棵网格
               // 与全部卡片）登记成该 Rx 的订阅者，于是点卡片进预览时的写入会
@@ -249,6 +254,7 @@ class MediaCollectionDetailView extends StatelessWidget {
                 final textScale = MediaCutoutGeometry.textScaleOf(context);
                 return GridView.builder(
                   key: ValueKey('grid_$collectionId'),
+                  controller: scrollController,
                   padding: mobileContentPadding(context, EdgeInsets.all(spacing)),
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: columnCount,

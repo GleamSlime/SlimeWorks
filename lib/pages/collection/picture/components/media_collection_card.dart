@@ -12,6 +12,7 @@ import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/pages/collection/picture/components/lost_badge.dart';
 import 'package:slime_works/pages/collection/picture/components/media_card_context_menu.dart';
+import 'package:slime_works/core/widgets/expandable_card_route.dart';
 import 'package:slime_works/pages/collection/picture/components/media_cutout_card.dart';
 import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -370,14 +371,18 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
         previewing &&
         !widget.isSelecting &&
         (widget.hoverCoverSources?.length ?? 0) > 1;
+    void handleTap() {
+      ExpandableCardOrigin.capture(context);
+      widget.onTap();
+    }
 
     return MediaCardContextMenu(
       items: _menuItems(context),
       quickActionIds: const {'rename', 'move', 'favorite', 'select'},
-      onPreviewTap: widget.onTap,
+      onPreviewTap: handleTap,
       // 点击/横滑识别必须位于菜单手势检测器内层，避免移动端普通点击被吞。
       child: GestureDetector(
-        onTap: widget.onTap,
+        onTap: handleTap,
         onLongPress: mediaCardIsMobile ? null : widget.onLongPress,
         // ── 移动端水平滑动预览 ──────────────────────────────────────────────
         onHorizontalDragStart:

@@ -19,6 +19,7 @@ import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/utils/novel_cover_cache_paths.dart';
 import 'package:slime_works/core/widgets/novel_cover_image.dart';
 import 'package:slime_works/core/widgets/novel_text_cover.dart';
+import 'package:slime_works/core/widgets/expandable_card_route.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_detail_sections.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
@@ -484,6 +485,7 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
             .clamp(0.0, 1120.0)
             .toDouble();
         return SingleChildScrollView(
+          controller: ExpandablePullScope.maybeControllerOf(context),
           padding: EdgeInsets.fromLTRB(
             horizontalPadding,
             m.kSpace64,

@@ -8,6 +8,7 @@ import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/pages/collection/picture/components/lost_badge.dart';
 import 'package:slime_works/pages/collection/picture/components/media_card_context_menu.dart';
+import 'package:slime_works/core/widgets/expandable_card_route.dart';
 import 'package:slime_works/pages/collection/picture/components/media_cutout_card.dart';
 import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -176,6 +177,11 @@ class _MediaFolderCardState extends State<MediaFolderCard> {
 
   @override
   Widget build(BuildContext context) {
+    void handleTap() {
+      ExpandableCardOrigin.capture(context);
+      widget.onTap();
+    }
+
     return MediaCardContextMenu(
       items: _menuItems(context),
       quickActionIds: const {
@@ -184,11 +190,11 @@ class _MediaFolderCardState extends State<MediaFolderCard> {
         'pull_to_local',
         'select',
       },
-      onPreviewTap: widget.onTap,
+      onPreviewTap: handleTap,
       // 点击识别必须位于菜单 RawGestureDetector 的内层；放在外层会在
       // 移动端被菜单的 TapGestureRecognizer 抢走，导致普通点击无效。
       child: GestureDetector(
-        onTap: widget.onTap,
+        onTap: handleTap,
         onLongPress: mediaCardIsMobile ? null : widget.onLongPress,
         child: MouseRegion(
           cursor: SystemMouseCursors.click,

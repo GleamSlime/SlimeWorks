@@ -13,6 +13,7 @@ import 'package:slime_works/core/services/widget/library_widget_snapshot.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/expandable_card_route.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
 
 /// 各书库分类对应的描边图标，供首页卡片与概览组件复用。
@@ -195,7 +196,10 @@ class LibraryWidgetContent extends StatelessWidget {
         return GestureDetector(
           key: ValueKey('library-widget-book-${shown[index].id}'),
           behavior: HitTestBehavior.opaque,
-          onTap: () => onBookTap(shown[index]),
+          onTap: () {
+            ExpandableCardOrigin.capture(context);
+            onBookTap(shown[index]);
+          },
           child: row,
         );
       },

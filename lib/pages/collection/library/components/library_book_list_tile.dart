@@ -13,6 +13,7 @@ import 'package:slime_works/core/utils/novel_cover_cache_paths.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/novel_cover_image.dart';
 import 'package:slime_works/core/widgets/novel_text_cover.dart';
+import 'package:slime_works/core/widgets/expandable_card_route.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
 
 /// 书库书籍横向列表项：搜索结果、为你推荐、已缓存列表共用同一套信息布局。
@@ -70,7 +71,10 @@ class LibraryBookListTile extends StatelessWidget {
     final radius = borderRadius;
     final content = InkWell(
       borderRadius: radius,
-      onTap: onTap,
+      onTap: () {
+        ExpandableCardOrigin.capture(context);
+        onTap();
+      },
       child: Padding(
         padding: tilePadding,
         child: Column(

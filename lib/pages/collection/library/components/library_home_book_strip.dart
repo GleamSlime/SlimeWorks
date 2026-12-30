@@ -3,6 +3,7 @@ import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/models/novel_details.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/utils/format.dart';
+import 'package:slime_works/core/widgets/expandable_card_route.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_common.dart';
 
@@ -60,7 +61,10 @@ class LibraryHomeBookCard extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: m.radius16,
-          onTap: onTap,
+          onTap: () {
+            ExpandableCardOrigin.capture(context);
+            onTap();
+          },
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

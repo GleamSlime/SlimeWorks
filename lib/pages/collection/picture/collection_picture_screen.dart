@@ -35,11 +35,13 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/pages/collection/picture/components/picture_action_bar.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/expandable_card_route.dart';
 import 'package:slime_works/core/widgets/navigation_back_button.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/core/widgets/screen_chrome_title.dart';
 
 part 'picture_screen_dialogs.dart';
+part 'picture_screen_transitions.dart';
 
 const Loggers _logger = Loggers(name: '图片浏览');
 
@@ -78,7 +80,10 @@ class _CollectionPictureScreenState
   }
 
   // 同样每次导航时重建，避免 AnimatedSwitcher 过渡期间两个 GridView 同时 attach 同一个 controller
-  late ScrollController _scrollController;
+  late ExpandablePullScrollController _scrollController;
+  ExpandablePullScrollController? _detailScrollController;
+  final GlobalKey _switcherAreaKey = GlobalKey();
+  Rect? _expandOrigin;
 
   /// 文件/文件夹正被拖入窗口（桌面端）。
   bool _isDraggingFiles = false;
@@ -163,7 +168,7 @@ class _CollectionPictureScreenState
     }
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
-    _scrollController = ScrollController();
+    _scrollController = ExpandablePullScrollController();
     _scrollController.addListener(_onScroll);
     _logger.info(
       '[Scroll] _replaceScrollController END: new controller with initialScrollOffset=${_scrollController.initialScrollOffset}',
@@ -176,7 +181,11 @@ class _CollectionPictureScreenState
       context,
       rootNavigator: false,
     ).popUntil((route) => route.settings.name != null || route.isFirst);
-    setState(() => _navForward = true);
+    final origin = _takeExpandOrigin();
+    setState(() {
+      _navForward = true;
+      _expandOrigin = origin;
+    });
     _replaceScrollController();
     viewModel.enterFolder(id);
     // 焦点收回正文，ESC 才有地方送（见 _bodyFocusNode 注释）
@@ -188,7 +197,10 @@ class _CollectionPictureScreenState
       context,
       rootNavigator: false,
     ).popUntil((route) => route.settings.name != null || route.isFirst);
-    setState(() => _navForward = false);
+    setState(() {
+      _navForward = false;
+      _expandOrigin = null;
+    });
     _replaceScrollController();
     viewModel.exitFolder();
   }
@@ -197,7 +209,11 @@ class _CollectionPictureScreenState
     _logger.info(
       '[Scroll] _enterCollection START: id=$id, savedScrollOffset=${viewModel.savedScrollOffset.value}',
     );
-    setState(() => _navForward = true);
+    final origin = _takeExpandOrigin();
+    setState(() {
+      _navForward = true;
+      _expandOrigin = origin;
+    });
     viewModel.enterCollection(id);
     // 同上：从搜索结果点进来时焦点多半刚被搜索框释放，不收回来 ESC 就是死键
     _bodyFocusNode.requestFocus();
@@ -208,7 +224,10 @@ class _CollectionPictureScreenState
     _logger.info(
       '[Scroll] _exitCollection START: savedScrollOffset=${viewModel.savedScrollOffset.value}',
     );
-    setState(() => _navForward = false);
+    setState(() {
+      _navForward = false;
+      _expandOrigin = null;
+    });
     viewModel.exitCollection();
     _logger.info(
       '[Scroll] _exitCollection END: scrollRestoreTarget=${viewModel.scrollRestoreTarget.value}',
@@ -216,7 +235,10 @@ class _CollectionPictureScreenState
   }
 
   void _exitToRoot() {
-    setState(() => _navForward = false);
+    setState(() {
+      _navForward = false;
+      _expandOrigin = null;
+    });
     _replaceScrollController();
     viewModel.exitToRoot();
   }
@@ -236,8 +258,11 @@ class _CollectionPictureScreenState
     _logger.info(
       '[Scroll] initState: creating ScrollController with initialScrollOffset=$initialOffset',
     );
-    _scrollController = ScrollController(initialScrollOffset: initialOffset);
+    _scrollController = ExpandablePullScrollController(
+      initialScrollOffset: initialOffset,
+    );
     _scrollController.addListener(_onScroll);
+    _detailScrollController = ExpandablePullScrollController();
     // Consume scroll-restore signals emitted by the viewmodel on exitCollection / exitFolder
     _scrollRestoreWorker = ever<double?>(viewModel.scrollRestoreTarget, (offset) {
       _logger.info('[Scroll] _scrollRestoreWorker triggered: offset=$offset');
@@ -290,6 +315,7 @@ class _CollectionPictureScreenState
       viewModel.savedScrollOffset.value = _scrollController.offset;
     }
     _scrollController.dispose();
+    _detailScrollController?.dispose();
     _bodyFocusNode.dispose();
     super.dispose();
   }
@@ -577,21 +603,9 @@ class _CollectionPictureScreenState
                       onRetry: () => unawaited(fetchData()),
                     ),
                   Expanded(
-                    child: AnimatedSwitcher(
-                      duration: AppMotion.base,
-                      layoutBuilder: (currentChild, previousChildren) => Stack(
-                        alignment: Alignment.topLeft,
-                        children: [...previousChildren, ?currentChild],
-                      ),
-                      transitionBuilder: (child, animation) {
-                        return MediaAnimatedSwitcherWrapper(
-                          animation: animation,
-                          navForward: _navForward,
-                          pageContentKey: _pageContentKey,
-                          child: child,
-                        );
-                      },
-                      child: KeyedSubtree(key: ValueKey(pageKey), child: pageContent),
+                    child: _buildExpandableSwitcher(
+                      pageContent: pageContent,
+                      pageKey: pageKey,
                     ),
                   ),
                   if (viewModel.isSelecting.value)
@@ -755,6 +769,7 @@ class _CollectionPictureScreenState
         // 只记录状态，不 setState：见 _viewerActiveFlag 的说明。
         if (mounted) _viewerActiveFlag.value = active;
       },
+      scrollController: _detailScrollController ?? _scrollController,
     );
   }
 }
