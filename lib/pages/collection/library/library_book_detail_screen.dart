@@ -37,6 +37,7 @@ const _downloadDoneIcon = StrokeIcon(
 
 /// 打书籍详情页。
 void openLibraryBookDetail(BuildContext context, NovelMetadata novel) {
+  ExpandableCardOrigin.bind(novel.id);
   CollectionLibraryBookDetailRoute($extra: novel).push<void>(context);
 }
 

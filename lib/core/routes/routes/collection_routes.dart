@@ -73,7 +73,6 @@ class CollectionLibraryBookDetailRoute extends AppRouteData
 
   @override
   Page<void> buildPage(BuildContext context, GoRouterState state) {
-    final origin = ExpandableCardOrigin.take();
     final novel = $extra;
     if (novel == null) {
       return AppRoutes.buildPage(
@@ -82,6 +81,7 @@ class CollectionLibraryBookDetailRoute extends AppRouteData
         const CollectionLibraryScreen(),
       );
     }
+    final origin = ExpandableCardOrigin.routeOriginFor(state.pageKey, novel.id);
     if (origin == null) {
       return AppRoutes.buildPage(
         context,

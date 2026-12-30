@@ -26,6 +26,7 @@ extension _CollectionPictureScreenTransitions on _CollectionPictureScreenState {
         child: AnimatedSwitcher(
           duration: AppMotion.base,
           layoutBuilder: (currentChild, previousChildren) => Stack(
+            fit: StackFit.expand,
             alignment: Alignment.topLeft,
             children: [...previousChildren, ?currentChild],
           ),

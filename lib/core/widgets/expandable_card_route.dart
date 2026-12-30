@@ -4,21 +4,62 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/gestures.dart' show VelocityTracker;
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
+import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 
 /// 记录卡片点击瞬间在根 Overlay 坐标系里的矩形，供后续详情路由从卡片位置展开。
 ///
-/// 卡片点击回调里先调用 [capture]，路由 buildPage 里 [take]；
-/// 没捕获到（深链、键盘触发等）时路由回退普通转场。
+/// GoRouter 会把页面 location 重新解析成新的路由实例，无法把矩形直接挂在
+/// 路由对象上，因此按书籍 id 暂存并在短时间内可重复读取，保证多次 buildPage
+/// 都能拿到同一展开起点；深链、键盘触发或过期后回退普通转场。
 class ExpandableCardOrigin {
   ExpandableCardOrigin._();
 
   static Rect? _pending;
+  static final Map<String, _OriginEntry> _bound = <String, _OriginEntry>{};
+  static final Map<LocalKey, Rect> _routeOrigins = <LocalKey, Rect>{};
+  static const Duration _ttl = Duration(seconds: 3);
 
   static Rect? capture(BuildContext context) {
     final rect = expandableCardGlobalRect(context);
     if (rect != null) _pending = rect;
     return rect;
+  }
+
+  /// 把刚捕获的矩形绑定到具体目标 id（如 novel.id）。
+  static void bind(String id) {
+    final rect = _pending;
+    _pending = null;
+    if (rect == null) return;
+    _bound[id] = _OriginEntry(rect, DateTime.now());
+  }
+
+  /// 读取未过期的绑定矩形；不立即删除，允许同一页面被重新 buildPage。
+  static Rect? originFor(String id) {
+    final entry = _bound[id];
+    if (entry == null) return null;
+    if (DateTime.now().difference(entry.time) > _ttl) {
+      _bound.remove(id);
+      return null;
+    }
+    return entry.rect;
+  }
+
+  /// 按路由页 key 固定展开起点，直到路由销毁。
+  ///
+  /// GoRouter 会在页面存续期间反复重建 Page；若后续某次取不到起点而回退成
+  /// 普通页面，Navigator 会把路由替换成另一种类型，表现为详情页再次以侧滑
+  /// 转场推入、下拉返回也随作用域丢失而失效。
+  static Rect? routeOriginFor(LocalKey pageKey, String id) {
+    final cached = _routeOrigins[pageKey];
+    if (cached != null) return cached;
+    final origin = originFor(id);
+    if (origin != null) _routeOrigins[pageKey] = origin;
+    return origin;
+  }
+
+  static void releaseRouteOrigin(LocalKey pageKey) {
+    _routeOrigins.remove(pageKey);
   }
 
   static Rect? take() {
@@ -27,21 +68,30 @@ class ExpandableCardOrigin {
     return rect;
   }
 
-  static void clear() => _pending = null;
+  static void clear() {
+    _pending = null;
+    _bound.clear();
+    _routeOrigins.clear();
+  }
+}
+
+class _OriginEntry {
+  _OriginEntry(this.rect, this.time);
+
+  final Rect rect;
+  final DateTime time;
 }
 
 /// 取 [context] 对应元素首个 RenderBox 在根 Navigator Overlay 中的矩形。
 Rect? expandableCardGlobalRect(BuildContext context) {
   final renderObject = context.findRenderObject();
+  if (renderObject is! RenderBox || !renderObject.hasSize) return null;
   final navigator = Navigator.maybeOf(context, rootNavigator: true);
   final overlayContext = navigator?.overlay?.context;
-  if (renderObject is! RenderBox ||
-      !renderObject.hasSize ||
-      overlayContext == null) {
-    return null;
+  final overlayObject = overlayContext?.findRenderObject();
+  if (overlayObject is! RenderBox || !overlayObject.hasSize) {
+    return renderObject.localToGlobal(Offset.zero) & renderObject.size;
   }
-  final overlayObject = overlayContext.findRenderObject();
-  if (overlayObject is! RenderBox || !overlayObject.hasSize) return null;
   final transform = renderObject.getTransformTo(overlayObject);
   return MatrixUtils.transformRect(transform, Offset.zero & renderObject.size);
 }
@@ -159,6 +209,7 @@ class ExpandableCardPage<T> extends Page<T> {
       settings: this,
       startRect: startRect,
       builder: builder,
+      releaseOriginKey: key,
     );
   }
 }
@@ -166,21 +217,28 @@ class ExpandableCardPage<T> extends Page<T> {
 /// 自定义过渡路由：既能从卡片展开，也能在展开后下拉跟手关闭。
 class ExpandableCardRoute<T> extends PageRoute<T> {
   ExpandableCardRoute({
-    required this.settings,
+    required RouteSettings settings,
     required this.startRect,
     required this.builder,
+    this.releaseOriginKey,
     this.duration = AppMotion.base,
     this.reverseDuration = AppMotion.fast,
-  });
+  }) : super(settings: settings);
 
-  @override
-  final RouteSettings settings;
   final Rect startRect;
   final WidgetBuilder builder;
+  final LocalKey? releaseOriginKey;
   final Duration duration;
   final Duration reverseDuration;
 
   AnimationController? _routeController;
+
+  @override
+  void dispose() {
+    final key = releaseOriginKey;
+    if (key != null) ExpandableCardOrigin.releaseRouteOrigin(key);
+    super.dispose();
+  }
 
   @override
   AnimationController createAnimationController() {
@@ -344,11 +402,17 @@ class _ExpandableCardSurfaceState extends State<ExpandableCardSurface>
   @override
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    if (reduceMotion) {
-      return ExpandablePullScope(
-        controller: _scrollController,
+    // 路由本身是非 opaque 的（展开过程中要露出下面的卡片页面），页面内容必须
+    // 自带一层不透明画布垫底，否则封面未命中时详情页的渐变背景会透出底层书库。
+    final scopedChild = ExpandablePullScope(
+      controller: _scrollController,
+      child: ColoredBox(
+        color: AppSemantic.of(context).canvas,
         child: widget.child,
-      );
+      ),
+    );
+    if (reduceMotion) {
+      return scopedChild;
     }
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -368,10 +432,7 @@ class _ExpandableCardSurfaceState extends State<ExpandableCardSurface>
               widget.animation,
               _pull,
             ]),
-            child: ExpandablePullScope(
-              controller: _scrollController,
-              child: widget.child,
-            ),
+            child: scopedChild,
             builder: (context, child) {
               final raw = widget.animation.value.clamp(0.0, 1.0);
               final progress = Curves.easeOutCubic.transform(raw);

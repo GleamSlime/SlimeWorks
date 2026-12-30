@@ -28,12 +28,17 @@ class MediaAnimatedSwitcherWrapper extends StatelessWidget {
     final isIncoming =
         (child.key as ValueKey<String>?)?.value == pageContentKey;
     final origin = expandOrigin;
-    if (isIncoming && navForward && origin != null) {
-      return _ExpandFromCard(
-        animation: animation,
-        startRect: origin,
-        child: child,
-      );
+    if (navForward && origin != null) {
+      if (isIncoming) {
+        return _ExpandFromCard(
+          animation: animation,
+          startRect: origin,
+          child: child,
+        );
+      }
+      // 展开入场时旧页面保持原样垫在下面，不再同时向左滑走，
+      // 否则会看起来像“同时打开了两次”。
+      return child;
     }
     final dir = navForward ? 1.0 : -1.0;
     final tween = isIncoming
@@ -98,6 +103,7 @@ class _ExpandFromCard extends StatelessWidget {
           0,
           t,
         )!;
+        final scale = size.width <= 0 ? 1.0 : rect.width / size.width;
         return ClipRect(
           child: Stack(
             fit: StackFit.expand,
@@ -106,14 +112,20 @@ class _ExpandFromCard extends StatelessWidget {
                 rect: rect,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(radius),
-                  child: FittedBox(
-                    fit: BoxFit.fitWidth,
+                  child: OverflowBox(
                     alignment: Alignment.topLeft,
-                    clipBehavior: Clip.hardEdge,
-                    child: SizedBox(
-                      width: size.width,
-                      height: size.height,
-                      child: child,
+                    minWidth: size.width,
+                    maxWidth: size.width,
+                    minHeight: size.height,
+                    maxHeight: size.height,
+                    child: Transform.scale(
+                      scale: scale,
+                      alignment: Alignment.topLeft,
+                      child: SizedBox(
+                        width: size.width,
+                        height: size.height,
+                        child: child,
+                      ),
                     ),
                   ),
                 ),

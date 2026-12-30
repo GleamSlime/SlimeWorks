@@ -42,6 +42,18 @@ void main() {
     final origin = ExpandableCardOrigin.take();
     expect(origin, isNotNull);
     expect(ExpandableCardOrigin.take(), isNull);
+    // 路由页重建时按 pageKey 固定展开起点，避免后续取不到起点退化成普通路由。
+    ExpandableCardOrigin.capture(tester.element(find.byKey(cardKey)));
+    ExpandableCardOrigin.bind('expand-book');
+    const routeKey = ValueKey<String>('detail-route');
+    final routeOrigin = ExpandableCardOrigin.routeOriginFor(routeKey, 'expand-book');
+    expect(routeOrigin, isNotNull);
+    expect(routeOrigin!.width, 160);
+    expect(
+      ExpandableCardOrigin.routeOriginFor(routeKey, 'expand-book'),
+      routeOrigin,
+    );
+    ExpandableCardOrigin.releaseRouteOrigin(routeKey);
 
     final navigator = Navigator.of(tester.element(find.byKey(cardKey)));
     unawaited(
@@ -125,6 +137,93 @@ void main() {
     );
     await tester.pump();
     expect(find.text('资源集合'), findsOneWidget);
-    expect(find.byType(FittedBox), findsOneWidget);
+    expect(find.byType(Transform), findsWidgets);
+  });
+
+  testWidgets('媒体库子页顶部下拉跟手并超过阈值返回上一级', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    var dismissed = 0;
+    final controller = ExpandablePullScrollController();
+    controller.onPullDelta = (_) {};
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 400,
+            height: 700,
+            child: ExpandableInPageSurface(
+              scrollController: controller,
+              onDismiss: () => dismissed++,
+              child: Builder(
+                builder: (context) => SingleChildScrollView(
+                  controller:
+                      ExpandablePullScope.maybeControllerOf(context) ??
+                      controller,
+                  child: const SizedBox(
+                    height: 1400,
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: Padding(
+                        padding: EdgeInsets.only(top: 80),
+                        child: Text('资源子页'),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('资源子页')),
+    );
+    await gesture.moveBy(const Offset(0, 220));
+    await tester.pump();
+    expect(dismissed, 0);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(dismissed, 1);
+    controller.dispose();
+  });
+
+  testWidgets('媒体库展开完成后内容尺寸保持满屏，不逐次缩小', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 400,
+            height: 600,
+            child: MediaAnimatedSwitcherWrapper(
+              animation: const AlwaysStoppedAnimation<double>(1),
+              navForward: true,
+              pageContentKey: 'detail_1',
+              expandOrigin: const Rect.fromLTWH(20, 40, 80, 120),
+              child: const KeyedSubtree(
+                key: ValueKey<String>('detail_1'),
+                child: SizedBox(
+                  key: ValueKey<String>('media-page-content'),
+                  width: 400,
+                  height: 600,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final size = tester.getSize(
+      find.byKey(const ValueKey<String>('media-page-content')),
+    );
+    expect(size.width, 400);
+    expect(size.height, 600);
   });
 }

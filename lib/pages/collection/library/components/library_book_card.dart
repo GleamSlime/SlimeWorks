@@ -231,6 +231,7 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
       return;
     }
     ExpandableCardOrigin.capture(context);
+    ExpandableCardOrigin.bind(widget.metadata.id);
     CollectionLibraryBookDetailRoute($extra: widget.metadata).push<void>(context);
   }
 
