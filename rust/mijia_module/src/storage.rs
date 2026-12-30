@@ -304,10 +304,29 @@ mod tests {
             service_token: "tok".into(),
             ssecurity: "ss".into(),
             saved_at: 9,
+            pass_token: "V1:pass".into(),
+            c_user_id: "c-user".into(),
+            device_id: "abcdef".into(),
         };
         save_session(&sess).unwrap();
         let loaded = load_session().unwrap().unwrap();
         assert_eq!(loaded.service_token, "tok");
+        assert_eq!(loaded.pass_token, "V1:pass");
+        assert_eq!(loaded.c_user_id, "c-user");
+        assert_eq!(loaded.device_id, "abcdef");
+
+        // 旧版本落库的会话没有新增字段，仍必须可读，不能因升级丢失登录态
+        kv_set(
+            "session",
+            r#"{"user_id":"123","service_token":"old-tok","ssecurity":"ss","saved_at":9}"#,
+        )
+        .unwrap();
+        let legacy = load_session().unwrap().unwrap();
+        assert_eq!(legacy.service_token, "old-tok");
+        assert!(legacy.pass_token.is_empty());
+        assert!(legacy.c_user_id.is_empty());
+        assert!(legacy.device_id.is_empty());
+        save_session(&sess).unwrap();
         clear_session().unwrap();
         assert!(load_session().unwrap().is_none());
 

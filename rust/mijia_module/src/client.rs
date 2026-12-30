@@ -2,11 +2,13 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use rand::{Rng as _, RngCore};
 use sha1::{Digest as _, Sha1};
 use sha2::Sha256;
-use slime_logger::{sw_info, sw_warn};
+use slime_logger::sw_warn;
 use std::collections::HashSet;
 use std::time::Duration;
 
 use crate::types::{MijiaDevice, MijiaSession, PlugProps};
+
+pub use crate::auth::{MijiaQrTicket, QrPollOutcome};
 
 /// 请求用的伪 UA：与 token_extractor 同格式，小米云按 APP 协议放行
 fn user_agent() -> String {
@@ -182,25 +184,8 @@ pub fn props_for_model(model: &str) -> Option<PlugProps> {
 
 /// 小米云客户端：登录、设备列表、属性读写
 pub struct XiaomiCloudClient {
-    http: reqwest::Client,
-    agent: String,
-}
-
-/// 扫码登录票据：loginUrl 是二维码内容，lp 是服务端长挂轮询地址
-pub struct MijiaQrTicket {
-    pub device_id: String,
-    pub login_url: String,
-    pub lp: String,
-}
-
-/// 一次长挂轮询的结果
-pub enum QrPollOutcome {
-    /// 没人扫（lp 空挂到期），继续下一轮
-    Pending,
-    /// 已扫码，等手机端点确认
-    Scanned,
-    /// 确认完成，拿到可用会话
-    Success(MijiaSession),
+    pub(crate) http: reqwest::Client,
+    pub(crate) agent: String,
 }
 
 impl XiaomiCloudClient {
@@ -212,319 +197,6 @@ impl XiaomiCloudClient {
                 .build()
                 .unwrap_or_else(|_| reqwest::Client::new()),
             agent: user_agent(),
-        }
-    }
-
-    fn account_cookies(&self, username: &str, device_id: &str) -> String {
-        format!(
-            "sdkVersion=accountsdk-18.8.15; deviceId={}; userId={}",
-            device_id, username
-        )
-    }
-
-    /// 账密登录三步，返回会话。验证码/2FA 场景直接报中文错误，不静默死循环。
-    pub async fn login(
-        &self,
-        username: &str,
-        password: &str,
-    ) -> Result<MijiaSession, String> {
-        let device_id: String = {
-            let mut s = String::from("0");
-            let mut rng = rand::thread_rng();
-            for _ in 0..6 {
-                s.push((b'a' + rng.gen_range(0..26) as u8) as char);
-            }
-            s
-        };
-        let cookies = self.account_cookies(username, &device_id);
-
-        // step1: 拿 _sign（或已登录时直接给全套）
-        let url1 = "https://account.xiaomi.com/pass/serviceLogin?sid=xiaomiio&_json=true";
-        let r1 = self
-            .http
-            .get(url1)
-            .header("User-Agent", &self.agent)
-            .header("Cookie", &cookies)
-            .send()
-            .await
-            .map_err(|e| format!("小米云登录第一步失败: {}", e))?;
-        let j1: serde_json::Value = serde_json::from_str(&strip_jsonp(&r1.text().await.unwrap_or_default()))
-            .map_err(|e| format!("小米云登录第一步响应解析失败: {}", e))?;
-        if j1.get("code").and_then(|c| c.as_i64()).unwrap_or(0) != 0 && j1.get("_sign").is_none()
-            && j1.get("ssecurity").is_none()
-        {
-            return Err(format!("小米云登录第一步异常: {}", j1));
-        }
-
-        let (sign, mut session) = if let (Some(_ss), Some(uid), Some(_loc), Some(_st)) = (
-            j1.get("ssecurity").and_then(|v| v.as_str()),
-            j1.get("userId"),
-            j1.get("location").and_then(|v| v.as_str()),
-            j1.get("passToken"),
-        ) {
-            (
-                String::new(),
-                MijiaSession {
-                    user_id: uid.as_i64().map(|v| v.to_string()).unwrap_or_default(),
-                    service_token: String::new(),
-                    ssecurity: _ss.to_string(),
-                    saved_at: 0,
-                },
-            )
-        } else {
-            let sign = j1
-                .get("_sign")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "小米云登录：未返回 _sign（账号可能不存在）".to_string())?
-                .to_string();
-            (sign, MijiaSession { user_id: String::new(), service_token: String::new(), ssecurity: String::new(), saved_at: 0 })
-        };
-
-        // step2: 提交口令 hash
-        if session.ssecurity.is_empty() {
-            let qs = "https://account.xiaomi.com/pass/serviceLoginAuth2";
-            let params_vec: Vec<(&str, String)> = vec![
-                ("sid", "xiaomiio".to_string()),
-                ("hash", password_hash(password)),
-                ("callback", "https://sts.api.io.mi.com/sts".to_string()),
-                ("qs", "%3Fsid%3Dxiaomiio%26_json%3Dtrue".to_string()),
-                ("user", username.to_string()),
-                ("_sign", sign.clone()),
-                ("_json", "true".to_string()),
-            ];
-            let r2 = self
-                .http
-                .post(qs)
-                .header("User-Agent", &self.agent)
-                .header("Cookie", &cookies)
-                .query(&params_vec)
-                .send()
-                .await
-                .map_err(|e| format!("小米云登录第二步失败: {}", e))?;
-            let j2: serde_json::Value = serde_json::from_str(&strip_jsonp(&r2.text().await.unwrap_or_default()))
-                .map_err(|e| format!("小米云登录第二步响应解析失败: {}", e))?;
-            if j2.get("captchaUrl").and_then(|v| v.as_str()).is_some() {
-                return Err("小米云要求图形验证码，请在官方 App 完成一次验证后重试".to_string());
-            }
-            if j2.get("notificationUrl").and_then(|v| v.as_str()).is_some() {
-                return Err("小米云要求二次验证（2FA），本模块暂不支持，请在米家 App 关闭设备锁后重试".to_string());
-            }
-            let code = j2.get("code").and_then(|c| c.as_i64()).unwrap_or(-1);
-            session.ssecurity = j2
-                .get("ssecurity")
-                .and_then(|v| v.as_str())
-                .filter(|s| s.len() > 4)
-                .ok_or_else(|| format!("小米云登录失败（口令错误或账号异常，code={}）", code))?
-                .to_string();
-            session.user_id = j2
-                .get("userId")
-                .and_then(|v| v.to_string_or_str())
-                .unwrap_or_default();
-            session.saved_at = chrono::Local::now().timestamp();
-            let location = j2
-                .get("location")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "小米云登录第三步缺少 location".to_string())?
-                .to_string();
-            session.service_token = self.fetch_service_token(&location, &cookies).await?;
-        } else {
-            // step1 已给全套：仍需走 location 换 serviceToken
-            let location = j1
-                .get("location")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default()
-                .to_string();
-            session.service_token = self.fetch_service_token(&location, &cookies).await?;
-        }
-
-        if session.service_token.is_empty() {
-            return Err("小米云登录未取到 serviceToken".to_string());
-        }
-        session.saved_at = chrono::Local::now().timestamp();
-        sw_info!("[mijia] 小米云登录成功 userId={}", session.user_id);
-        Ok(session)
-    }
-
-    /// 跟随 location 重定向链，从 Set-Cookie 里取 serviceToken
-    async fn fetch_service_token(&self, location: &str, cookies: &str) -> Result<String, String> {
-        let mut location = location.to_string();
-        for _ in 0..5 {
-            let resp = self
-                .http
-                .get(&location)
-                .header("User-Agent", &self.agent)
-                .header("Cookie", cookies)
-                .send()
-                .await
-                .map_err(|e| format!("小米云登录第三步失败: {}", e))?;
-            for hv in resp.headers().get_all("set-cookie").iter() {
-                let s = hv.to_str().unwrap_or_default();
-                if let Some(rest) = s.strip_prefix("serviceToken=") {
-                    let token = rest.split(';').next().unwrap_or_default().to_string();
-                    if !token.is_empty() {
-                        return Ok(token);
-                    }
-                }
-            }
-            let next = resp
-                .headers()
-                .get("location")
-                .and_then(|v| v.to_str().ok())
-                .map(|s| s.to_string());
-            match next {
-                Some(n) => {
-                    location = n;
-                }
-                None => break,
-            }
-        }
-        Err("小米云登录第三步未能取到 serviceToken".to_string())
-    }
-
-    /// 扫码登录 cookie 串：与账密通路不同，扫码阶段没有 userId
-    fn qr_cookies(device_id: &str) -> String {
-        format!("deviceId={}; sdkVersion=3.4.1", device_id)
-    }
-
-    /// 扫码第一步：serviceLogin 拿 qs/_sign/callback/location，
-    /// 再换 longPolling/loginUrl 得到二维码内容与长挂轮询地址
-    pub async fn qr_start(&self) -> Result<MijiaQrTicket, String> {
-        let device_id: String = {
-            const ALPHABET: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
-            let mut rng = rand::thread_rng();
-            (0..16).map(|_| ALPHABET[rng.gen_range(0..ALPHABET.len()) as usize] as char).collect()
-        };
-        let cookies = Self::qr_cookies(&device_id);
-        let url1 = "https://account.xiaomi.com/pass/serviceLogin?sid=xiaomiio&_json=true";
-        let r1 = self
-            .http
-            .get(url1)
-            .header("User-Agent", &self.agent)
-            .header("Cookie", &cookies)
-            .send()
-            .await
-            .map_err(|e| format!("米家扫码登录第一步失败: {}", e))?;
-        let j1: serde_json::Value =
-            serde_json::from_str(&strip_jsonp(&r1.text().await.unwrap_or_default()))
-                .map_err(|e| format!("米家扫码登录第一步解析失败: {}", e))?;
-        let pick = |key: &str| -> Result<String, String> {
-            j1.get(key)
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .ok_or_else(|| format!("米家扫码登录第一步缺少 {}（账号或网络异常）", key))
-        };
-        let (qs, sign, callback, location) = (
-            pick("qs")?,
-            pick("_sign")?,
-            pick("callback")?,
-            pick("location")?,
-        );
-        // location 里带的 serviceParam 是 URL 编码值：解码后交给 query 重新编码，与参考实现一致
-        let service_param = percent_decode(&query_param(&location, "serviceParam"));
-        let dc = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis()
-            .to_string();
-        let params: Vec<(&str, String)> = vec![
-            ("_qrsize", "240".to_string()),
-            ("qs", qs),
-            ("bizDeviceType", String::new()),
-            ("callback", callback),
-            ("_json", "true".to_string()),
-            ("theme", String::new()),
-            ("sid", "xiaomiio".to_string()),
-            ("needTheme", "false".to_string()),
-            ("showActiveX", "false".to_string()),
-            ("serviceParam", service_param),
-            ("_local", "zh_CN".to_string()),
-            ("_sign", sign),
-            ("_dc", dc),
-        ];
-        let r2 = self
-            .http
-            .get("https://account.xiaomi.com/longPolling/loginUrl")
-            .header("User-Agent", &self.agent)
-            .header("Cookie", &cookies)
-            .header("Referer", url1)
-            .query(&params)
-            .send()
-            .await
-            .map_err(|e| format!("米家扫码登录取二维码失败: {}", e))?;
-        let j2: serde_json::Value =
-            serde_json::from_str(&strip_jsonp(&r2.text().await.unwrap_or_default()))
-                .map_err(|e| format!("米家扫码登录二维码响应解析失败: {}", e))?;
-        let code = j2.get("code").and_then(|v| v.as_i64()).unwrap_or(-1);
-        if code != 0 {
-            return Err(format!(
-                "米家扫码登录接口异常: {}",
-                j2.get("desc").and_then(|v| v.as_str()).unwrap_or("未知错误")
-            ));
-        }
-        let login_url = j2
-            .get("loginUrl")
-            .and_then(|v| v.as_str())
-            .ok_or("米家扫码登录未返回 loginUrl")?
-            .to_string();
-        let lp = j2
-            .get("lp")
-            .and_then(|v| v.as_str())
-            .ok_or("米家扫码登录未返回轮询地址")?
-            .to_string();
-        Ok(MijiaQrTicket { device_id, login_url, lp })
-    }
-
-    /// 扫码第二步：对 lp 做一次长挂轮询（服务端挂到扫码/确认或空挂到期）。
-    /// 本地 15 秒默认超时会掐断长挂，这里按请求覆写成 70 秒
-    pub async fn qr_poll(&self, ticket: &MijiaQrTicket) -> Result<QrPollOutcome, String> {
-        let resp = match self
-            .http
-            .get(&ticket.lp)
-            .header("User-Agent", &self.agent)
-            .timeout(Duration::from_secs(70))
-            .send()
-            .await
-        {
-            Ok(r) => r,
-            Err(e) if e.is_timeout() => return Ok(QrPollOutcome::Pending),
-            Err(e) => return Err(format!("米家扫码轮询失败: {}", e)),
-        };
-        let j: serde_json::Value =
-            serde_json::from_str(&strip_jsonp(&resp.text().await.unwrap_or_default()))
-                .map_err(|e| format!("米家扫码轮询解析失败: {}", e))?;
-        let code = j.get("code").and_then(|v| v.as_i64()).unwrap_or(-1);
-        match code {
-            0 => {
-                let user_id = j.get("userId").and_then(|v| v.to_string_or_str()).unwrap_or_default();
-                let ssecurity = j
-                    .get("ssecurity")
-                    .and_then(|v| v.as_str())
-                    .filter(|s| s.len() > 4)
-                    .ok_or("米家扫码登录未返回 ssecurity")?
-                    .to_string();
-                let location = j
-                    .get("location")
-                    .and_then(|v| v.as_str())
-                    .ok_or("米家扫码登录未返回 location")?
-                    .to_string();
-                let service_token = self
-                    .fetch_service_token(&location, &Self::qr_cookies(&ticket.device_id))
-                    .await?;
-                Ok(QrPollOutcome::Success(MijiaSession {
-                    user_id,
-                    service_token,
-                    ssecurity,
-                    saved_at: chrono::Local::now().timestamp(),
-                }))
-            }
-            // 7700002=长挂到期没人扫；7700005=已扫码待确认，都继续下一轮
-            7700002 => Ok(QrPollOutcome::Pending),
-            7700005 => Ok(QrPollOutcome::Scanned),
-            _ => Err(format!(
-                "米家扫码登录中断（code={}）: {}",
-                code,
-                j.get("desc").and_then(|v| v.as_str()).unwrap_or("未知错误")
-            )),
         }
     }
 
@@ -840,7 +512,7 @@ fn summarize_cloud_payload(value: &serde_json::Value) -> String {
 }
 
 /// 取 URL query 段里某个参数的原始（仍 URL 编码）值
-fn query_param(raw: &str, key: &str) -> String {
+pub(crate) fn query_param(raw: &str, key: &str) -> String {
     let query = raw.split('?').nth(1).unwrap_or(raw);
     let prefix = format!("{}=", key);
     query
@@ -851,7 +523,7 @@ fn query_param(raw: &str, key: &str) -> String {
 }
 
 /// 最小百分号解码（serviceParam 里只有 ASCII 转义，不做完整 WHATWG 语义）
-fn percent_decode(s: &str) -> String {
+pub(crate) fn percent_decode(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -867,20 +539,6 @@ fn percent_decode(s: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&out).to_string()
-}
-
-/// serde_json::Value 的宽松字符串化（userId 可能是数字或字符串）
-trait ToStringOrStr {
-    fn to_string_or_str(&self) -> Option<String>;
-}
-impl ToStringOrStr for serde_json::Value {
-    fn to_string_or_str(&self) -> Option<String> {
-        match self {
-            serde_json::Value::String(s) => Some(s.clone()),
-            serde_json::Value::Number(n) => Some(n.to_string()),
-            _ => None,
-        }
-    }
 }
 
 #[cfg(test)]

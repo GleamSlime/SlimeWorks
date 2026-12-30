@@ -45,6 +45,7 @@ void main() {
 
     expect(find.text('重新登录小米云'), findsOneWidget);
     expect(find.text('登录'), findsOneWidget);
+    expect(find.textContaining('推荐扫码登录'), findsOneWidget);
   });
 
   testWidgets('正常已登录且无过期提示时，不显示登录卡', (tester) async {

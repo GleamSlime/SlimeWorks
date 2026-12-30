@@ -22,13 +22,20 @@ impl Default for MijiaConfig {
     }
 }
 
-/// 小米云登录会话（serviceToken/ssecurity 属敏感凭据，只进本地库，绝不进日志）
+/// 小米云登录会话（serviceToken/ssecurity/passToken 属敏感凭据，只进本地库，绝不进日志）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MijiaSession {
     pub user_id: String,
     pub service_token: String,
     pub ssecurity: String,
     pub saved_at: i64,
+    /// 长期登录凭据：serviceToken 过期时用它静默换取新会话，避免频繁扫码
+    #[serde(default)]
+    pub pass_token: String,
+    #[serde(default)]
+    pub c_user_id: String,
+    #[serde(default)]
+    pub device_id: String,
 }
 
 /// 插座属性坐标（siid/piid）与换算系数

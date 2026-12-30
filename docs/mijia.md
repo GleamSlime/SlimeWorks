@@ -6,6 +6,12 @@
 
 米家模块周期采集插座功率与电量采样，按自然时间区间和滚动窗口汇总用电量，并向概览小组件提供只读快照。核心计算位于 `rust/mijia_module/src/aggregator.rs`，采样落盘与查询位于 `rust/mijia_module/src/storage.rs`，HTTP/FFI 出口位于 `rust/mijia_module/src/api.rs`；页面展示在 `lib/pages/mijia/`，服务封装在 `lib/core/services/mijia_service.dart`。本机与远程节点使用同一套 Rust 实现。
 
+## 登录与会话续期
+
+- 账密与扫码登录成功后都会保存 `passToken`、`cUserId`、`deviceId` 到会话（旧会话 JSON 缺字段通过 `serde(default)` 兼容）；登录认证代码位于 `rust/mijia_module/src/auth.rs`。
+- 云端请求遇到 `SERVICETOKEN_EXPIRED` / `code=3` / 401 / 426 时，先使用 `passToken` 调 `serviceLogin` 换取新的 `serviceToken/ssecurity` 并落库，再自动重试原请求一次；续期通过 `session_refresh_lock` 单飞，避免并发重复刷新。只有 `passToken` 失效才清空会话要求重新登录；网络短暂异常保留会话等待下轮重试。相关逻辑在 `rust/mijia_module/src/api/session_flow.rs`。
+- 小米账号接口对程序化账密登录可能返回 `code=70016` 风控拒绝（密码正确也会拒绝且不给 `captchaUrl`）；此时不要提示“口令错误”，应明确提示改用扫码登录。账密流程会合并服务端下发的 Cookie，并使用不带前导 `0` 的 6 位小写字母 `deviceId`。
+
 ## 采样字段与 `-1` 无效值
 
 单条 `MijiaSample` 的有效字段均非负，`-1.0` 表示设备没有该属性或未读到有效值：

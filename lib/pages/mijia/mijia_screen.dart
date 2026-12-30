@@ -367,7 +367,7 @@ class _MijiaScreenState extends State<MijiaScreen>
             _buildQrPanel(m, p, s)
           else ...[
             Text(
-              '用手机账号登录后可定时采集插座电量；口令仅用于登录，不写入日志。',
+              '用手机账号登录后可定时采集插座电量；口令仅用于登录，不写入日志。若提示风控/验证失败，请改用扫码登录。',
               style: TextStyle(fontSize: m.fontSize12, color: p.ink.withAlpha(150)),
             ),
             SizedBox(height: m.kSpace12),
@@ -426,7 +426,7 @@ class _MijiaScreenState extends State<MijiaScreen>
               Padding(
                 padding: EdgeInsets.only(top: m.kSpace8),
                 child: Text(
-                  '小米登录状态已过期，请重新登录后再采集。',
+                  '小米登录状态已过期且自动续期失败，请重新登录后再采集（推荐扫码登录）。',
                   style: TextStyle(fontSize: m.fontSize11, color: s.danger.color),
                 ),
               ),

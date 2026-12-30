@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 mod polling;
+mod session_flow;
 
 use chrono::{Datelike, Local, TimeZone};
 use flutter_rust_bridge::frb;
@@ -76,6 +77,8 @@ struct MijiaManager {
     logs: RwLock<Vec<MijiaFetchLog>>,
     status: RwLock<MijiaStatus>,
     scheduler_handle: TokioMutex<Option<JoinHandle<()>>>,
+    /// 串行化 passToken 自动续期，避免并发请求重复刷新
+    session_refresh_lock: TokioMutex<()>,
     /// 扫码登录状态与后台轮询任务句柄
     qr: RwLock<MijiaQrState>,
     qr_handle: std::sync::Mutex<Option<JoinHandle<()>>>,
@@ -98,6 +101,7 @@ impl MijiaManager {
             logs: RwLock::new(Vec::new()),
             status: RwLock::new(status),
             scheduler_handle: TokioMutex::new(None),
+            session_refresh_lock: TokioMutex::new(()),
             qr: RwLock::new(MijiaQrState::default()),
             qr_handle: std::sync::Mutex::new(None),
         }
@@ -129,12 +133,6 @@ impl MijiaManager {
                 logs.drain(0..split);
             }
         }
-    }
-
-    fn session_valid(sess: &Option<MijiaSession>) -> bool {
-        sess.as_ref()
-            .map(|s| !s.service_token.is_empty() && !s.ssecurity.is_empty())
-            .unwrap_or(false)
     }
 
     /// 抓取全部已支持设备的属性并落一条采样
@@ -174,12 +172,9 @@ impl MijiaManager {
             meta.push((d, fields));
         }
 
-        let results = match client.prop_get(&props, &session).await {
+        let results = match self.prop_get_with_refresh(&client, &session, &props).await {
             Ok(r) => r,
             Err(e) => {
-                if crate::session::is_expired_error(&e) {
-                    self.mark_session_expired();
-                }
                 self.push_log(false, &e);
                 return Err(e);
             }
@@ -266,23 +261,6 @@ impl MijiaManager {
         Ok(msg)
     }
 
-    fn mark_session_expired(&self) {
-        sw_warn!("[mijia] 会话过期，停止本轮轮询并等待重新登录");
-        if let Ok(mut sess) = self.session.write() {
-            *sess = None;
-        }
-        if storage::is_ready() {
-            if let Err(error) = storage::clear_session() {
-                sw_warn!("[mijia] 清除失效会话失败: {}", error);
-            }
-        }
-        if let Ok(mut s) = self.status.write() {
-            s.logged_in = false;
-            s.polling = false;
-            s.last_result = "会话过期，请重新登录小米账号".to_string();
-        }
-    }
-
     /// 从库里回填某设备最新采样（进程重启后内存缓存是空的）
     fn hydrate_latest(&self, did: &str) -> Option<MijiaSample> {
         if !storage::is_ready() {
@@ -346,6 +324,7 @@ pub async fn mijia_login(username: String, password: String) -> Result<String, S
     let session = match client.login(username.trim(), &password).await {
         Ok(s) => s,
         Err(e) => {
+            sw_warn!("[mijia] 小米云账密登录失败: {}", e);
             manager.push_log(false, &e);
             return Err(e);
         }
@@ -407,15 +386,9 @@ pub async fn mijia_refresh_devices() -> Result<String, String> {
         return Err("米家未登录".to_string());
     }
     let client = XiaomiCloudClient::new();
-    let devices = match client.get_all_devices(&session.unwrap()).await {
-        Ok(d) => d,
-        Err(e) => {
-            if e == "SESSION_EXPIRED" {
-                manager.mark_session_expired();
-            }
-            return Err(e);
-        }
-    };
+    let devices = manager
+        .get_all_devices_with_refresh(&client, &session.unwrap())
+        .await?;
     let supported = devices.iter().filter(|d| d.supported).count();
     let json = serde_json::to_string(&devices).map_err(|e| format!("序列化设备列表失败: {}", e))?;
     if let Ok(mut d) = manager.devices.write() {
@@ -496,7 +469,9 @@ pub async fn mijia_set_switch(did: String, on: bool) -> Result<(), String> {
     let props = props_for_model(&device.model).ok_or("该型号不支持开关控制")?;
     let (siid, piid) = props.switch.ok_or("该型号无开关属性")?;
     let client = XiaomiCloudClient::new();
-    client.prop_set(&did, siid, piid, json!(on), &session.unwrap()).await?;
+    manager
+        .prop_set_with_refresh(&client, &did, siid, piid, json!(on), &session.unwrap())
+        .await?;
     // 成功后同步内存里的开关态，UI 立刻反馈，不用等下轮轮询
     if let Ok(mut latest) = manager.latest.write() {
         if let Some(s) = latest.get_mut(&did) {
