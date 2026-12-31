@@ -6,6 +6,18 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/logger.dart';
+
+/// 卡片点击瞬间的展开快照：根 Overlay 坐标系矩形 + 可选封面构建器。
+///
+/// [cover] 返回与被点卡片一致的视觉副本，展开初期垫在详情内容之上，
+/// 实现「卡片自己长大」的观感（正文延迟淡入，见 ExpandableCardSurface）。
+class ExpandableCardSnapshot {
+  const ExpandableCardSnapshot({required this.rect, this.cover});
+
+  final Rect rect;
+  final WidgetBuilder? cover;
+}
 
 /// 记录卡片点击瞬间在根 Overlay 坐标系里的矩形，供后续详情路由从卡片位置展开。
 ///
@@ -15,34 +27,38 @@ import 'package:slime_works/core/theme/app_theme.dart';
 class ExpandableCardOrigin {
   ExpandableCardOrigin._();
 
-  static Rect? _pending;
+  static ExpandableCardSnapshot? _pending;
   static final Map<String, _OriginEntry> _bound = <String, _OriginEntry>{};
-  static final Map<LocalKey, Rect> _routeOrigins = <LocalKey, Rect>{};
+  static final Map<LocalKey, ExpandableCardSnapshot> _routeOrigins =
+      <LocalKey, ExpandableCardSnapshot>{};
   static const Duration _ttl = Duration(seconds: 3);
 
-  static Rect? capture(BuildContext context) {
+  static ExpandableCardSnapshot? capture(
+    BuildContext context, {
+    WidgetBuilder? cover,
+  }) {
     final rect = expandableCardGlobalRect(context);
-    if (rect != null) _pending = rect;
-    return rect;
+    if (rect == null) return null;
+    return _pending = ExpandableCardSnapshot(rect: rect, cover: cover);
   }
 
-  /// 把刚捕获的矩形绑定到具体目标 id（如 novel.id）。
+  /// 把刚捕获的快照绑定到具体目标 id（如 novel.id）。
   static void bind(String id) {
-    final rect = _pending;
+    final snapshot = _pending;
     _pending = null;
-    if (rect == null) return;
-    _bound[id] = _OriginEntry(rect, DateTime.now());
+    if (snapshot == null) return;
+    _bound[id] = _OriginEntry(snapshot, DateTime.now());
   }
 
-  /// 读取未过期的绑定矩形；不立即删除，允许同一页面被重新 buildPage。
-  static Rect? originFor(String id) {
+  /// 读取未过期的绑定快照；不立即删除，允许同一页面被重新 buildPage。
+  static ExpandableCardSnapshot? originFor(String id) {
     final entry = _bound[id];
     if (entry == null) return null;
     if (DateTime.now().difference(entry.time) > _ttl) {
       _bound.remove(id);
       return null;
     }
-    return entry.rect;
+    return entry.snapshot;
   }
 
   /// 按路由页 key 固定展开起点，直到路由销毁。
@@ -50,7 +66,7 @@ class ExpandableCardOrigin {
   /// GoRouter 会在页面存续期间反复重建 Page；若后续某次取不到起点而回退成
   /// 普通页面，Navigator 会把路由替换成另一种类型，表现为详情页再次以侧滑
   /// 转场推入、下拉返回也随作用域丢失而失效。
-  static Rect? routeOriginFor(LocalKey pageKey, String id) {
+  static ExpandableCardSnapshot? routeOriginFor(LocalKey pageKey, String id) {
     final cached = _routeOrigins[pageKey];
     if (cached != null) return cached;
     final origin = originFor(id);
@@ -62,10 +78,10 @@ class ExpandableCardOrigin {
     _routeOrigins.remove(pageKey);
   }
 
-  static Rect? take() {
-    final rect = _pending;
+  static ExpandableCardSnapshot? take() {
+    final snapshot = _pending;
     _pending = null;
-    return rect;
+    return snapshot;
   }
 
   static void clear() {
@@ -76,9 +92,9 @@ class ExpandableCardOrigin {
 }
 
 class _OriginEntry {
-  _OriginEntry(this.rect, this.time);
+  _OriginEntry(this.snapshot, this.time);
 
-  final Rect rect;
+  final ExpandableCardSnapshot snapshot;
   final DateTime time;
 }
 
@@ -198,10 +214,12 @@ class ExpandableCardPage<T> extends Page<T> {
     super.arguments,
     required this.startRect,
     required this.builder,
+    this.coverBuilder,
   });
 
   final Rect startRect;
   final WidgetBuilder builder;
+  final WidgetBuilder? coverBuilder;
 
   @override
   Route<T> createRoute(BuildContext context) {
@@ -209,6 +227,7 @@ class ExpandableCardPage<T> extends Page<T> {
       settings: this,
       startRect: startRect,
       builder: builder,
+      coverBuilder: coverBuilder,
       releaseOriginKey: key,
     );
   }
@@ -220,6 +239,7 @@ class ExpandableCardRoute<T> extends PageRoute<T> {
     required RouteSettings settings,
     required this.startRect,
     required this.builder,
+    this.coverBuilder,
     this.releaseOriginKey,
     this.duration = AppMotion.base,
     this.reverseDuration = AppMotion.fast,
@@ -227,6 +247,7 @@ class ExpandableCardRoute<T> extends PageRoute<T> {
 
   final Rect startRect;
   final WidgetBuilder builder;
+  final WidgetBuilder? coverBuilder;
   final LocalKey? releaseOriginKey;
   final Duration duration;
   final Duration reverseDuration;
@@ -282,6 +303,7 @@ class ExpandableCardRoute<T> extends PageRoute<T> {
     return ExpandableCardSurface(
       animation: animation,
       startRect: startRect,
+      coverBuilder: coverBuilder,
       onDismiss: () {
         if (navigator != null && isCurrent) {
           // 使用路由自身 reverse，让下拉结束后的收起动画从当前位置继续。
@@ -306,18 +328,23 @@ class ExpandableCardRoute<T> extends PageRoute<T> {
 }
 
 /// 展开/下拉关闭的视觉壳：全尺寸子页按当前进度裁剪缩放到卡片矩形与全屏之间。
+///
+/// 提供 [coverBuilder] 时按文章做法分两层：卡片封面副本在展开初期铺在矩形里，
+/// 正文从 35% 进度开始淡入、封面随之淡出；未提供时保持旧观感（正文全程可见）。
 class ExpandableCardSurface extends StatefulWidget {
   const ExpandableCardSurface({
     super.key,
     required this.animation,
     required this.startRect,
     required this.child,
+    this.coverBuilder,
     this.onDismiss,
   });
 
   final Animation<double> animation;
   final Rect startRect;
   final Widget child;
+  final WidgetBuilder? coverBuilder;
   final VoidCallback? onDismiss;
 
   @override
@@ -373,18 +400,18 @@ class _ExpandableCardSurfaceState extends State<ExpandableCardSurface>
     _tracker?.addPosition(event.timeStamp, event.position);
   }
 
-  void _onPointerEnd(int pointer, double velocity) {
+  void _onPointerEnd(int pointer, double? velocity) {
     if (pointer != _pointerId) return;
     _pointerId = null;
     _tracker = null;
     if (_pull.value <= 0) return;
     final threshold = math.min(160.0, _maxPull * 0.25);
-    if (_pull.value > threshold || velocity > 900) {
-      if (widget.onDismiss != null) {
-        widget.onDismiss!();
-      } else {
-        _settleTo(0);
-      }
+    // velocity 为 null 表示触摸被系统打断（PointerCancel）：无论拉到哪都回弹，
+    // 不当作松手关闭（文章明确踩过的坑：null 是被打断，0 是松手但无速度）。
+    final close =
+        velocity != null && (_pull.value > threshold || velocity > 900);
+    if (close && widget.onDismiss != null) {
+      widget.onDismiss!();
     } else {
       _settleTo(0);
     }
@@ -414,6 +441,18 @@ class _ExpandableCardSurfaceState extends State<ExpandableCardSurface>
     if (reduceMotion) {
       return scopedChild;
     }
+    // 封面副本只随父级重建，不随动画逐帧重建（文章的性能要点）。
+    // 来源卡片可能已随页面销毁，构建失败时退化为无封面的正文直出。
+    Widget? coverWidget;
+    final coverBuilder = widget.coverBuilder;
+    if (coverBuilder != null) {
+      try {
+        coverWidget = coverBuilder(context);
+      } catch (error) {
+        logger.e('展开封面副本构建失败，退化为正文直出', error);
+        coverWidget = null;
+      }
+    }
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = constraints.biggest;
@@ -426,7 +465,7 @@ class _ExpandableCardSurfaceState extends State<ExpandableCardSurface>
           onPointerMove: _onPointerMove,
           onPointerUp: (event) =>
               _onPointerEnd(event.pointer, _velocityDy()),
-          onPointerCancel: (event) => _onPointerEnd(event.pointer, 0),
+          onPointerCancel: (event) => _onPointerEnd(event.pointer, null),
           child: AnimatedBuilder(
             animation: Listenable.merge(<Listenable>[
               widget.animation,
@@ -453,6 +492,14 @@ class _ExpandableCardSurfaceState extends State<ExpandableCardSurface>
                 progress,
               )!;
               final scrimAlpha = 0.28 * math.max(progress, dragProgress);
+              // 文章式分层：正文延迟淡入，封面副本随之淡出（无封面时正文全程可见）。
+              final hasCover = widget.coverBuilder != null;
+              final contentOpacity = hasCover
+                  ? const Interval(0.35, 0.85).transform(raw)
+                  : 1.0;
+              final coverOpacity = hasCover
+                  ? 1.0 - const Interval(0.5, 0.85).transform(raw)
+                  : 0.0;
               return Stack(
                 fit: StackFit.expand,
                 clipBehavior: Clip.none,
@@ -468,15 +515,37 @@ class _ExpandableCardSurfaceState extends State<ExpandableCardSurface>
                     rect: visualRect,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(radius),
-                      child: FittedBox(
-                        fit: BoxFit.fitWidth,
-                        alignment: Alignment.topLeft,
-                        clipBehavior: Clip.hardEdge,
-                        child: SizedBox(
-                          width: fullRect.width,
-                          height: fullRect.height,
-                          child: child,
-                        ),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Opacity(
+                            opacity: contentOpacity,
+                            child: FittedBox(
+                              fit: BoxFit.fitWidth,
+                              alignment: Alignment.topLeft,
+                              clipBehavior: Clip.hardEdge,
+                              child: SizedBox(
+                                width: fullRect.width,
+                                height: fullRect.height,
+                                child: child,
+                              ),
+                            ),
+                          ),
+                          if (coverWidget != null && coverOpacity > 0)
+                            IgnorePointer(
+                              child: Opacity(
+                                opacity: coverOpacity,
+                                child: FittedBox(
+                                  fit: BoxFit.fill,
+                                  clipBehavior: Clip.hardEdge,
+                                  child: SizedBox.fromSize(
+                                    size: startRect.size,
+                                    child: coverWidget,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   ),
@@ -513,19 +582,27 @@ class _ExpandableCardSurfaceState extends State<ExpandableCardSurface>
 ///
 /// 与 [ExpandableCardSurface] 共用同一套下拉滚动控制器；
 /// 展开入场动画由外层转场负责，这里只负责展开后的下拉缩放与触发返回。
+///
+/// [resetToken] 是导航层级标识（如页面 key）：层级切换时强制清零下拉位移，
+/// 防止任何一处漏掉的指针收尾把位移残留在下一层页面上（表现为页面持续缩小）。
 class ExpandableInPageSurface extends StatefulWidget {
   const ExpandableInPageSurface({
     super.key,
     required this.child,
     required this.scrollController,
     this.enabled = true,
+    this.resetToken,
     this.onDismiss,
   });
 
   final Widget child;
   final ExpandablePullScrollController scrollController;
   final bool enabled;
-  final VoidCallback? onDismiss;
+  final Object? resetToken;
+
+  /// 松手过阈值触发返回；[pull] 是松手瞬间的下拉位移，
+  /// 供退出转场从当前位置继续收回到卡片，而不是先弹回全屏再换页。
+  final void Function(double pull)? onDismiss;
 
   @override
   State<ExpandableInPageSurface> createState() =>
@@ -553,6 +630,11 @@ class _ExpandableInPageSurfaceState extends State<ExpandableInPageSurface>
   @override
   void didUpdateWidget(covariant ExpandableInPageSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.resetToken != widget.resetToken) {
+      // 层级切换：旧页面的下拉状态不带入新页面。
+      _settle.stop();
+      _pull.value = 0;
+    }
     if (oldWidget.scrollController != widget.scrollController ||
         oldWidget.enabled != widget.enabled) {
       _detach(oldWidget.scrollController);
@@ -600,23 +682,43 @@ class _ExpandableInPageSurfaceState extends State<ExpandableInPageSurface>
     _tracker?.addPosition(event.timeStamp, event.position);
   }
 
-  void _onPointerEnd(int pointer, double velocity) {
+  void _onPointerEnd(int pointer, double? velocity) {
     if (pointer != _pointerId) return;
     _pointerId = null;
     _tracker = null;
     if (_pull.value <= 0) return;
     final threshold = math.min(160.0, _maxPull * 0.25);
-    if (_pull.value > threshold || velocity > 900) {
-      _pull.value = 0;
-      widget.onDismiss?.call();
+    // velocity 为 null 表示触摸被系统打断（PointerCancel）：无论拉到哪都回弹，
+    // 不当作松手关闭（null 是被打断，0 是松手但无速度，两者语义不同）。
+    final close =
+        velocity != null && (_pull.value > threshold || velocity > 900);
+    if (close) {
+      final pull = _pull.value;
+      final onDismiss = widget.onDismiss;
+      if (onDismiss != null) {
+        onDismiss(pull);
+        // 防御：正常情况下导航会经 resetToken 清零下拉状态；若调用方没有
+        // 切换层级（页面停留），这里兜底回弹，避免位移残留导致页面持续缩小。
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _pointerId == null && _pull.value > 0) {
+            _settleTo(0);
+          }
+        });
+      } else {
+        _settleTo(0);
+      }
     } else {
-      _settle.value = _pull.value;
-      _settle.animateTo(
-        0,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-      );
+      _settleTo(0);
     }
+  }
+
+  void _settleTo(double target) {
+    _settle.value = _pull.value;
+    _settle.animateTo(
+      target,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   double _velocityDy() {
@@ -643,7 +745,7 @@ class _ExpandableInPageSurfaceState extends State<ExpandableInPageSurface>
           onPointerDown: _onPointerDown,
           onPointerMove: _onPointerMove,
           onPointerUp: (event) => _onPointerEnd(event.pointer, _velocityDy()),
-          onPointerCancel: (event) => _onPointerEnd(event.pointer, 0),
+          onPointerCancel: (event) => _onPointerEnd(event.pointer, null),
           child: AnimatedBuilder(
             animation: _pull,
             child: scopedChild,
@@ -656,16 +758,31 @@ class _ExpandableInPageSurfaceState extends State<ExpandableInPageSurface>
                 AppTheme.metrics.radius16.topLeft.x,
                 dragProgress,
               )!;
-              return Transform.translate(
-                offset: Offset(0, pull),
-                child: Transform.scale(
-                  alignment: Alignment.topCenter,
-                  scale: scale,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(radius),
-                    child: child,
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  // 文章式遮罩：下拉越深底层越暗，松手回弹时同步变亮。
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: ColoredBox(
+                        color: Colors.black.withValues(
+                          alpha: 0.28 * dragProgress,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                  Transform.translate(
+                    offset: Offset(0, pull),
+                    child: Transform.scale(
+                      alignment: Alignment.topCenter,
+                      scale: scale,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(radius),
+                        child: child,
+                      ),
+                    ),
+                  ),
+                ],
               );
             },
           ),

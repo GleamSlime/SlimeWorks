@@ -92,7 +92,8 @@ class CollectionLibraryBookDetailRoute extends AppRouteData
     return ExpandableCardPage<void>(
       key: state.pageKey,
       name: state.name,
-      startRect: origin,
+      startRect: origin.rect,
+      coverBuilder: origin.cover,
       builder: (_) => BindingWidget(
         child: EscapeBackBoundary(
           child: LibraryBookDetailScreen(novel: novel),

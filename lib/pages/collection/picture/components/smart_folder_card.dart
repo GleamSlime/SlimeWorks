@@ -155,13 +155,13 @@ class _SmartFolderCardState extends State<SmartFolderCard> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  /// 卡片完整视觉（含手势层），build 与展开转场的封面副本共用同一份。
+  Widget buildCardVisual(BuildContext context) {
     final sf = widget.smartFolder;
     final pattern = sf.effectivePattern;
     return GestureDetector(
       onTap: () {
-        ExpandableCardOrigin.capture(context);
+        ExpandableCardOrigin.capture(context, cover: buildCardVisual);
         widget.onTap();
       },
       onLongPress: PlatformUtil.isMobile ? null : widget.onLongPress,
@@ -218,5 +218,10 @@ class _SmartFolderCardState extends State<SmartFolderCard> {
         ),
       ),
     );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return buildCardVisual(context);
   }
 }

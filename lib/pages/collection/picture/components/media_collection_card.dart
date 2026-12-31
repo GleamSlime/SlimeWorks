@@ -356,8 +356,8 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
     ];
   }
 
-  @override
-  Widget build(BuildContext context) {
+  /// 卡片完整视觉（含手势层），build 与展开转场的封面副本共用同一份。
+  Widget buildCardVisual(BuildContext context) {
     final s = AppSemantic.of(context);
     final displaySource = _activeDisplaySource();
     final previewing =
@@ -372,7 +372,7 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
         !widget.isSelecting &&
         (widget.hoverCoverSources?.length ?? 0) > 1;
     void handleTap() {
-      ExpandableCardOrigin.capture(context);
+      ExpandableCardOrigin.capture(context, cover: buildCardVisual);
       widget.onTap();
     }
 
@@ -545,5 +545,10 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
         ),
       ),
     );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return buildCardVisual(context);
   }
 }

@@ -83,7 +83,22 @@ class _CollectionPictureScreenState
   late ExpandablePullScrollController _scrollController;
   ExpandablePullScrollController? _detailScrollController;
   final GlobalKey _switcherAreaKey = GlobalKey();
+
+  /// 前进方向：新页面从该卡片矩形展开（切换区域局部坐标 + 封面副本）。
   Rect? _expandOrigin;
+  WidgetBuilder? _expandCover;
+
+  /// 返回方向：旧页面收回到进入时的卡片矩形，并从松手下拉位移继续。
+  Rect? _collapseOrigin;
+  WidgetBuilder? _collapseCover;
+  double _exitStartPull = 0;
+
+  /// ExpandableInPageSurface 松手过阈值时暂存的下拉位移。
+  double _pendingExitPull = 0;
+
+  /// 各层子页的展开起点（按页面 key 存取）：返回收回时按退出层取用，
+  /// 连续多层（根→文件夹→集合）各自记住自己是被哪张卡片点开的。
+  final Map<String, (Rect, WidgetBuilder?)> _pageOrigins = {};
 
   /// 文件/文件夹正被拖入窗口（桌面端）。
   bool _isDraggingFiles = false;
@@ -181,10 +196,17 @@ class _CollectionPictureScreenState
       context,
       rootNavigator: false,
     ).popUntil((route) => route.settings.name != null || route.isFirst);
-    final origin = _takeExpandOrigin();
+    final snapshot = _takeExpandOrigin();
+    if (snapshot != null) {
+      _pageOrigins['browse_$id'] = snapshot;
+    }
     setState(() {
       _navForward = true;
-      _expandOrigin = origin;
+      _expandOrigin = snapshot?.$1;
+      _expandCover = snapshot?.$2;
+      _collapseOrigin = null;
+      _collapseCover = null;
+      _exitStartPull = 0;
     });
     _replaceScrollController();
     viewModel.enterFolder(id);
@@ -197,9 +219,16 @@ class _CollectionPictureScreenState
       context,
       rootNavigator: false,
     ).popUntil((route) => route.settings.name != null || route.isFirst);
+    // 退出前先取当前层的展开起点，转场把旧页面收回到那张卡片。
+    final origin = _pageOrigins.remove(_pageContentKey);
+    final exitPull = _consumeExitPull();
     setState(() {
       _navForward = false;
+      _collapseOrigin = origin?.$1;
+      _collapseCover = origin?.$2;
+      _exitStartPull = exitPull;
       _expandOrigin = null;
+      _expandCover = null;
     });
     _replaceScrollController();
     viewModel.exitFolder();
@@ -209,10 +238,17 @@ class _CollectionPictureScreenState
     _logger.info(
       '[Scroll] _enterCollection START: id=$id, savedScrollOffset=${viewModel.savedScrollOffset.value}',
     );
-    final origin = _takeExpandOrigin();
+    final snapshot = _takeExpandOrigin();
+    if (snapshot != null) {
+      _pageOrigins['detail_$id'] = snapshot;
+    }
     setState(() {
       _navForward = true;
-      _expandOrigin = origin;
+      _expandOrigin = snapshot?.$1;
+      _expandCover = snapshot?.$2;
+      _collapseOrigin = null;
+      _collapseCover = null;
+      _exitStartPull = 0;
     });
     viewModel.enterCollection(id);
     // 同上：从搜索结果点进来时焦点多半刚被搜索框释放，不收回来 ESC 就是死键
@@ -224,9 +260,15 @@ class _CollectionPictureScreenState
     _logger.info(
       '[Scroll] _exitCollection START: savedScrollOffset=${viewModel.savedScrollOffset.value}',
     );
+    final origin = _pageOrigins.remove(_pageContentKey);
+    final exitPull = _consumeExitPull();
     setState(() {
       _navForward = false;
+      _collapseOrigin = origin?.$1;
+      _collapseCover = origin?.$2;
+      _exitStartPull = exitPull;
       _expandOrigin = null;
+      _expandCover = null;
     });
     viewModel.exitCollection();
     _logger.info(
@@ -235,9 +277,16 @@ class _CollectionPictureScreenState
   }
 
   void _exitToRoot() {
+    // 深层一步退回根目录：旧页面收回到进入当前层的那张卡片。
+    final origin = _pageOrigins.remove(_pageContentKey);
+    final exitPull = _consumeExitPull();
     setState(() {
       _navForward = false;
+      _collapseOrigin = origin?.$1;
+      _collapseCover = origin?.$2;
+      _exitStartPull = exitPull;
       _expandOrigin = null;
+      _expandCover = null;
     });
     _replaceScrollController();
     viewModel.exitToRoot();
