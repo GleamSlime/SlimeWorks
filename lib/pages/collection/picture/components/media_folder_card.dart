@@ -178,7 +178,9 @@ class _MediaFolderCardState extends State<MediaFolderCard> {
   /// 卡片完整视觉（含手势层），build 与展开转场的封面副本共用同一份。
   Widget buildCardVisual(BuildContext context) {
     void handleTap() {
-      ExpandableCardOrigin.capture(context, cover: buildCardVisual);
+      // 封面副本必须点击瞬间构建：转场时再调用，来源卡片可能已 unmount，
+      // 延迟构建会踩失效 context（真机表现为封面白屏、退化为正文直出）。
+      ExpandableCardOrigin.capture(context, cover: buildCardVisual(context));
       widget.onTap();
     }
 

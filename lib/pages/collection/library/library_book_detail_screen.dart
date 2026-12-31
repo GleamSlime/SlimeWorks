@@ -414,7 +414,57 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
     final m = AppTheme.metrics;
     final semantic = AppSemantic.of(context);
     if (_loading) {
-      return Center(child: CircularProgressIndicator(color: semantic.textSecondary));
+      // 首次打开时详情数据（统计/章节）还在加载：封面、标题、作者只依赖
+      // 点击传入的 metadata，先渲染 hero 卡让页面立即有内容，数据区用
+      // 一枚轻量 spinner 占位。整页转圈会让"背景有了但中间在 loading"。
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = constraints.maxWidth >= 900;
+          final horizontalPadding = isWide ? scaleW(40) : m.kSpace16;
+          final contentWidth =
+              (constraints.maxWidth - horizontalPadding * 2)
+                  .clamp(0.0, 1120.0)
+                  .toDouble();
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              horizontalPadding,
+              m.kSpace64,
+              horizontalPadding,
+              m.kSpace40,
+            ),
+            child: SafeArea(
+              child: Center(
+                child: SizedBox(
+                  width: contentWidth,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildHeroCard(
+                        context,
+                        null,
+                        novel: novel,
+                        isWide: isWide,
+                        availableWidth: contentWidth,
+                      ),
+                      SizedBox(height: m.kSpace24),
+                      Center(
+                        child: SizedBox(
+                          width: m.kSpace20,
+                          height: m.kSpace20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: m.strokeRegular,
+                            color: semantic.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      );
     }
     if (_error != null) {
       return Center(
@@ -540,7 +590,7 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
 
   Widget _buildHeroCard(
     BuildContext context,
-    NovelDetailsData details, {
+    NovelDetailsData? details, {
     required NovelMetadata novel,
     required bool isWide,
     required double availableWidth,
@@ -667,10 +717,14 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
 
   Widget? _coverImage(NovelMetadata novel) {
     if ((novel.coverPath ?? '').trim().isEmpty) return null;
-    // 详情页使用 480 档位缩略图（与列表 240 档位分开缓存），回退源封面由组件内部处理
+    // 详情页使用 480 档位缩略图（与列表 240 档位分开缓存），回退源封面由组件内部处理。
+    // 首次打开时 480 档多半还没生成、会回退原图全尺寸解码，封面和模糊背景
+    // 都要空等数秒——先用列表档（来源卡片刚展示过、已解码缓存）垫底秒出，
+    // 真实档位首帧到达后交叉淡入替换。
     return NovelCoverImage(
       novel: novel,
       coverWidth: kNovelCoverDetailWidth,
+      handoffWidth: kNovelCoverListWidth,
       fit: BoxFit.cover,
       gaplessPlayback: true,
       fallbackBuilder: (context) => NovelTextCover(title: novel.title, fontSize: scaleS(42)),

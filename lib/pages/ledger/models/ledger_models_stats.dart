@@ -682,8 +682,16 @@ String ledgerMonthOf(DateTime date) => '${date.year}-${date.month.toString().pad
 
 String ledgerMonthShift(String month, int delta) {
   final parts = month.split('-');
+  final rawMonth = parts.length > 1 ? parts[1] : null;
+  final m = rawMonth == null ? null : int.tryParse(rawMonth);
+  // 月份段缺失或非数字时整体回落到当前月：只回落年份会把 '2026' 算成
+  // "2026 年的当月"，跨年后（2027）就与"当前月"分叉，语义也不成立。
+  // 数字但越界（13、00）保留 DateTime 归一行为（见 ledger_models_test）。
+  if (rawMonth == null || m == null) {
+    final now = DateTime.now();
+    return ledgerMonthOf(DateTime(now.year, now.month + delta));
+  }
   final y = int.tryParse(parts.first) ?? DateTime.now().year;
-  final m = int.tryParse(parts.length > 1 ? parts[1] : '') ?? DateTime.now().month;
   final base = DateTime(y, m);
   final shifted = DateTime(base.year, base.month + delta);
   return ledgerMonthOf(shifted);

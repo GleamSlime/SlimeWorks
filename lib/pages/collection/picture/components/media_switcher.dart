@@ -1,11 +1,10 @@
-import 'dart:ui' show lerpDouble;
-
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/window/window_backdrop.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
-import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/core/widgets/expandable_card_route.dart'
+    show kExpandPullTravel;
 
 /// 媒体浏览/集合详情切换时的方向感知过渡。
 ///
@@ -32,7 +31,10 @@ class MediaAnimatedSwitcherWrapper extends StatelessWidget {
   final String pageContentKey;
   final Widget child;
   final Rect? expandOrigin;
-  final WidgetBuilder? expandCover;
+
+  /// 卡片视觉副本：点击瞬间构建好的 Widget 实例（延迟构建会踩到来源卡片
+  /// 已 unmount 的失效 context，真机上表现为封面白屏）。
+  final Widget? expandCover;
 
   /// 松手关闭瞬间的下拉位移，返回收回动画从该状态继续，而不是先弹回全屏。
   final double exitStartPull;
@@ -96,7 +98,8 @@ class MediaAnimatedSwitcherWrapper extends StatelessWidget {
 /// [startRect] 是被点卡片的矩形（切换区域局部坐标）。
 /// [cover] 是卡片视觉副本：展开初期铺在矩形里（页面看起来是“卡片自己长大”），
 /// 正文从 35% 进度开始淡入、封面随之淡出；收起时反向（正文先淡出、封面浮现，
-/// 页面缩回卡片）。[startPull] 是松手瞬间的下拉位移，动画从中断处继续。
+/// 页面缩回卡片）。[startPull] 是松手瞬间的下拉位移，退出转场从该状态对应的
+/// 收拢进度继续（与下拉壳同一 [kExpandPullTravel] 行程，衔接处不跳变）。
 class _ExpandFromCard extends StatelessWidget {
   const _ExpandFromCard({
     required this.animation,
@@ -109,23 +112,16 @@ class _ExpandFromCard extends StatelessWidget {
   final Animation<double> animation;
   final Rect startRect;
   final Widget child;
-  final WidgetBuilder? cover;
+
+  /// 点击瞬间构建好的卡片视觉副本实例。
+  final Widget? cover;
 
   /// 松手关闭时的下拉位移（进入方向恒为 0）。
   final double startPull;
 
   @override
   Widget build(BuildContext context) {
-    final coverBuilder = cover;
-    Widget? coverWidget;
-    if (coverBuilder != null) {
-      try {
-        coverWidget = coverBuilder(context);
-      } catch (error) {
-        logger.e('媒体卡片封面副本构建失败，退化为正文直出', error);
-        coverWidget = null;
-      }
-    }
+    final coverWidget = cover;
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = constraints.biggest;
@@ -145,34 +141,34 @@ class _ExpandFromCard extends StatelessWidget {
               .toDouble(),
         );
         // 布局参数不随动画逐帧变化，放在 AnimatedBuilder 外面。
-        final startWidth = clampedStart.width;
         final baseRadius = AppTheme.metrics.radius16.topLeft.x;
-        // 下拉关闭延续：从松手时的位移/缩放/圆角状态继续收回到卡片。
-        final pullQuota = (startPull.abs() / 280).clamp(0.0, 1.0).toDouble();
+        // 下拉关闭延续：松手时页面已朝卡片收拢了一段（与下拉壳同一行程），
+        // 退出转场从该档位继续收进卡片。
+        final c0 = (startPull.abs() / kExpandPullTravel)
+            .clamp(0.0, 1.0)
+            .toDouble();
         return AnimatedBuilder(
           animation: animation,
           child: child,
           builder: (context, child) {
-            final t = Curves.easeOutCubic.transform(
-              animation.value.clamp(0.0, 1.0),
-            );
-            final rect = Rect.lerp(clampedStart, full, t)!;
-            final pullOffset = startPull * t;
-            final pullScale = 1.0 - 0.06 * pullQuota * t;
-            // 圆角：收回终点是卡片的 16，松手瞬间带下拉时是 16*q（与下拉壳一致）。
-            final radius = lerpDouble(
-              baseRadius * pullQuota,
-              baseRadius,
-              t,
-            )!;
-            final scrimAlpha = 0.28 * pullQuota * t;
+            final raw = animation.value.clamp(0.0, 1.0);
+            // 收起进度：0=铺满，1=回到卡片。退出时从松手档位 c0 继续，
+            // 展开时 c0=0，三种状态共用同一插值，衔接处不跳变。
+            final collapse = raw < 1.0
+                ? c0 + (1.0 - c0) * Curves.easeOutCubic.transform(1.0 - raw)
+                : c0;
+            final rect = Rect.lerp(clampedStart, full, 1.0 - collapse)!;
+            final radius = baseRadius * collapse;
+            final scrimAlpha = 0.28 * collapse;
             final contentOpacity = const Interval(
               0.35,
               0.85,
-            ).transform(t);
+            ).transform(raw);
+            // 封面副本驻留到动画末段才交棒：正文里的封面首帧要解码，
+            // 提前淡出会露出一段白底（真机上感知就是“先白屏再出封面”）。
             final coverOpacity = coverWidget == null
                 ? 0.0
-                : 1.0 - const Interval(0.5, 0.85).transform(t);
+                : 1.0 - const Interval(0.75, 1.0).transform(raw);
             final scale = size.width <= 0 ? 1.0 : rect.width / size.width;
             return Stack(
               fit: StackFit.expand,
@@ -188,30 +184,25 @@ class _ExpandFromCard extends StatelessWidget {
                   ),
                 Positioned.fromRect(
                   rect: rect,
-                  child: Transform.translate(
-                    offset: Offset(0, pullOffset),
-                    child: Transform.scale(
-                      alignment: Alignment.topCenter,
-                      scale: pullScale,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(radius),
-                        child: OverflowBox(
-                          alignment: Alignment.topLeft,
-                          minWidth: size.width,
-                          maxWidth: size.width,
-                          minHeight: size.height,
-                          maxHeight: size.height,
-                          child: Transform.scale(
-                            scale: scale,
-                            alignment: Alignment.topLeft,
-                            child: Opacity(
-                              opacity: contentOpacity,
-                              child: SizedBox(
-                                width: size.width,
-                                height: size.height,
-                                child: child,
-                              ),
-                            ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(radius),
+                    child: OverflowBox(
+                      alignment: Alignment.topLeft,
+                      minWidth: size.width,
+                      maxWidth: size.width,
+                      minHeight: size.height,
+                      maxHeight: size.height,
+                      child: Transform.scale(
+                        scale: scale,
+                        alignment: Alignment.topLeft,
+                        child: Opacity(
+                          opacity: contentOpacity,
+                          child: SizedBox(
+                            width: size.width,
+                            height: size.height,
+                            // RepaintBoundary：缩放/透明度逐帧变化时页面
+                            // 子树不再整页重录，真机上展开动画才不掉帧。
+                            child: RepaintBoundary(child: child),
                           ),
                         ),
                       ),
@@ -221,7 +212,7 @@ class _ExpandFromCard extends StatelessWidget {
                 // 封面副本层：与卡片矩形同源同尺寸，随矩形一起放大/收回。
                 if (coverWidget != null && coverOpacity > 0)
                   Positioned.fromRect(
-                    rect: rect.translate(0, pullOffset),
+                    rect: rect,
                     child: IgnorePointer(
                       child: Opacity(
                         opacity: coverOpacity,
@@ -231,7 +222,7 @@ class _ExpandFromCard extends StatelessWidget {
                             fit: BoxFit.fill,
                             clipBehavior: Clip.hardEdge,
                             child: SizedBox.fromSize(
-                              size: Size(startWidth, clampedStart.height),
+                              size: clampedStart.size,
                               child: coverWidget,
                             ),
                           ),

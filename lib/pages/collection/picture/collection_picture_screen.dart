@@ -20,6 +20,7 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/core/services/media_prefs_service.dart';
 
 import 'package:slime_works/mock/seams/media_api_seam.dart' as media_api;
 import 'package:slime_works/pages/collection/picture/components/media_browse_grid.dart';
@@ -87,11 +88,11 @@ class _CollectionPictureScreenState
 
   /// 前进方向：新页面从该卡片矩形展开（切换区域局部坐标 + 封面副本）。
   Rect? _expandOrigin;
-  WidgetBuilder? _expandCover;
+  Widget? _expandCover;
 
   /// 返回方向：旧页面收回到进入时的卡片矩形，并从松手下拉位移继续。
   Rect? _collapseOrigin;
-  WidgetBuilder? _collapseCover;
+  Widget? _collapseCover;
   double _exitStartPull = 0;
 
   /// ExpandableInPageSurface 松手过阈值时暂存的下拉位移。
@@ -99,7 +100,7 @@ class _CollectionPictureScreenState
 
   /// 各层子页的展开起点（按页面 key 存取）：返回收回时按退出层取用，
   /// 连续多层（根→文件夹→集合）各自记住自己是被哪张卡片点开的。
-  final Map<String, (Rect, WidgetBuilder?)> _pageOrigins = {};
+  final Map<String, (Rect, Widget?)> _pageOrigins = {};
 
   /// 文件/文件夹正被拖入窗口（桌面端）。
   bool _isDraggingFiles = false;
@@ -211,6 +212,7 @@ class _CollectionPictureScreenState
     });
     _replaceScrollController();
     viewModel.enterFolder(id);
+    _prewarmDestinationCovers();
     // 焦点收回正文，ESC 才有地方送（见 _bodyFocusNode 注释）
     _bodyFocusNode.requestFocus();
   }

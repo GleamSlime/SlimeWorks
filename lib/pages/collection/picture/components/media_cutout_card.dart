@@ -626,6 +626,7 @@ class MediaCardCover extends StatefulWidget {
     this.lostIcon,
     this.isLost = false,
     this.loading = false,
+    this.handoffSource,
     this.onDefinitiveFailure,
   });
 
@@ -642,6 +643,12 @@ class MediaCardCover extends StatefulWidget {
   /// 封面正在生成（本地视频抽帧 / 音频提取 / 远程节点按需生成）：
   /// `source` 仍为空时显示加载指示器，而不是占位图标。
   final bool loading;
+
+  /// 降级交接源：来源卡片刚展示过、已解码缓存的封面（如集合详情首格
+  /// 垫集合卡封面）。与 [source] 不同且可用时先垫在上方秒出，真实封面
+  /// 首帧到达后移除——避免首次打开详情时首格白屏。仅本地路径有效，
+  /// 远程 URL 会多打一次下载，交给调用方判断。
+  final String? handoffSource;
 
   /// 重试耗尽仍失败（确认没有封面）：宿主可据此记住否定结果，避免滚动重建后再打请求
   final VoidCallback? onDefinitiveFailure;
@@ -662,14 +669,19 @@ class _MediaCardCoverState extends State<MediaCardCover> {
   /// 终态失败只上报一次，避免同一张图反复触发宿主 setState
   bool _failureNotified = false;
 
+  /// 交接层是否已完成使命（真实封面首帧已渲染）。
+  bool _handoffDone = false;
+
   @override
   void didUpdateWidget(covariant MediaCardCover oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.source != widget.source) {
+    if (oldWidget.source != widget.source ||
+        oldWidget.handoffSource != widget.handoffSource) {
       _retryTimer?.cancel();
       _retryTimer = null;
       _retryCount = 0;
       _failureNotified = false;
+      _handoffDone = false;
     }
   }
 
@@ -795,12 +807,26 @@ class _MediaCardCoverState extends State<MediaCardCover> {
       null,
       isHttp ? NetworkImage(src) : FileImage(File(src)),
     );
+    // 交接层：来源卡片刚展示过、已在 ImageCache 的封面先垫在真实封面上方，
+    // 真实封面首帧到达后移除。同图内容，切换不可见。
+    final handoff = widget.handoffSource;
+    final handoffActive =
+        handoff != null && handoff.isNotEmpty && handoff != src && !_handoffDone;
     final image = Image(
       image: provider,
       fit: BoxFit.cover,
       // 远程封面首帧到达前显示加载态：节点生成封面可能需要数秒，空白/占位会像加载失败
       frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-        if (wasSynchronouslyLoaded || frame != null) return child;
+        if (wasSynchronouslyLoaded || frame != null) {
+          if (handoffActive) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && !_handoffDone) {
+                setState(() => _handoffDone = true);
+              }
+            });
+          }
+          return child;
+        }
         return loading;
       },
       errorBuilder: (_, _, _) {
@@ -819,13 +845,41 @@ class _MediaCardCoverState extends State<MediaCardCover> {
         return broken;
       },
     );
+    final Widget coverWidget;
+    if (handoffActive) {
+      final handoffIsHttp = handoff.startsWith('http');
+      // 交接层只在本地路径下启用（调用方约定），远程 URL 会多打一次下载；
+      // 这里兜底按类型构造，保持与真实封面同一解码档位以便命中缓存。
+      final handoffProvider = ResizeImage.resizeIfNeeded(
+        cacheWidth,
+        null,
+        handoffIsHttp ? NetworkImage(handoff) : FileImage(File(handoff)),
+      );
+      coverWidget = Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned.fill(child: image),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: Image(
+                image: handoffProvider,
+                fit: BoxFit.cover,
+                gaplessPlayback: false,
+              ),
+            ),
+          ),
+        ],
+      );
+    } else {
+      coverWidget = image;
+    }
 
     if (privacyOn) {
       final sigma = prefs?.privacyBlurSigma.value ?? 15.0;
       return Stack(
         fit: StackFit.expand,
         children: [
-          image,
+          coverWidget,
           BackdropFilter(
             filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
             child: const ColoredBox(color: Colors.transparent),
@@ -847,12 +901,12 @@ class _MediaCardCoverState extends State<MediaCardCover> {
         ],
       );
     }
-    if (!kDebugMode) return image;
+    if (!kDebugMode) return coverWidget;
     // 右下角标一枚真实解码尺寸，用来核对「本地/远程清晰度」到底生效了没
     return Stack(
       fit: StackFit.expand,
       children: [
-        image,
+        coverWidget,
         Positioned(
           right: appMetrics.kSpace4,
           bottom: appMetrics.kSpace4,

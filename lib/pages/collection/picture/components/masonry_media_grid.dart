@@ -36,6 +36,7 @@ class MasonryMediaGrid extends StatefulWidget {
     required this.onConfirmDelete,
     this.onConfirmDeleteNodeLocalFile,
     this.scrollController,
+    this.firstCoverHandoffSource,
   });
 
   final List<media_api.MediaItem> items;
@@ -47,6 +48,10 @@ class MasonryMediaGrid extends StatefulWidget {
   final Future<void> Function(media_api.MediaItem) onConfirmDelete;
 
   final Future<void> Function(media_api.MediaItem)? onConfirmDeleteNodeLocalFile;
+
+  /// 首格封面降级交接源：集合卡封面（点击来源、已解码）垫底秒出，
+  /// 条目缩略图首帧到达后移除，避免首次打开集合详情首格白屏。
+  final String? firstCoverHandoffSource;
 
   final ScrollController? scrollController;
 
@@ -330,6 +335,9 @@ class MasonryMediaGridState extends State<MasonryMediaGrid> {
       key: tileKey,
       item: item,
       source: source,
+      // 首格交接：仅本地路径（远程会多打一次下载），组件内部与主源相同则跳过。
+      coverHandoffSource:
+          globalIndex == 0 ? widget.firstCoverHandoffSource : null,
       // 兜底 URL 也带缩略图宽度：不带 width 时节点直传原图，
       // 4K 原图整张解码进缓存，慢节点下同一屏反复兜底就会把内存吃穿。
       coverFallbackSource: widget.viewModel.buildRemoteOriginalMediaSource(

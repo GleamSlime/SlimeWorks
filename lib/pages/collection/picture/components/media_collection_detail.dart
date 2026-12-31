@@ -21,6 +21,17 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 
+/// 集合详情首格的封面交接源：集合卡封面（点击来源、已解码缓存）垫底秒出，
+/// 条目缩略图首帧到达后移除，避免首次打开集合详情首格白屏。
+/// 仅本地路径；远程 URL 会多打一次下载，不启用。
+String? _firstCoverHandoffSource(MediaLibraryViewModel viewModel) {
+  final collection = viewModel.currentCollection;
+  if (collection == null) return null;
+  final cover = viewModel.buildCollectionCoverSource(collection);
+  if (cover == null || cover.isEmpty || cover.startsWith('http')) return null;
+  return cover;
+}
+
 /// 媒体集合详情视图（集合内的媒体列表）
 ///
 /// 负责展示集合内的 [MediaItem] 瀑布流，以及打开 [MediaViewerPage] 预览。
@@ -191,6 +202,9 @@ class MediaCollectionDetailView extends StatelessWidget {
               viewModel: viewModel,
               columnCount: columnCount,
               scrollController: scrollController,
+              // 首格交接：集合卡封面（点击来源、已解码）垫底秒出。
+              // 仅本地路径；远程会多打一次下载，不启用。
+              firstCoverHandoffSource: _firstCoverHandoffSource(viewModel),
               // 注意：这里**不要**再读 lastViewedItemId.value 传给网格。
               // 本方法在 Obx 的依赖收集窗口内，那次读取会把整个 Obx（= 整棵网格
               // 与全部卡片）登记成该 Rx 的订阅者，于是点卡片进预览时的写入会
@@ -276,6 +290,9 @@ class MediaCollectionDetailView extends StatelessWidget {
                   key: ValueKey(item.id),
                   item: item,
                   source: source,
+                  coverHandoffSource: index == 0
+                      ? _firstCoverHandoffSource(viewModel)
+                      : null,
                   // 兜底 URL 带缩略图宽度，避免慢节点下把原图整张解码进内存
                   coverFallbackSource: viewModel.buildRemoteOriginalMediaSource(
                     item,

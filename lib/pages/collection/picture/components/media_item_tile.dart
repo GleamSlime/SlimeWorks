@@ -37,6 +37,7 @@ class MediaItemTile extends StatefulWidget {
     this.isLost = false,
     this.coverLoading = false,
     this.coverFallbackSource,
+    this.coverHandoffSource,
     this.tags = const <String>[],
     this.onEditTags,
     this.resumeSource,
@@ -79,6 +80,10 @@ class MediaItemTile extends StatefulWidget {
 
   /// 远程图片兜底原图 URL：缩略图 2s 未返回时临时改用原图充当封面。
   final String? coverFallbackSource;
+
+  /// 降级交接源：来源卡片刚展示过、已解码的封面（集合详情首格传集合卡封面）。
+  /// 仅本地路径有意义；与主源相同时组件内部自动跳过。
+  final String? coverHandoffSource;
 
   /// 资源标签：显示在封面左上角，右键/长按菜单可编辑
   final List<String> tags;
@@ -560,6 +565,9 @@ class _MediaItemTileState extends State<MediaItemTile> {
             body: meta.join(' · '),
             media: MediaCardCover(
               source: src,
+              // 集合详情首格：集合卡封面（点击来源、已解码）垫底秒出，
+              // 条目缩略图首帧到达后移除，避免首次打开白屏。
+              handoffSource: widget.coverHandoffSource,
               placeholderIcon: _isBook
                   ? StrokeIcons.book
                   : _isAudio

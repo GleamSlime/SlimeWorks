@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -254,7 +253,7 @@ void main() {
     Future<void> pumpHarness(
       WidgetTester tester, {
       required bool forward,
-      WidgetBuilder? cover,
+      Widget? cover,
       double exitStartPull = 0,
     }) async {
       await tester.pumpWidget(
@@ -288,8 +287,7 @@ void main() {
       await pumpHarness(
         tester,
         forward: true,
-        cover: (context) =>
-            const SizedBox(key: coverKey, width: 160, height: 200),
+        cover: const SizedBox(key: coverKey, width: 160, height: 200),
       );
       await tester.pump();
       // t=0：封面在、正文透明度 0（旧卡片视觉先顶着）。
@@ -325,18 +323,15 @@ void main() {
       expect(minMarkerScale(tester), closeTo(beginScale, 0.02));
     });
 
-    testWidgets('松手关闭时收回动画从下拉位移延续', (tester) async {
+    testWidgets('松手关闭时收回动画从下拉收拢状态延续', (tester) async {
       await pumpHarness(tester, forward: false, exitStartPull: 120);
       await tester.pump();
-      // 起始帧应包含下拉位移（与松手时页面状态连续，而不是先弹回全屏）。
-      final transforms = tester.widgetList<Transform>(
-        find.ancestor(of: find.byKey(markerKey), matching: find.byType(Transform)),
-      );
-      final maxDy = transforms.fold<double>(
-        0,
-        (max, t) => math.max(max, t.transform.getTranslation().y.abs()),
-      );
-      expect(maxDy, greaterThan(100));
+      // 收回模型：下拉时页面已朝卡片收拢（行程 440，120px ≈ 27%）。
+      // 松手瞬间页面应位于卡片与满屏之间（与松手时状态连续，
+      // 而不是先弹回满屏再收回）。
+      final startScale = minMarkerScale(tester);
+      expect(startScale, lessThan(0.98));
+      expect(startScale, greaterThan(beginScale + 0.05));
       await tester.pumpAndSettle();
       expect(minMarkerScale(tester), closeTo(beginScale, 0.02));
     });
@@ -404,7 +399,7 @@ class _SwitcherHarness extends StatefulWidget {
 
   final bool forward;
   final Rect origin;
-  final WidgetBuilder? cover;
+  final Widget? cover;
   final double exitStartPull;
 
   /// 前进时子页 key 命中 pageContentKey（展开新页）；

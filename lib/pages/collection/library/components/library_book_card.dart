@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +13,7 @@ import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/services/novel_book_cache_service.dart';
+import 'package:slime_works/core/services/novel_cover_cache_service.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/core/utils/novel_cover_cache_paths.dart';
@@ -232,7 +234,30 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
     }
     ExpandableCardOrigin.capture(context);
     ExpandableCardOrigin.bind(widget.metadata.id);
+    _prewarmDetailCover();
     CollectionLibraryBookDetailRoute($extra: widget.metadata).push<void>(context);
+  }
+
+  /// 预热详情档（480）封面：卡片只用列表档（240），详情页首次打开时
+  /// 480 缩略图多半还没生成，resolveCoverSource 会回退原图全尺寸解码，
+  /// 封面和模糊背景都要"等好一会"。点击瞬间调用 resolve（顺带触发
+  /// 480 档缩略图生成）+ precacheImage 预解码，转场期间正好完成。
+  void _prewarmDetailCover() {
+    final novel = widget.metadata;
+    final source = NovelCoverCacheService.instance.resolveCoverSource(
+      novel,
+      kNovelCoverDetailWidth,
+    );
+    if (source == null || source.isEmpty || source.startsWith('data:')) {
+      return;
+    }
+    final cacheWidth = NovelCoverCachePaths.clampWidth(kNovelCoverDetailWidth);
+    final provider = source.startsWith('http://') || source.startsWith('https://')
+        ? ResizeImage.resizeIfNeeded(cacheWidth, null, NetworkImage(source))
+        : ResizeImage.resizeIfNeeded(
+            cacheWidth, null, FileImage(File(source)),
+          );
+    precacheImage(provider, context);
   }
 
   void _onLongPress() {

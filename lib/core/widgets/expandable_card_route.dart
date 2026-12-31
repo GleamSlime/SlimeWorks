@@ -6,17 +6,19 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
-import 'package:slime_works/core/utils/logger.dart';
 
-/// 卡片点击瞬间的展开快照：根 Overlay 坐标系矩形 + 可选封面构建器。
+/// 卡片点击瞬间的展开快照：根 Overlay 坐标系矩形 + 封面副本。
 ///
-/// [cover] 返回与被点卡片一致的视觉副本，展开初期垫在详情内容之上，
-/// 实现「卡片自己长大」的观感（正文延迟淡入，见 ExpandableCardSurface）。
+/// [cover] 是**点击瞬间就构建好的**卡片视觉副本 Widget 实例：
+/// 延迟到转场时再构建会踩到来源卡片已 unmount 的失效 context
+/// （真机实测稳定复现「封面副本构建失败→白屏」），所以快照必须是实例。
+/// 实例进入转场树时会用新 Element 重新 inflation，子孙的祖先查找都发生在
+/// 新树上，安全。
 class ExpandableCardSnapshot {
   const ExpandableCardSnapshot({required this.rect, this.cover});
 
   final Rect rect;
-  final WidgetBuilder? cover;
+  final Widget? cover;
 }
 
 /// 记录卡片点击瞬间在根 Overlay 坐标系里的矩形，供后续详情路由从卡片位置展开。
@@ -35,7 +37,7 @@ class ExpandableCardOrigin {
 
   static ExpandableCardSnapshot? capture(
     BuildContext context, {
-    WidgetBuilder? cover,
+    Widget? cover,
   }) {
     final rect = expandableCardGlobalRect(context);
     if (rect == null) return null;
@@ -97,6 +99,10 @@ class _OriginEntry {
   final ExpandableCardSnapshot snapshot;
   final DateTime time;
 }
+
+/// 下拉收拢的行程：页面从铺满收回到卡片矩形所需的下拉位移（逻辑像素）。
+/// 下拉壳与退出转场共用，保证松手瞬间两侧进度无缝衔接。
+const double kExpandPullTravel = 440.0;
 
 /// 取 [context] 对应元素首个 RenderBox 在根 Navigator Overlay 中的矩形。
 Rect? expandableCardGlobalRect(BuildContext context) {
@@ -214,12 +220,12 @@ class ExpandableCardPage<T> extends Page<T> {
     super.arguments,
     required this.startRect,
     required this.builder,
-    this.coverBuilder,
+    this.cover,
   });
 
   final Rect startRect;
   final WidgetBuilder builder;
-  final WidgetBuilder? coverBuilder;
+  final Widget? cover;
 
   @override
   Route<T> createRoute(BuildContext context) {
@@ -227,7 +233,7 @@ class ExpandableCardPage<T> extends Page<T> {
       settings: this,
       startRect: startRect,
       builder: builder,
-      coverBuilder: coverBuilder,
+      cover: cover,
       releaseOriginKey: key,
     );
   }
@@ -239,7 +245,7 @@ class ExpandableCardRoute<T> extends PageRoute<T> {
     required RouteSettings settings,
     required this.startRect,
     required this.builder,
-    this.coverBuilder,
+    this.cover,
     this.releaseOriginKey,
     this.duration = AppMotion.base,
     this.reverseDuration = AppMotion.fast,
@@ -247,7 +253,7 @@ class ExpandableCardRoute<T> extends PageRoute<T> {
 
   final Rect startRect;
   final WidgetBuilder builder;
-  final WidgetBuilder? coverBuilder;
+  final Widget? cover;
   final LocalKey? releaseOriginKey;
   final Duration duration;
   final Duration reverseDuration;
@@ -303,7 +309,7 @@ class ExpandableCardRoute<T> extends PageRoute<T> {
     return ExpandableCardSurface(
       animation: animation,
       startRect: startRect,
-      coverBuilder: coverBuilder,
+      cover: cover,
       onDismiss: () {
         if (navigator != null && isCurrent) {
           // 使用路由自身 reverse，让下拉结束后的收起动画从当前位置继续。
@@ -337,14 +343,14 @@ class ExpandableCardSurface extends StatefulWidget {
     required this.animation,
     required this.startRect,
     required this.child,
-    this.coverBuilder,
+    this.cover,
     this.onDismiss,
   });
 
   final Animation<double> animation;
   final Rect startRect;
   final Widget child;
-  final WidgetBuilder? coverBuilder;
+  final Widget? cover;
   final VoidCallback? onDismiss;
 
   @override
@@ -441,18 +447,9 @@ class _ExpandableCardSurfaceState extends State<ExpandableCardSurface>
     if (reduceMotion) {
       return scopedChild;
     }
-    // 封面副本只随父级重建，不随动画逐帧重建（文章的性能要点）。
-    // 来源卡片可能已随页面销毁，构建失败时退化为无封面的正文直出。
-    Widget? coverWidget;
-    final coverBuilder = widget.coverBuilder;
-    if (coverBuilder != null) {
-      try {
-        coverWidget = coverBuilder(context);
-      } catch (error) {
-        logger.e('展开封面副本构建失败，退化为正文直出', error);
-        coverWidget = null;
-      }
-    }
+    // 封面副本是点击瞬间构建好的 Widget 实例（见 ExpandableCardSnapshot），
+    // 只随父级重建，不随动画逐帧重建（文章的性能要点）。
+    final coverWidget = widget.cover;
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = constraints.biggest;
@@ -474,31 +471,27 @@ class _ExpandableCardSurfaceState extends State<ExpandableCardSurface>
             child: scopedChild,
             builder: (context, child) {
               final raw = widget.animation.value.clamp(0.0, 1.0);
-              final progress = Curves.easeOutCubic.transform(raw);
-              final rect = Rect.lerp(startRect, fullRect, progress)!;
-              final pull = _pull.value * raw;
-              final dragProgress = (_pull.value / 280)
-                  .clamp(0.0, 1.0)
-                  .toDouble();
-              final scale = 1.0 - 0.08 * dragProgress;
-              final visualRect = Rect.fromCenter(
-                center: rect.center.translate(0, pull),
-                width: rect.width * scale,
-                height: rect.height * scale,
-              );
-              final radius = lerpDouble(
-                AppTheme.metrics.radius16.topLeft.x,
-                0,
-                progress,
-              )!;
-              final scrimAlpha = 0.28 * math.max(progress, dragProgress);
-              // 文章式分层：正文延迟淡入，封面副本随之淡出（无封面时正文全程可见）。
-              final hasCover = widget.coverBuilder != null;
+              final pull = _pull.value;
+              // 收起进度：0=铺满，1=回到卡片矩形。
+              // 展开/退出由路由动画驱动（raw 1→0），下拉时从松手档位继续，
+              // 三种状态共用同一插值，衔接处不跳变。
+              final c0 = (pull / kExpandPullTravel).clamp(0.0, 1.0).toDouble();
+              final collapse = raw < 1.0
+                  ? c0 + (1.0 - c0) * Curves.easeOutCubic.transform(1.0 - raw)
+                  : c0;
+              final rect = Rect.lerp(startRect, fullRect, 1.0 - collapse)!;
+              final scale = rect.width / fullRect.width;
+              final radius =
+                  AppTheme.metrics.radius16.topLeft.x * collapse;
+              final scrimAlpha = 0.28 * collapse;
+              // 文章式分层：正文延迟淡入，封面副本驻留到末段才淡出
+              // （正文封面首帧解码需要时间，提前交棒会闪白底）。
+              final hasCover = widget.cover != null;
               final contentOpacity = hasCover
                   ? const Interval(0.35, 0.85).transform(raw)
                   : 1.0;
               final coverOpacity = hasCover
-                  ? 1.0 - const Interval(0.5, 0.85).transform(raw)
+                  ? 1.0 - const Interval(0.75, 1.0).transform(raw)
                   : 0.0;
               return Stack(
                 fit: StackFit.expand,
@@ -512,43 +505,48 @@ class _ExpandableCardSurfaceState extends State<ExpandableCardSurface>
                     ),
                   ),
                   Positioned.fromRect(
-                    rect: visualRect,
+                    rect: rect,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(radius),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Opacity(
+                      child: OverflowBox(
+                        alignment: Alignment.topLeft,
+                        minWidth: fullRect.width,
+                        maxWidth: fullRect.width,
+                        minHeight: fullRect.height,
+                        maxHeight: fullRect.height,
+                        child: Transform.scale(
+                          scale: scale,
+                          alignment: Alignment.topLeft,
+                          child: Opacity(
                             opacity: contentOpacity,
-                            child: FittedBox(
-                              fit: BoxFit.fitWidth,
-                              alignment: Alignment.topLeft,
-                              clipBehavior: Clip.hardEdge,
-                              child: SizedBox(
-                                width: fullRect.width,
-                                height: fullRect.height,
-                                child: child,
-                              ),
+                            child: SizedBox(
+                              width: fullRect.width,
+                              height: fullRect.height,
+                              // 同下拉壳：隔离逐帧重绘。
+                              child: RepaintBoundary(child: child),
                             ),
                           ),
-                          if (coverWidget != null && coverOpacity > 0)
-                            IgnorePointer(
-                              child: Opacity(
-                                opacity: coverOpacity,
-                                child: FittedBox(
-                                  fit: BoxFit.fill,
-                                  clipBehavior: Clip.hardEdge,
-                                  child: SizedBox.fromSize(
-                                    size: startRect.size,
-                                    child: coverWidget,
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
+                  if (coverWidget != null && coverOpacity > 0)
+                    Positioned.fromRect(
+                      rect: rect,
+                      child: IgnorePointer(
+                        child: Opacity(
+                          opacity: coverOpacity,
+                          child: FittedBox(
+                            fit: BoxFit.fill,
+                            clipBehavior: Clip.hardEdge,
+                            child: SizedBox.fromSize(
+                              size: startRect.size,
+                              child: coverWidget,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               );
             },
@@ -585,6 +583,10 @@ class _ExpandableCardSurfaceState extends State<ExpandableCardSurface>
 ///
 /// [resetToken] 是导航层级标识（如页面 key）：层级切换时强制清零下拉位移，
 /// 防止任何一处漏掉的指针收尾把位移残留在下一层页面上（表现为页面持续缩小）。
+///
+/// [originRect] 是进入当前页时那张卡片在本壳坐标系里的矩形：提供时下拉
+/// 页面朝卡片收拢（文章做法），松手后退出转场从同一进度继续收进卡片；
+/// 为 null（深链等无卡片来源）时退化为整体下移+轻微缩小。
 class ExpandableInPageSurface extends StatefulWidget {
   const ExpandableInPageSurface({
     super.key,
@@ -592,6 +594,7 @@ class ExpandableInPageSurface extends StatefulWidget {
     required this.scrollController,
     this.enabled = true,
     this.resetToken,
+    this.originRect,
     this.onDismiss,
   });
 
@@ -599,6 +602,7 @@ class ExpandableInPageSurface extends StatefulWidget {
   final ExpandablePullScrollController scrollController;
   final bool enabled;
   final Object? resetToken;
+  final Rect? originRect;
 
   /// 松手过阈值触发返回；[pull] 是松手瞬间的下拉位移，
   /// 供退出转场从当前位置继续收回到卡片，而不是先弹回全屏再换页。
@@ -737,8 +741,13 @@ class _ExpandableInPageSurfaceState extends State<ExpandableInPageSurface>
     if (reduceMotion) return scopedChild;
     return LayoutBuilder(
       builder: (context, constraints) {
+        final size = constraints.biggest;
+        final originRect = widget.originRect;
+        // 有卡片来源时下拉行程封顶在卡片收拢处，不再能一路拉到屏幕底。
         _maxPull = constraints.maxHeight.isFinite
-            ? constraints.maxHeight * 0.7
+            ? (originRect != null
+                  ? math.min(constraints.maxHeight * 0.7, kExpandPullTravel)
+                  : constraints.maxHeight * 0.7)
             : 800;
         return Listener(
           behavior: HitTestBehavior.translucent,
@@ -752,6 +761,60 @@ class _ExpandableInPageSurfaceState extends State<ExpandableInPageSurface>
             builder: (context, child) {
               final pull = _pull.value;
               final dragProgress = (pull / 280).clamp(0.0, 1.0).toDouble();
+              final origin = originRect;
+              if (origin != null) {
+                // 文章式收拢：页面矩形随下拉朝卡片插值，圆角/遮罩同步，
+                // 松手后退出转场从同一进度继续（详见 ExpandableCardSurface）。
+                final collapse = (pull / kExpandPullTravel)
+                    .clamp(0.0, 1.0)
+                    .toDouble();
+                final clampedOrigin = Rect.fromLTWH(
+                  origin.left.clamp(0.0, math.max(0.0, size.width - 1)),
+                  origin.top.clamp(0.0, math.max(0.0, size.height - 1)),
+                  origin.width.clamp(1.0, size.width),
+                  origin.height.clamp(1.0, size.height),
+                );
+                final rect = Rect.lerp(
+                  Offset.zero & size,
+                  clampedOrigin,
+                  collapse,
+                )!;
+                final scale = rect.width / size.width;
+                final radius = AppTheme.metrics.radius16.topLeft.x * collapse;
+                return Stack(
+                  fit: StackFit.expand,
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: ColoredBox(
+                          color: Colors.black.withValues(
+                            alpha: 0.28 * collapse,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned.fromRect(
+                      rect: rect,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(radius),
+                        child: OverflowBox(
+                          alignment: Alignment.topLeft,
+                          minWidth: size.width,
+                          maxWidth: size.width,
+                          minHeight: size.height,
+                          maxHeight: size.height,
+                          child: Transform.scale(
+                            scale: scale,
+                            alignment: Alignment.topLeft,
+                            child: RepaintBoundary(child: child),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              }
               final scale = 1.0 - 0.06 * dragProgress;
               final radius = lerpDouble(
                 0,
@@ -771,15 +834,19 @@ class _ExpandableInPageSurfaceState extends State<ExpandableInPageSurface>
                       ),
                     ),
                   ),
-                  Transform.translate(
-                    offset: Offset(0, pull),
-                    child: Transform.scale(
-                      alignment: Alignment.topCenter,
-                      scale: scale,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(radius),
-                        child: child,
-                      ),
+                  Transform(
+                    alignment: Alignment.topCenter,
+                    // 单个矩阵同时做位移和缩放：少一层变换节点，
+                    // 逐帧只重算矩阵，不再重录整页绘制。
+                    transform: Matrix4.identity()
+                      ..translateByDouble(0.0, pull, 0.0, 1.0)
+                      ..scaleByDouble(scale, scale, 1.0, 1.0),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(radius),
+                      // RepaintBoundary：矩阵/圆角逐帧变化时，页面子树的
+                      // 绘制记录被缓存成图层，只有合成层重投影——真机上
+                      // 没有这层，每次拖动都会整页重画，表现为跟手掉帧。
+                      child: RepaintBoundary(child: child),
                     ),
                   ),
                 ],

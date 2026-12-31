@@ -161,7 +161,11 @@ class _SmartFolderCardState extends State<SmartFolderCard> {
     final pattern = sf.effectivePattern;
     return GestureDetector(
       onTap: () {
-        ExpandableCardOrigin.capture(context, cover: buildCardVisual);
+        // 同文件夹卡：封面副本点击瞬间构建，避免延迟构建踩失效 context。
+        ExpandableCardOrigin.capture(
+          context,
+          cover: buildCardVisual(context),
+        );
         widget.onTap();
       },
       onLongPress: PlatformUtil.isMobile ? null : widget.onLongPress,

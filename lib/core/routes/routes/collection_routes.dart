@@ -93,7 +93,7 @@ class CollectionLibraryBookDetailRoute extends AppRouteData
       key: state.pageKey,
       name: state.name,
       startRect: origin.rect,
-      coverBuilder: origin.cover,
+      cover: origin.cover,
       builder: (_) => BindingWidget(
         child: EscapeBackBoundary(
           child: LibraryBookDetailScreen(novel: novel),
