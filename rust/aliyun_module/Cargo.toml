@@ -11,7 +11,7 @@ anyhow = "1.0"
 slime_logger = { path = "../slime_logger" }
 chrono = { version = "0.4", features = ["serde"] }
 hmac = "0.12"
-sha2 = "0.10"
+sha2 = "0.11"
 percent-encoding = "2.3"
 base64 = "0.22"
 uuid = { version = "1", features = ["v4"] }
