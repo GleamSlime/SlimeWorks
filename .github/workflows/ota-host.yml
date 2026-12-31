@@ -222,6 +222,13 @@ jobs:
               'ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;\n\t\t\t\tCODE_SIGN_ENTITLEMENTS = Runner/CIAdHoc.entitlements;',
           )
           text = text[:start] + block + text[end:]
+          # OTA 宿主只安装主 App profile，不携带键盘扩展 profile；从 CI 检出副本
+          # 解除 Runner 对 SlimeWorksKeyboard.appex 的依赖与嵌入，避免自动签名失败。
+          import sys
+          sys.path.insert(0, os.path.join(os.getcwd(), 'scripts/ci'))
+          import widget_release as wr
+          text = wr._disable_ios_keyboard_target(text)
+          text = wr._prune_ios_embed_phase_if_empty(text)
           path.write_text(text)
           PY
           cat > ios/Runner/CIAdHoc.entitlements <<'EOF'

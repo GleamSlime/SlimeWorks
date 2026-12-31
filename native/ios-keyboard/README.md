@@ -4,7 +4,8 @@
 
 > **状态声明**：本目录是**独立可构建**的 Keyboard Extension 源码工程（UIKit + Core Animation 自绘，无第三方依赖）。
 > 已完成：模拟器 SDK 的 `xcodebuild` 编译链接通过（Debug / `CODE_SIGNING_ALLOWED=NO`）；全部 Swift 源码 `swiftc -typecheck` 零警告；纯逻辑单测 681 项断言通过；用同工程的 Harness App 在 **iPhone 16 / iOS 18.6 模拟器**里渲染真实 `KeyboardView` 并截图冒烟（见 §3.5 与 `Screenshots/`）。
-> **未完成/未验证**：`.appex` 未作为系统键盘实际安装/启用（`UIInputViewController` 生命周期、`textDocumentProxy` 上屏、Full Access、App Group 签名读取、真机内存峰值均未实测）；未接入 `librime` iOS 静态库；未接入节点在线联想、选词上报、真实剪切板解密/系统剪贴板复制；详见 §10。**不得视为已验收。**
+> **嵌入状态**：已作为 `SlimeWorksKeyboard` target 加入 `ios/Runner.xcodeproj`（源码/配置相对引用本目录），由 Runner target 依赖并嵌入 `Runner.app/PlugIns/SlimeWorksKeyboard.appex`；模拟器 SDK 的 Runner 工程扩展 target 编译通过（`xcodebuild -project ios/Runner.xcodeproj -scheme SlimeWorksKeyboard ...`），Xcode 工程产物 Info.plist 展开为 `SlimeWorksKeyboard.KeyboardViewController` / `com.apple.keyboard-service`。
+> **未完成/未验证**：尚未在真机/模拟器系统设置里启用该键盘并实测打字上屏（`UIInputViewController` 生命周期、`textDocumentProxy` 上屏、Full Access、真机内存峰值均未实测）；未接入 `librime` iOS 静态库；未接入节点在线联想、选词上报、真实剪切板解密/系统剪贴板复制；详见 §10。**不得视为已验收。**
 
 ---
 
@@ -66,7 +67,7 @@ native/ios-keyboard/
     └── run_tests.sh               # macOS swiftc 编译并运行
 ```
 
-**未改动** `rust/`、`lib/`、`test/`、`windows/`、`macos/`、`ios/Runner`、`ios/Runner.xcodeproj`、`native/shared/themes/*`（只读引用）。
+`ios/Runner.xcodeproj` 已新增 `SlimeWorksKeyboard` app extension target（相对引用本目录 `SlimeWorksKeyboard/Sources/*.swift`、`Info.plist`、`SlimeWorksKeyboard.entitlements`、`Keyboard.xcconfig` 与 `native/shared/themes/*.json`），并在 Runner 的 `Embed App Extensions` 中嵌入 `SlimeWorksKeyboard.appex`；未改动 `rust/`、`lib/`、`test/`、`windows/`、`macos/`、`ios/Runner`、`native/shared/themes/*`。
 
 ---
 
@@ -208,20 +209,27 @@ xcrun simctl io booted screenshot build/screenshots/05_select_nh_freq.png
 
 ---
 
-## 4. 嵌入 Runner 的步骤（本次未改现有 Runner 工程）
+## 4. 嵌入 Runner 工程（已完成）与设备启用
 
-现有 `ios/Runner.xcodeproj` 与 `ios/Runner` 未做任何改动；下面是后续合入时的参考步骤：
+### 4.1 仓库内的集成方式
 
-1. **添加扩展 target**：在 Xcode 打开 `ios/Runner.xcworkspace`，`File → New → Target… → iOS → Keyboard Extension`（或直接复用本目录 `SlimeWorksKeyboard/Sources/*.swift`、`Info.plist`、`entitlements`、`Resources/`）。Target 名与 Product Name 保持 `SlimeWorksKeyboard`（`NSExtensionPrincipalClass = $(PRODUCT_MODULE_NAME).KeyboardViewController` 会展开为 `SlimeWorksKeyboard.KeyboardViewController`）；若改名，请同步设置 `PRODUCT_MODULE_NAME = SlimeWorksKeyboard`。
-2. **Bundle ID 与版本**：`PRODUCT_BUNDLE_IDENTIFIER = com.gleamslime.works.ime.ios.keyboard`（须以 Runner 的 bundle id 为前缀）；`IPHONEOS_DEPLOYMENT_TARGET = 16.0`；`SWIFT_VERSION = 5.0`；`APPLICATION_EXTENSION_API_ONLY = YES`。
-3. **Info.plist**：使用 `SlimeWorksKeyboard/Info.plist`（`NSExtensionPointIdentifier=com.apple.keyboard-service`、`RequestsOpenAccess=false`、`PrimaryLanguage=zh-Hans`、显示名「SlimeWorks 拼音」）。Full Access 由用户在系统设置里开关，`RequestsOpenAccess=false` 表示不强制要求，开启后 `hasFullAccess` 为真。
-4. **Entitlements**：`SlimeWorksKeyboard.entitlements` 已声明 App Group `group.com.gleamslime.works.widgets`（与 `ios/Runner/Info.plist` 的 `WidgetAppGroup`、`ios/WidgetExtension/WidgetExtension.entitlements` 一致）与 Keychain 组 `$(AppIdentifierPrefix)com.gleamslime.works.shared`（对齐 `WidgetKeychainAccessGroup` / `ios/Runner/WidgetHostBridge.swift`），不新增 App Group。
-5. **主题资源**：把 `native/shared/themes/slime_works.json`、`black_cat_pink.json` 加入扩展 target 的 **Copy Bundle Resources**（本独立工程用相对路径 `../shared/themes/...` 直接引用；合入 Runner 工程时可按同样方式引用或拷贝到扩展资源目录）。`ThemeCatalog` 按 `slime_works.json` / `black_cat_pink.json` 文件名在 bundle 内查找。
-6. **嵌入 Runner**：Runner target → General → Frameworks, Libraries, and Embedded Content 添加 `SlimeWorksKeyboard.appex`（Embed & Sign）；或在 Runner Build Phases 加 `Embed Foundation Extensions`。扩展无需链接任何 pod，无需改 Podfile。
-7. **签名**：设置与 Runner 相同的 `DEVELOPMENT_TEAM`，App Group / Keychain 组需在该 Team 的 App ID 下开通（与现有 Widget 一致）。命令行构建示例：`xcodebuild -project ios/Runner.xcodeproj -scheme Runner -sdk iphoneos -configuration Release DEVELOPMENT_TEAM=<TEAM_ID> build`（本次未执行真机签名构建）。
-8. **启用键盘**：设备「设置 → 通用 → 键盘 → 键盘 → 添加新键盘 → SlimeWorks 拼音」，按需打开「允许完全访问」；在输入框长按地球键切换到 SlimeWorks 拼音。
+- `ios/Runner.xcodeproj` 新增 `SlimeWorksKeyboard` app extension target（bundle id `com.gleamslime.works.ime.ios.keyboard`，最低 iOS 15.0，`APPLICATION_EXTENSION_API_ONLY=YES`，`SWIFT_VERSION=5.0`），仍以 `native/ios-keyboard/SlimeWorksKeyboard/` 为单一源码来源，未复制维护第二份源码。
+- Runner target 通过 `PBXTargetDependency` 依赖该 target，并在现有 `Embed App Extensions` 阶段嵌入 `SlimeWorksKeyboard.appex`（`RemoveHeadersOnCopy`，安装后位于 `Runner.app/PlugIns/SlimeWorksKeyboard.appex`）。
+- 扩展 target 的 `Info.plist` 使用本目录 `SlimeWorksKeyboard/Info.plist`（`NSExtensionPointIdentifier=com.apple.keyboard-service`、`PrimaryLanguage=zh-Hans`、`RequestsOpenAccess=false`、显示名「SlimeWorks 拼音」），`NSExtensionPrincipalClass=$(PRODUCT_MODULE_NAME).KeyboardViewController` 在目标 `PRODUCT_MODULE_NAME=SlimeWorksKeyboard` 下展开为 `SlimeWorksKeyboard.KeyboardViewController`。
+- Entitlements 使用 `SlimeWorksKeyboard/SlimeWorksKeyboard.entitlements`：App Group `group.com.gleamslime.works.widgets` 与 Keychain 组 `$(AppIdentifierPrefix)com.gleamslime.works.shared`（与 Runner / Widget 一致，不新增 App Group）；主题 JSON 从 `native/shared/themes/` 加入扩展 Copy Bundle Resources。
+- `Keyboard.xcconfig` 仅 `#include "../../../ios/Flutter/Generated.xcconfig"`，让扩展复用主工程的 `FLUTTER_BUILD_NAME`/`FLUTTER_BUILD_NUMBER` 作为版本号。
+- 扩展无需链接任何 pod，`ios/Podfile` 未改动。
 
----
+### 4.2 设备上启用键盘
+
+1. 用包含该扩展的签名包安装（Xcode Run / Ad Hoc / TestFlight / App Store；确认包内存在 `Runner.app/PlugIns/SlimeWorksKeyboard.appex`）。
+2. 打开「设置 → 通用 → 键盘 → 键盘 → 添加新键盘…」，选择「SlimeWorks 拼音」（首次安装后系统才会扫描到该扩展；若之前装过不含扩展的包，请删除旧 App 重装或重启设备）。
+3. 按需打开「允许完全访问」；在输入框长按/连点地球键切换到 SlimeWorks 拼音。
+
+### 4.3 签名要求
+
+- 扩展需要独立 App ID `com.gleamslime.works.ime.ios.keyboard` 的 provisioning profile，并在该 App ID 下开通 App Groups（`group.com.gleamslime.works.widgets`）与 Keychain Sharing（`768STVFH48.com.gleamslime.works.shared`）。
+- 本地 Xcode 使用 Automatic Signing + Team `768STVFH48` 时会为扩展自动签名；命令行/CI 走 Manual Signing，需要在 GitHub Secrets 配置 `IOS_KEYBOARD_PROVISIONING_PROFILE`（base64 单行 mobileprovision，对应上面的 bundle id）。未配置该 secret 时 `release.yml` 会以 `IOS_KEYBOARD_ENABLED=false` 跳过嵌入并输出 `::warning::`，此时安装包不会包含键盘扩展，系统设置也不会出现该键盘。
 
 ## 5. 中文输入引擎（本地兜底）
 

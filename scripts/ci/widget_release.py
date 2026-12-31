@@ -32,6 +32,7 @@ from typing import Iterable
 
 MAIN_BUNDLE_ID = "com.gleamslime.works"
 WIDGET_BUNDLE_ID = "com.gleamslime.works.widgets"
+KEYBOARD_BUNDLE_ID = "com.gleamslime.works.ime.ios.keyboard"
 DEFAULT_TEAM_ID = "768STVFH48"
 APP_GROUP_KEY = "com.apple.security.application-groups"
 KEYCHAIN_GROUP_KEY = "keychain-access-groups"
@@ -45,10 +46,20 @@ IOS_RUNNER_TARGET_ID = "97C146ED1CF9000F007C117D"
 IOS_WIDGET_DEPENDENCY_ID = "B6F00082D8B824FD7942B034"
 IOS_EMBED_EXTENSIONS_PHASE_ID = "95541768B8D31C1D780B9C73"
 IOS_WIDGET_DISABLED_ENTITLEMENTS = "Runner/CIWithoutWidget.entitlements"
+IOS_KEYBOARD_SOURCE_ENTITLEMENTS = (
+    "native/ios-keyboard/SlimeWorksKeyboard/SlimeWorksKeyboard.entitlements"
+)
+IOS_KEYBOARD_PROJECT_ENTITLEMENTS = (
+    "../native/ios-keyboard/SlimeWorksKeyboard/SlimeWorksKeyboard.entitlements"
+)
+IOS_KEYBOARD_DEPENDENCY_ID = "C6101BA8F90EB746104EB79F"
+IOS_KEYBOARD_EMBED_BUILD_FILE_ID = "83318C9B95ED5A5EE2E55366"
+IOS_WIDGET_EMBED_BUILD_FILE_ID = "F71C2E5B387A0D097E63C519"
 MACOS_RUNNER_TARGET_ID = "33CC10EC2044A3C60003C045"
 MACOS_WIDGET_DEPENDENCY_ID = "70A168DAAB51636F24A1682F"
 MACOS_EMBED_EXTENSIONS_PHASE_ID = "8CE0F54D631E559402229AAE"
 WIDGET_POINT_ID = "com.apple.widgetkit-extension"
+KEYBOARD_POINT_ID = "com.apple.keyboard-service"
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -66,6 +77,11 @@ def _widget_enabled(env_name: str, default: bool) -> bool:
 def ios_widget_enabled() -> bool:
     """iOS Widget 发布开关；关闭只影响 CI 临时工程，不删除仓库源码。"""
     return _widget_enabled("IOS_WIDGET_ENABLED", True)
+
+
+def ios_keyboard_enabled() -> bool:
+    """iOS 输入法扩展发布开关；关闭只影响 CI 临时工程，不删除仓库源码。"""
+    return _widget_enabled("IOS_KEYBOARD_ENABLED", True)
 
 
 def macos_widget_enabled() -> bool:
@@ -222,11 +238,18 @@ def install_profiles(args: argparse.Namespace) -> None:
     work_dir.mkdir(parents=True, exist_ok=True)
 
     widget_enabled = ios_widget_enabled()
+    keyboard_enabled = ios_keyboard_enabled()
     roles = [("main", args.main_env, args.main_bundle_id)]
     if widget_enabled:
         roles.append(("widget", args.widget_env, args.widget_bundle_id))
     else:
         print("ℹ️ IOS_WIDGET_ENABLED=false：跳过 Widget profile 与 App Group 校验")
+    if keyboard_enabled:
+        keyboard_env = getattr(args, "keyboard_env", "") or "IOS_KEYBOARD_PROVISIONING_PROFILE"
+        keyboard_bundle_id = getattr(args, "keyboard_bundle_id", KEYBOARD_BUNDLE_ID)
+        roles.append(("keyboard", keyboard_env, keyboard_bundle_id))
+    else:
+        print("ℹ️ IOS_KEYBOARD_ENABLED=false：跳过键盘扩展 profile 校验")
 
     for role, env_name, bundle_id in roles:
         raw = os.environ.get(env_name, "")
@@ -241,12 +264,13 @@ def install_profiles(args: argparse.Namespace) -> None:
         source.write_bytes(contents)
         os.chmod(source, 0o600)
         profile = decode_profile(source)
+        share_group_enabled = widget_enabled or keyboard_enabled
         name, uuid = validate_profile(
             profile,
             role=role,
             team_id=team_id,
             bundle_id=bundle_id,
-            expected_group=expected_group if widget_enabled else None,
+            expected_group=expected_group if share_group_enabled else None,
         )
         # Xcode 与 Flutter 查找 profile 的目录不同，两处都按 UUID 安装。
         for directory in (pp_dir, xcode_dir):
@@ -271,6 +295,14 @@ def install_profiles(args: argparse.Namespace) -> None:
             {
                 "IOS_WIDGET_PROFILE_NAME": widget_name,
                 "IOS_WIDGET_PROFILE_UUID": widget_uuid,
+            }
+        )
+    if keyboard_enabled:
+        keyboard_name, keyboard_uuid = profiles["keyboard"]
+        env_values.update(
+            {
+                "IOS_KEYBOARD_PROFILE_NAME": keyboard_name,
+                "IOS_KEYBOARD_PROFILE_UUID": keyboard_uuid,
             }
         )
     github_env(args.github_env, env_values)
@@ -336,19 +368,75 @@ def _write_without_shared_groups(
     destination.write_bytes(plistlib.dumps(entitlements, fmt=plistlib.FMT_XML))
 
 
-def _disable_ios_widget_target(text: str, project: pathlib.Path) -> str:
-    text = _remove_runner_widget_links(
-        text,
-        IOS_RUNNER_TARGET_ID,
-        IOS_WIDGET_DEPENDENCY_ID,
-        IOS_EMBED_EXTENSIONS_PHASE_ID,
+def _runner_target_block(text: str) -> tuple[int, int]:
+    marker = f"\t\t{IOS_RUNNER_TARGET_ID} /* Runner */ = {{"
+    start = text.find(marker)
+    if start < 0:
+        fail(f"pbxproj 缺少 Runner native target：{IOS_RUNNER_TARGET_ID}")
+    end = text.find("\n\t\t};", start)
+    if end < 0:
+        fail("Runner native target 块未正确结束")
+    return start, end
+
+
+def _remove_embed_build_file_from_phase(
+    text: str, phase_id: str, build_file_id: str
+) -> str:
+    marker = f"\t\t{phase_id} /* Embed App Extensions */ = {{"
+    start = text.find(marker)
+    if start < 0:
+        return text
+    end = text.find("\n\t\t};", start)
+    if end < 0:
+        fail("Embed App Extensions 阶段块未正确结束")
+    block = text[start:end]
+    updated = _remove_line_containing(block, build_file_id)
+    return text[:start] + updated + text[end:]
+
+
+def _embed_phase_is_empty(text: str, phase_id: str) -> bool:
+    marker = f"\t\t{phase_id} /* Embed App Extensions */ = {{"
+    start = text.find(marker)
+    if start < 0:
+        return True
+    end = text.find("\n\t\t};", start)
+    block = text[start:end]
+    match = re.search(r"files = \(\n(.*?)\n\t\t\t\);", block, re.DOTALL)
+    if not match:
+        return True
+    return not match.group(1).strip()
+
+
+def _disable_ios_extension(text: str, dependency_id: str, build_file_id: str) -> str:
+    """从 Runner 解除某个 iOS appex 的构建依赖与嵌入（可重复调用）。"""
+    start, end = _runner_target_block(text)
+    block = text[start:end]
+    updated = _remove_line_containing(block, dependency_id)
+    text = text[:start] + updated + text[end:]
+    return _remove_embed_build_file_from_phase(
+        text, IOS_EMBED_EXTENSIONS_PHASE_ID, build_file_id
     )
-    ios_dir = project.parent.parent
-    _write_without_shared_groups(
-        ios_dir / "Runner/Runner.entitlements",
-        ios_dir / IOS_WIDGET_DISABLED_ENTITLEMENTS,
+
+
+def _prune_ios_embed_phase_if_empty(text: str) -> str:
+    if not _embed_phase_is_empty(text, IOS_EMBED_EXTENSIONS_PHASE_ID):
+        return text
+    start, end = _runner_target_block(text)
+    block = text[start:end]
+    updated = _remove_line_containing(block, IOS_EMBED_EXTENSIONS_PHASE_ID)
+    return text[:start] + updated + text[end:]
+
+
+def _disable_ios_widget_target(text: str) -> str:
+    return _disable_ios_extension(
+        text, IOS_WIDGET_DEPENDENCY_ID, IOS_WIDGET_EMBED_BUILD_FILE_ID
     )
-    return text
+
+
+def _disable_ios_keyboard_target(text: str) -> str:
+    return _disable_ios_extension(
+        text, IOS_KEYBOARD_DEPENDENCY_ID, IOS_KEYBOARD_EMBED_BUILD_FILE_ID
+    )
 
 
 def disable_macos_widget(args: argparse.Namespace) -> None:
@@ -385,14 +473,26 @@ def configure_ios_project(args: argparse.Namespace) -> None:
         fail("缺少 codesign identity（--identity 或 SIGNING_IDENTITY）")
 
     widget_enabled = ios_widget_enabled()
+    keyboard_enabled = ios_keyboard_enabled()
+    shared_enabled = widget_enabled or keyboard_enabled
     main_entitlements = (
         "Runner/Runner.entitlements"
-        if widget_enabled
+        if shared_enabled
         else IOS_WIDGET_DISABLED_ENTITLEMENTS
     )
     if not widget_enabled:
-        text = _disable_ios_widget_target(text, path)
+        text = _disable_ios_widget_target(text)
+    if not keyboard_enabled:
+        text = _disable_ios_keyboard_target(text)
+    if not shared_enabled:
+        text = _prune_ios_embed_phase_if_empty(text)
+        ios_dir = path.parent.parent
+        _write_without_shared_groups(
+            ios_dir / "Runner/Runner.entitlements",
+            ios_dir / IOS_WIDGET_DISABLED_ENTITLEMENTS,
+        )
 
+    keyboard_bundle_id = getattr(args, "keyboard_bundle_id", KEYBOARD_BUNDLE_ID)
     targets = {
         args.main_bundle_id: {
             "profile": args.main_profile,
@@ -404,6 +504,15 @@ def configure_ios_project(args: argparse.Namespace) -> None:
         targets[args.widget_bundle_id] = {
             "profile": args.widget_profile,
             "entitlements": "WidgetExtension/WidgetExtension.entitlements",
+            "found": 0,
+        }
+    if keyboard_enabled:
+        keyboard_profile = getattr(args, "keyboard_profile", "") or ""
+        if not keyboard_profile:
+            fail("IOS_KEYBOARD_ENABLED=true 但缺少 --keyboard-profile（键盘扩展 profile）")
+        targets[keyboard_bundle_id] = {
+            "profile": keyboard_profile,
+            "entitlements": IOS_KEYBOARD_PROJECT_ENTITLEMENTS,
             "found": 0,
         }
 
@@ -422,7 +531,7 @@ def configure_ios_project(args: argparse.Namespace) -> None:
 
         actual_entitlements = _existing_setting(block, "CODE_SIGN_ENTITLEMENTS")
         allowed_entitlements = {target["entitlements"]}
-        if bundle_id == args.main_bundle_id and not widget_enabled:
+        if bundle_id == args.main_bundle_id and not shared_enabled:
             # 首次从仓库正式 entitlements 迁移到 CI 去共享组副本；
             # 第二次（OTA）已是目标值，不接受其他未知文件。
             allowed_entitlements.add("Runner/Runner.entitlements")
@@ -457,7 +566,9 @@ def configure_ios_project(args: argparse.Namespace) -> None:
     path.write_text(updated, encoding="utf-8")
     print(
         "✅ 已按 target 配置 iOS Release 手动签名："
-        f"main={args.main_profile}, widget={args.widget_profile if widget_enabled else 'disabled'}；"
+        f"main={args.main_profile}, "
+        f"widget={args.widget_profile if widget_enabled else 'disabled'}, "
+        f"keyboard={targets[keyboard_bundle_id]['profile'] if keyboard_enabled else 'disabled'}；"
         f"主 App entitlements={main_entitlements}"
     )
 
@@ -465,9 +576,19 @@ def configure_ios_project(args: argparse.Namespace) -> None:
 def write_export_options(args: argparse.Namespace) -> None:
     output = pathlib.Path(args.output)
     widget_enabled = ios_widget_enabled()
+    keyboard_enabled = ios_keyboard_enabled()
     profiles = {args.main_bundle_id: args.main_profile}
+    scopes = ["主 App"]
     if widget_enabled:
         profiles[args.widget_bundle_id] = args.widget_profile
+        scopes.append("Widget")
+    if keyboard_enabled:
+        keyboard_profile = getattr(args, "keyboard_profile", "") or ""
+        if not keyboard_profile:
+            fail("IOS_KEYBOARD_ENABLED=true 但缺少 --keyboard-profile（键盘扩展 profile）")
+        keyboard_bundle_id = getattr(args, "keyboard_bundle_id", KEYBOARD_BUNDLE_ID)
+        profiles[keyboard_bundle_id] = keyboard_profile
+        scopes.append("键盘扩展")
     options = {
         "method": args.method,
         "teamID": args.team_id,
@@ -479,8 +600,7 @@ def write_export_options(args: argparse.Namespace) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("wb") as handle:
         plistlib.dump(options, handle, fmt=plistlib.FMT_XML, sort_keys=False)
-    scope = "主 App 与 Widget" if widget_enabled else "仅主 App（Widget 已关闭）"
-    print(f"✅ ExportOptions 已写入 {output}，包含{scope}")
+    print(f"✅ ExportOptions 已写入 {output}，包含{'、'.join(scopes)}")
 
 
 OTA_EXPORT_OLD = """      if (request.exportMethod != null) ...[
@@ -512,30 +632,35 @@ def patch_ota_exporter(args: argparse.Namespace) -> None:
 
 
 def check_source(args: argparse.Namespace) -> None:
-    widget_enabled = (
-        ios_widget_enabled() if args.platform == "ios" else macos_widget_enabled()
-    )
     if args.platform == "ios":
+        widget_enabled = ios_widget_enabled()
+        keyboard_enabled = ios_keyboard_enabled()
         files = {
             "main": ROOT / "ios/Runner/Runner.entitlements",
         }
         if widget_enabled:
             files["widget"] = ROOT / "ios/WidgetExtension/WidgetExtension.entitlements"
         else:
-            print("ℹ️ IOS_WIDGET_ENABLED=false：跳过共享 App Group/Keychain 源校验")
+            print("ℹ️ IOS_WIDGET_ENABLED=false：跳过 Widget entitlement 校验")
+        if keyboard_enabled:
+            files["keyboard"] = ROOT / IOS_KEYBOARD_SOURCE_ENTITLEMENTS
+        else:
+            print("ℹ️ IOS_KEYBOARD_ENABLED=false：跳过键盘扩展 entitlement 校验")
+        shared_enabled = widget_enabled or keyboard_enabled
     else:
+        shared_enabled = macos_widget_enabled()
         files = {
             "main": ROOT / "macos/Runner/Release.entitlements",
         }
-        if widget_enabled:
+        if shared_enabled:
             files["widget"] = ROOT / "macos/WidgetExtension/WidgetExtension.entitlements"
         else:
             print("ℹ️ MACOS_WIDGET_ENABLED=false：跳过共享 App Group/Keychain 源校验")
     expected_group = EXPECTED_GROUPS[args.platform]
     for role, path in files.items():
         entitlements = load_plist(path)
-        if not widget_enabled:
-            print(f"ℹ️ 无 Widget 模式不要求共享组：{role} {path.relative_to(ROOT)}")
+        if not shared_enabled:
+            print(f"ℹ️ 无共享扩展模式不要求共享组：{role} {path.relative_to(ROOT)}")
             continue
         groups = entitlements.get(APP_GROUP_KEY) or []
         if expected_group not in groups:
@@ -610,30 +735,58 @@ def _find_widget(main_app: Bundle, platform: str) -> Bundle:
     return widget
 
 
+def _find_keyboard(main_app: Bundle) -> Bundle:
+    plugins = main_app.path / "PlugIns"
+    candidates: list[Bundle] = []
+    if plugins.is_dir():
+        for path in sorted(plugins.glob("*.appex")):
+            bundle = Bundle(path, "keyboard-candidate")
+            if bundle.bundle_id == KEYBOARD_BUNDLE_ID:
+                candidates.append(bundle)
+    if len(candidates) != 1:
+        found = [p.name for p in plugins.glob("*.appex")] if plugins.is_dir() else []
+        fail(
+            f"期望唯一 {KEYBOARD_BUNDLE_ID} appex 位于 {plugins}，"
+            f"实际匹配 {len(candidates)} 个；PlugIns={found}"
+        )
+    keyboard = candidates[0]
+    keyboard.role = "keyboard"
+    return keyboard
+
+
 def _check_info(
     main: Bundle,
     widget: Bundle | None,
+    keyboard: Bundle | None,
     platform: str,
     require_arm64: bool,
     *,
     widget_enabled: bool = True,
+    keyboard_enabled: bool = False,
 ) -> None:
     if main.bundle_id != MAIN_BUNDLE_ID:
         fail(f"主 App Bundle ID 错误：{main.bundle_id!r} != {MAIN_BUNDLE_ID!r}")
-    if widget is None:
-        if widget_enabled:
-            fail("Widget 校验启用时缺少 appex")
-    elif widget.bundle_id != WIDGET_BUNDLE_ID:
+    if widget is None and widget_enabled:
+        fail("Widget 校验启用时缺少 appex")
+    if widget is not None and widget.bundle_id != WIDGET_BUNDLE_ID:
         fail(f"Widget Bundle ID 错误：{widget.bundle_id!r}")
+    if keyboard is None and keyboard_enabled:
+        fail("键盘扩展校验启用时缺少 appex")
+    if keyboard is not None and keyboard.bundle_id != KEYBOARD_BUNDLE_ID:
+        fail(f"键盘扩展 Bundle ID 错误：{keyboard.bundle_id!r}")
 
     expected_group = EXPECTED_GROUPS[platform] if widget is not None else None
-    bundles = (main, widget) if widget is not None else (main,)
+    bundles = [main]
+    if widget is not None:
+        bundles.append(widget)
+    if keyboard is not None:
+        bundles.append(keyboard)
     for bundle in bundles:
         if not bundle.info.get("CFBundleShortVersionString"):
             fail(f"{bundle.role} 缺少 CFBundleShortVersionString")
         if not bundle.info.get("CFBundleVersion"):
             fail(f"{bundle.role} 缺少 CFBundleVersion")
-        if widget is not None:
+        if widget is not None and bundle is not keyboard:
             if bundle.info.get("WidgetAppGroup") != expected_group:
                 fail(
                     f"{bundle.role} Info.plist 的 WidgetAppGroup 不是 {expected_group}: "
@@ -653,33 +806,57 @@ def _check_info(
     main_arches = main.architectures()
     if not main_arches:
         fail("无法读取主 App 架构")
-    if widget is not None:
-        extension = widget.info.get("NSExtension")
-        if not isinstance(extension, dict):
-            fail("Widget Info.plist 缺少 NSExtension")
-        if extension.get("NSExtensionPointIdentifier") != WIDGET_POINT_ID:
+    extension_arches: list[str] = []
+    for extension, role, point_id in (
+        (widget, "Widget", WIDGET_POINT_ID),
+        (keyboard, "键盘扩展", KEYBOARD_POINT_ID),
+    ):
+        if extension is None:
+            continue
+        extension_info = extension.info.get("NSExtension")
+        if not isinstance(extension_info, dict):
+            fail(f"{role} Info.plist 缺少 NSExtension")
+        if extension_info.get("NSExtensionPointIdentifier") != point_id:
             fail(
-                "Widget NSExtensionPointIdentifier 错误："
-                f"{extension.get('NSExtensionPointIdentifier')!r}"
+                f"{role} NSExtensionPointIdentifier 错误："
+                f"{extension_info.get('NSExtensionPointIdentifier')!r}"
             )
-        if main.info["CFBundleVersion"] != widget.info["CFBundleVersion"]:
-            fail("主 App 与 Widget 的 CFBundleVersion 不一致")
-        if main.info["CFBundleShortVersionString"] != widget.info["CFBundleShortVersionString"]:
-            fail("主 App 与 Widget 的 CFBundleShortVersionString 不一致")
-
-        widget_arches = widget.architectures()
-        if not widget_arches:
-            fail("无法读取 Widget 架构")
+        if role == "键盘扩展":
+            attrs = extension_info.get("NSExtensionAttributes")
+            if not isinstance(attrs, dict):
+                fail("键盘扩展 NSExtensionAttributes 缺失")
+            if attrs.get("PrimaryLanguage") != "zh-Hans":
+                fail(
+                    "键盘扩展 PrimaryLanguage 应为 zh-Hans："
+                    f"{attrs.get('PrimaryLanguage')!r}"
+                )
+            if attrs.get("RequestsOpenAccess") is not False:
+                fail("键盘扩展 RequestsOpenAccess 应为 false（不强制完全访问）")
+            principal = extension_info.get("NSExtensionPrincipalClass")
+            if not isinstance(principal, str) or not principal.endswith(
+                ".KeyboardViewController"
+            ):
+                fail(f"键盘扩展 NSExtensionPrincipalClass 异常：{principal!r}")
+        if main.info["CFBundleVersion"] != extension.info["CFBundleVersion"]:
+            fail(f"主 App 与 {role} 的 CFBundleVersion 不一致")
+        if main.info["CFBundleShortVersionString"] != extension.info[
+            "CFBundleShortVersionString"
+        ]:
+            fail(f"主 App 与 {role} 的 CFBundleShortVersionString 不一致")
+        arches = extension.architectures()
+        if not arches:
+            fail(f"无法读取 {role} 架构")
         if platform == "macos":
-            missing = main_arches - widget_arches
+            missing = main_arches - arches
             if missing:
-                fail(f"Widget 缺少主 App 的架构切片：{sorted(missing)}")
-        if require_arm64 and "arm64" not in widget_arches:
-            fail(f"正式 iOS 设备包的 widget 缺少 arm64：{sorted(widget_arches)}")
+                fail(f"{role} 缺少主 App 的架构切片：{sorted(missing)}")
+        if require_arm64 and "arm64" not in arches:
+            fail(f"正式 iOS 设备包的 {role} 缺少 arm64：{sorted(arches)}")
+        extension_arches.append(f"{role.lower()}={sorted(arches)}")
 
     if require_arm64 and "arm64" not in main_arches:
         fail(f"正式 iOS 设备包的 main 缺少 arm64：{sorted(main_arches)}")
-    suffix = f", widget={sorted(widget_arches)}" if widget is not None else ""
+    suffix = ("".join(", " + item for item in extension_arches))
     print(f"✅ 架构：main={sorted(main_arches)}{suffix}")
 
 
@@ -704,26 +881,27 @@ def _codesign_entitlements(bundle: Bundle) -> dict:
 
 
 def _check_signed_entitlements(
-    main: Bundle, widget: Bundle | None, expected_group: str
+    main: Bundle,
+    widget: Bundle | None,
+    keyboard: Bundle | None,
+    expected_group: str,
 ) -> None:
     main_entitlements = _codesign_entitlements(main)
-    if widget is None:
+    extensions = [bundle for bundle in (widget, keyboard) if bundle is not None]
+    if not extensions:
         groups = set(main_entitlements.get(APP_GROUP_KEY) or [])
         keychain_groups = set(main_entitlements.get(KEYCHAIN_GROUP_KEY) or [])
         unexpected = groups & set(EXPECTED_GROUPS.values())
         if unexpected or EXPECTED_KEYCHAIN_GROUP in keychain_groups:
             fail(
-                "无 Widget 包的主 App 仍含共享组 entitlement："
+                "无扩展包的主 App 仍含共享组 entitlement："
                 f"groups={sorted(groups)}, keychain={sorted(keychain_groups)}"
             )
-        print("✅ 已签名 entitlement：无 Widget 共享组")
+        print("✅ 已签名 entitlement：无扩展共享组")
         return
 
-    widget_entitlements = _codesign_entitlements(widget)
-    for bundle, entitlements in (
-        (main, main_entitlements),
-        (widget, widget_entitlements),
-    ):
+    for bundle in [main, *extensions]:
+        entitlements = main_entitlements if bundle is main else _codesign_entitlements(bundle)
         groups = set(entitlements.get(APP_GROUP_KEY) or [])
         if expected_group not in groups:
             fail(
@@ -736,9 +914,10 @@ def _check_signed_entitlements(
                 f"{bundle.role} 签名缺少 Keychain group "
                 f"{EXPECTED_KEYCHAIN_GROUP}：actual={sorted(keychain_groups)}"
             )
+    roles = "、".join(bundle.role for bundle in extensions)
     print(
         f"✅ 已签名 entitlement：AppGroup={expected_group}, "
-        f"KeychainGroup={EXPECTED_KEYCHAIN_GROUP}"
+        f"KeychainGroup={EXPECTED_KEYCHAIN_GROUP}（{roles}）"
     )
 
 
@@ -788,23 +967,39 @@ def _verify_embedded_macos_profiles(main: Bundle, widget: Bundle) -> None:
 def verify_bundle(main_app: Bundle, args: argparse.Namespace) -> None:
     if args.platform == "ios":
         widget_enabled = ios_widget_enabled()
+        keyboard_enabled = ios_keyboard_enabled()
         plugins = main_app.path / "PlugIns"
         switch_name = "IOS_WIDGET_ENABLED"
     else:
         widget_enabled = macos_widget_enabled()
+        keyboard_enabled = False
         plugins = main_app.path / "Contents/PlugIns"
         switch_name = "MACOS_WIDGET_ENABLED"
+
+    allowed_ids = set()
+    if widget_enabled:
+        allowed_ids.add(WIDGET_BUNDLE_ID)
+    if keyboard_enabled:
+        allowed_ids.add(KEYBOARD_BUNDLE_ID)
+    if plugins.is_dir():
+        for path in sorted(plugins.glob("*.appex")):
+            bundle = Bundle(path, "extension")
+            if bundle.bundle_id not in allowed_ids:
+                fail(
+                    f"{switch_name} 配置下不应存在的 appex：{path.name} "
+                    f"({bundle.bundle_id})"
+                )
+
     widget = _find_widget(main_app, args.platform) if widget_enabled else None
-    if widget is None and not widget_enabled:
-        unexpected = list(plugins.glob("*.appex")) if plugins.is_dir() else []
-        if unexpected:
-            fail(f"{switch_name}=false，但包内仍有 appex：{unexpected}")
+    keyboard = _find_keyboard(main_app) if keyboard_enabled else None
     _check_info(
         main_app,
         widget,
+        keyboard,
         args.platform,
         args.require_arm64,
         widget_enabled=widget_enabled,
+        keyboard_enabled=keyboard_enabled,
     )
 
     if args.mode == "static":
@@ -814,17 +1009,18 @@ def verify_bundle(main_app: Bundle, args: argparse.Namespace) -> None:
         )
         return
 
-    if widget is not None:
-        _verify_codesign(widget, deep=False)
+    extensions = [bundle for bundle in (widget, keyboard) if bundle is not None]
+    for bundle in extensions:
+        _verify_codesign(bundle, deep=False)
     _verify_codesign(main_app, deep=True)
     expected_group = EXPECTED_GROUPS[args.platform]
-    _check_signed_entitlements(main_app, widget, expected_group)
+    _check_signed_entitlements(main_app, widget, keyboard, expected_group)
 
     if args.platform == "ios":
-        bundles = (main_app, widget) if widget is not None else (main_app,)
+        bundles = [main_app, *extensions]
         for bundle in bundles:
             _verify_embedded_ios_profile(
-                bundle, expected_group if widget is not None else ""
+                bundle, expected_group if extensions else ""
             )
     elif widget is not None:
         _verify_embedded_macos_profiles(main_app, widget)
@@ -915,9 +1111,11 @@ def build_parser() -> argparse.ArgumentParser:
     install = sub.add_parser("install-profiles")
     install.add_argument("--main-env", default="IOS_PROVISIONING_PROFILE")
     install.add_argument("--widget-env", default="IOS_WIDGET_PROVISIONING_PROFILE")
+    install.add_argument("--keyboard-env", default="IOS_KEYBOARD_PROVISIONING_PROFILE")
     install.add_argument("--team-id", default="")
     install.add_argument("--main-bundle-id", default=MAIN_BUNDLE_ID)
     install.add_argument("--widget-bundle-id", default=WIDGET_BUNDLE_ID)
+    install.add_argument("--keyboard-bundle-id", default=KEYBOARD_BUNDLE_ID)
     install.add_argument("--github-env", default="")
     install.add_argument("--work-dir", default="")
     install.set_defaults(func=install_profiles)
@@ -931,10 +1129,12 @@ def build_parser() -> argparse.ArgumentParser:
     configure.add_argument("--project", required=True)
     configure.add_argument("--main-profile", required=True)
     configure.add_argument("--widget-profile", required=True)
+    configure.add_argument("--keyboard-profile", default="")
     configure.add_argument("--identity", default="")
     configure.add_argument("--team-id", default=DEFAULT_TEAM_ID)
     configure.add_argument("--main-bundle-id", default=MAIN_BUNDLE_ID)
     configure.add_argument("--widget-bundle-id", default=WIDGET_BUNDLE_ID)
+    configure.add_argument("--keyboard-bundle-id", default=KEYBOARD_BUNDLE_ID)
     configure.add_argument("--disable-explicit-modules", action="store_true")
     configure.set_defaults(func=configure_ios_project)
 
@@ -942,9 +1142,11 @@ def build_parser() -> argparse.ArgumentParser:
     export.add_argument("--output", required=True)
     export.add_argument("--main-profile", required=True)
     export.add_argument("--widget-profile", required=True)
+    export.add_argument("--keyboard-profile", default="")
     export.add_argument("--team-id", default=DEFAULT_TEAM_ID)
     export.add_argument("--main-bundle-id", default=MAIN_BUNDLE_ID)
     export.add_argument("--widget-bundle-id", default=WIDGET_BUNDLE_ID)
+    export.add_argument("--keyboard-bundle-id", default=KEYBOARD_BUNDLE_ID)
     export.add_argument("--method", default="release-testing")
     export.set_defaults(func=write_export_options)
 
@@ -961,7 +1163,7 @@ def build_parser() -> argparse.ArgumentParser:
     verify.add_argument(
         "--require-arm64",
         action="store_true",
-        help="正式 iOS 设备包要求主 App 与 Widget 都含 arm64",
+        help="正式 iOS 设备包要求主 App、Widget 与键盘扩展都含 arm64",
     )
     verify.set_defaults(func=verify_app)
 

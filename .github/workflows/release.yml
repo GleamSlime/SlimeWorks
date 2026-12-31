@@ -537,7 +537,9 @@ jobs:
   #              IOS_PROVISIONING_PROFILE / IOS_TEAM_ID / IOS_BUNDLE_ID。
   # IOS_WIDGET_ENABLED=true 时还需要含 App Groups 的主 profile，以及
   # IOS_WIDGET_PROVISIONING_PROFILE（com.gleamslime.works.widgets）。
-  # 当前为 false：CI 只给主 App 签名，不构建/嵌入/校验 iOS appex。
+  # 配置 IOS_KEYBOARD_PROVISIONING_PROFILE（com.gleamslime.works.ime.ios.keyboard，
+  # 同样含 App Group / Keychain Sharing）后自动构建、嵌入并校验输入法键盘扩展；
+  # 未配置该 secret 时本 job 自动以 IOS_KEYBOARD_ENABLED=false 跳过键盘 appex 并给出告警。
   # release 不依赖本 job，iOS 失败不会阻塞桌面端 GitHub Release；
   # 常规 IPA 在 OTA 步骤前上传；publish-pgyer 等待该产物，不等待 OTA 完成。
 
@@ -799,10 +801,23 @@ jobs:
           echo "✅ 使用的签名身份: $SIGNING_IDENTITY"
           echo "SIGNING_IDENTITY=$SIGNING_IDENTITY" >> $GITHUB_ENV
 
+      - name: 检查键盘扩展签名配置
+        env:
+          IOS_KEYBOARD_PROVISIONING_PROFILE: ${{ secrets.IOS_KEYBOARD_PROVISIONING_PROFILE }}
+        run: |
+          if [ -n "${IOS_KEYBOARD_PROVISIONING_PROFILE:-}" ]; then
+            echo "IOS_KEYBOARD_ENABLED=true" >> "$GITHUB_ENV"
+            echo "ℹ️ 已配置键盘扩展 profile，本次 iOS 包将嵌入 SlimeWorksKeyboard.appex"
+          else
+            echo "IOS_KEYBOARD_ENABLED=false" >> "$GITHUB_ENV"
+            echo "::warning::未配置 IOS_KEYBOARD_PROVISIONING_PROFILE，本次 iOS 包不会嵌入 SlimeWorksKeyboard.appex（系统设置不会出现 SlimeWorks 拼音键盘）"
+          fi
+
       - name: 导入并校验 iOS Provisioning Profile
         env:
           IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
           IOS_WIDGET_PROVISIONING_PROFILE: ${{ secrets.IOS_WIDGET_PROVISIONING_PROFILE }}
+          IOS_KEYBOARD_PROVISIONING_PROFILE: ${{ secrets.IOS_KEYBOARD_PROVISIONING_PROFILE }}
           IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
         run: |
           # 不输出 profile 正文或 Entitlements 全量 XML：脚本只打印名称、UUID、
@@ -811,6 +826,7 @@ jobs:
           python3 scripts/ci/widget_release.py install-profiles \
             --main-env IOS_PROVISIONING_PROFILE \
             --widget-env IOS_WIDGET_PROVISIONING_PROFILE \
+            --keyboard-env IOS_KEYBOARD_PROVISIONING_PROFILE \
             --team-id "${IOS_TEAM_ID:-768STVFH48}" \
             --github-env "$GITHUB_ENV"
 
@@ -1033,6 +1049,7 @@ jobs:
           IOS_KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
           IOS_MAIN_PROFILE_NAME: ${{ env.IOS_MAIN_PROFILE_NAME }}
           IOS_WIDGET_PROFILE_NAME: ${{ env.IOS_WIDGET_PROFILE_NAME }}
+          IOS_KEYBOARD_PROFILE_NAME: ${{ env.IOS_KEYBOARD_PROFILE_NAME }}
           # archive 阶段的 Run Script 会通过 cargokit 编译 Rust，漫画签名密钥
           # 由 workflow 顶层 env 注入，这里校验非空。
         run: |
@@ -1069,6 +1086,7 @@ jobs:
             --project Runner.xcodeproj/project.pbxproj \
             --main-profile "$IOS_MAIN_PROFILE_NAME" \
             --widget-profile "$IOS_WIDGET_PROFILE_NAME" \
+            --keyboard-profile "$IOS_KEYBOARD_PROFILE_NAME" \
             --identity "$SIGNING_IDENTITY" \
             --team-id "${IOS_TEAM_ID:-768STVFH48}" \
             --disable-explicit-modules
@@ -1095,6 +1113,7 @@ jobs:
           IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
           IOS_MAIN_PROFILE_UUID: ${{ env.IOS_MAIN_PROFILE_UUID }}
           IOS_WIDGET_PROFILE_UUID: ${{ env.IOS_WIDGET_PROFILE_UUID }}
+          IOS_KEYBOARD_PROFILE_UUID: ${{ env.IOS_KEYBOARD_PROFILE_UUID }}
         run: |
           # ExportOptions 的 profile 名/UUID 均可；UUID 与已安装文件名一致，
           # 可避免两个同名或更新后的描述文件产生歧义。
@@ -1102,6 +1121,7 @@ jobs:
             --output ios/ExportOptions.plist \
             --main-profile "$IOS_MAIN_PROFILE_UUID" \
             --widget-profile "$IOS_WIDGET_PROFILE_UUID" \
+            --keyboard-profile "$IOS_KEYBOARD_PROFILE_UUID" \
             --team-id "${IOS_TEAM_ID:-768STVFH48}" \
             --method release-testing
           # OTA 命令原来显式使用 --export-method ad-hoc；自定义 plist 不会
@@ -1110,6 +1130,7 @@ jobs:
             --output ios/ExportOptions-OTA.plist \
             --main-profile "$IOS_MAIN_PROFILE_UUID" \
             --widget-profile "$IOS_WIDGET_PROFILE_UUID" \
+            --keyboard-profile "$IOS_KEYBOARD_PROFILE_UUID" \
             --team-id "${IOS_TEAM_ID:-768STVFH48}" \
             --method ad-hoc
 
@@ -1179,6 +1200,7 @@ jobs:
           IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
           IOS_MAIN_PROFILE_NAME: ${{ env.IOS_MAIN_PROFILE_NAME }}
           IOS_WIDGET_PROFILE_NAME: ${{ env.IOS_WIDGET_PROFILE_NAME }}
+          IOS_KEYBOARD_PROFILE_NAME: ${{ env.IOS_KEYBOARD_PROFILE_NAME }}
         run: |
           set -euo pipefail
           # 常规 archive 已把本次 CI checkout 的 Release 改为 Manual；这里幂等
@@ -1188,6 +1210,7 @@ jobs:
             --project ios/Runner.xcodeproj/project.pbxproj \
             --main-profile "$IOS_MAIN_PROFILE_NAME" \
             --widget-profile "$IOS_WIDGET_PROFILE_NAME" \
+            --keyboard-profile "$IOS_KEYBOARD_PROFILE_NAME" \
             --identity "$SIGNING_IDENTITY" \
             --team-id "${IOS_TEAM_ID:-768STVFH48}" \
             --disable-explicit-modules
