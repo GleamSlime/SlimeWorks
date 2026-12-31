@@ -26,6 +26,7 @@ import 'package:slime_works/pages/collection/picture/components/media_browse_gri
 import 'package:slime_works/pages/collection/picture/components/media_collection_detail.dart';
 import 'package:slime_works/pages/collection/picture/components/media_load_states.dart';
 import 'package:slime_works/pages/collection/picture/components/media_selection_bar.dart';
+import 'package:slime_works/pages/collection/picture/components/media_similar_clear_overlay.dart';
 import 'package:slime_works/pages/collection/picture/components/media_switcher.dart';
 import 'package:slime_works/pages/collection/picture/components/picture_library_toolbar.dart';
 import 'package:slime_works/pages/collection/picture/components/selection_marquee.dart';
@@ -521,64 +522,6 @@ class _CollectionPictureScreenState
     );
   }
 
-  /// 底部居中悬浮「清除搜索结果」按钮（相似查找激活时显示，点击清除筛选）。
-  /// 返回 null 表示相似查找未激活，无需渲染。
-  Widget? _similarClearOverlay(BuildContext context) {
-    if (viewModel.similarSearchQuery.value.trim().isEmpty) return null;
-    final s = AppSemantic.of(context);
-    return Positioned(
-      left: 0,
-      right: 0,
-      bottom: AppTheme.metrics.kSpace20,
-      child: Center(
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: viewModel.clearSimilarSearch,
-            borderRadius: AppTheme.metrics.radius999,
-            child: Container(
-              padding: EdgeInsets.symmetric(
-                horizontal: AppTheme.metrics.kSpace16,
-                vertical: AppTheme.metrics.kSpace8,
-              ),
-              decoration: BoxDecoration(
-                color: s.accentContainer.withAlpha(235),
-                borderRadius: AppTheme.metrics.radius999,
-                boxShadow: [
-                  BoxShadow(
-                    color: s.shadowKey,
-                    blurRadius: scaleW(12),
-                    offset: Offset(0, scaleW(4)),
-                  ),
-                ],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DrawIcon(
-                    StrokeIcons.close,
-                    size: AppTheme.metrics.iconSize18,
-                    color: s.textPrimary,
-                  ),
-                  SizedBox(width: AppTheme.metrics.kSpace6),
-                  Text(
-                    '清除搜索结果',
-                    style: AppTextStyles.role(
-                      context,
-                      fontSize: AppTheme.metrics.fontSize13,
-                      color: s.textPrimary,
-                      weight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget buildContent(BuildContext context) {
     return Obx(() {
@@ -667,7 +610,11 @@ class _CollectionPictureScreenState
                 ],
               );
               // 相似查找激活时的底部悬浮「清除搜索结果」按钮（null 表示未激活）
-              final clearBtn = _similarClearOverlay(context);
+              final clearBtn = buildSimilarClearOverlay(
+                context,
+                query: viewModel.similarSearchQuery.value,
+                onClear: viewModel.clearSimilarSearch,
+              );
               // 仅桌面端启用文件拖拽导入
               if (Platform.isAndroid || Platform.isIOS) {
                 // 移动端：有内部导航层级时，在左边缘叠加一个右滑返回手势区域。
