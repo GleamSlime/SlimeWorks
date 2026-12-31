@@ -336,7 +336,7 @@ PY
 # 1. cancelled/timed_out 且 check-run 注解明确指向 runner 容量不足；
 # 2. failure 且失败日志命中明确的非代码关键词（资源占用、网络抖动、网关错误等）。
 # 只要夹带一个代码级失败就不重跑，避免掩盖真实缺陷。
-TRANSIENT_FAILURE_PATTERN='hdiutil: create failed - Resource busy|Resource busy|Device or resource busy|Text file busy|resource temporarily unavailable|Could not resolve host|Temporary failure in name resolution|Temporary failure resolving|Connection reset by peer|Connection timed out|TLS handshake timeout|Operation too slow|Timeout was reached|502 Bad Gateway|503 Service Unavailable|504 Gateway Time-out|The process cannot access the file|apt update 连续 [0-9]+ 次失败|apt 依赖安装连续 [0-9]+ 次失败|请检查 Ubuntu 镜像连通性|pod install 连续 [0-9]+ 次失败|请检查 CocoaPods Specs 与 SDK 下载源|连续 [0-9]+ 次拉取 libmpv 失败'
+TRANSIENT_FAILURE_PATTERN='hdiutil: create failed - Resource busy|Device or resource busy|Text file busy|Could not resolve host|Temporary failure in name resolution|Temporary failure resolving|Connection reset by peer|Connection timed out|TLS handshake timeout|Operation too slow|Timeout was reached|502 Bad Gateway|503 Service Unavailable|504 Gateway Time-out|The process cannot access the file|apt update 连续 [0-9]+ 次失败|apt 依赖安装连续 [0-9]+ 次失败|请检查 Ubuntu 镜像连通性|pod install 连续 [0-9]+ 次失败|请检查 CocoaPods Specs 与 SDK 下载源|连续 [0-9]+ 次拉取 libmpv 失败'
 CAPACITY_ANNOTATION_PATTERN='not acquired by Runner|capacity constraints|runner capacity|no runner|runner.*unavailable'
 
 is_transient_infra_failure() {
@@ -370,8 +370,11 @@ is_transient_infra_failure() {
         if [ ! -s "$job_log" ]; then
           gh run view --job "$job_id" --log >"$job_log" 2>>"$GH_ERR_LOG" || true
         fi
+        # 忽略「稍后重试/warning」之类的过程中警告，只让真正的失败行命中关键词，
+        # 避免测试输出或重试提示里的通用文案把真实代码失败误判为基础设施失败。
         if [ ! -s "$job_log" ] \
-          || ! grep -aqiE "$TRANSIENT_FAILURE_PATTERN" "$job_log"; then
+          || ! grep -aviE '⚠|warning|warn:|稍后重试|重试：' "$job_log" \
+            | grep -aqiE "$TRANSIENT_FAILURE_PATTERN"; then
           return 1
         fi
         ;;

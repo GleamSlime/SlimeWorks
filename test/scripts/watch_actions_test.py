@@ -78,6 +78,11 @@ def emit_run(with_jobs):
             {"databaseId": 40, "name": "test", "status": "completed", "conclusion": "success", "steps": []},
             {"databaseId": 46, "name": "build-headless-linux", "status": "completed", "conclusion": "failure", "steps": []},
         ]
+    elif scenario == "hdiutil-warning-plus-code-failure":
+        conclusion = "failure"
+        jobs = [
+            {"databaseId": 44, "name": "test", "status": "completed", "conclusion": "failure", "steps": []},
+        ]
     elif scenario == "hdiutil-plus-code-failure":
         conclusion = "failure"
         jobs = [
@@ -152,6 +157,10 @@ elif args[:2] == ["run", "view"] and "--job" in args:
         sys.exit(0)
     if scenario == "hdiutil-plus-code-failure" and job_id == "44":
         print("2026-12-30T06:10:00Z\tRun tests\t2026-12-30 06:10:00 +0000\tExpected: true, Actual: false")
+        sys.exit(0)
+    if scenario == "hdiutil-warning-plus-code-failure" and job_id == "44":
+        print("2026-12-30T12:23:58Z\t轻量静态守卫\t⚠️ hdiutil attach 失败（第 1/5 次），稍后重试：hdiutil: attach failed - Resource temporarily unavailable")
+        print("2026-12-30T12:23:58Z\t轻量静态守卫\t##[error]新文件 lib/core/services/ime_service.dart 为 1140 行，超过目标 800；请先拆分")
         sys.exit(0)
     print("log not found", file=sys.stderr)
     sys.exit(1)
@@ -361,6 +370,16 @@ class WatchActionsTest(unittest.TestCase):
     def test_mixed_code_failure_with_infra_failure_never_auto_reruns(self):
         result, log_dir = self.run_watch(
             "hdiutil-plus-code-failure",
+            extra_args=("--once", "--auto-rerun", "--rerun-delay", "10"),
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertNotIn("自动重跑", result.stdout)
+        self.assertIn("ACTIONS_RESULT=failure", result.stdout)
+        self.assertEqual(self.rerun_count(log_dir), 0)
+
+    def test_hdiutil_retry_warning_with_code_failure_never_auto_reruns(self):
+        result, log_dir = self.run_watch(
+            "hdiutil-warning-plus-code-failure",
             extra_args=("--once", "--auto-rerun", "--rerun-delay", "10"),
         )
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
