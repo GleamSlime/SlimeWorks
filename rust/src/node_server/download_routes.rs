@@ -6,7 +6,10 @@
 //! 分流，逐块写出二进制响应，不走 JSON / gzip 包装；`router.rs`（hyper 备用路径）
 //! 复用同一份响应规划逻辑，保证头部、Range、状态码契约一致。
 
-use super::handlers;
+use super::http_status::status_text;
+use super::ime_clipboard::{
+    clipboard_module_dir, ensure_clipboard_ready, ensure_ime_ready, ime_module_dir,
+};
 use hyper::{Body, Response, StatusCode};
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -286,7 +289,7 @@ pub(crate) fn plan_ime_dict(
     range: Option<&str>,
     head: bool,
 ) -> DownloadReply {
-    if let Err(err) = handlers::ensure_ime_ready() {
+    if let Err(err) = ensure_ime_ready() {
         return error_reply(
             500,
             &format!("ime dict init error: {err}"),
@@ -294,7 +297,7 @@ pub(crate) fn plan_ime_dict(
             Vec::new(),
         );
     }
-    let dir = handlers::ime_module_dir();
+    let dir = ime_module_dir();
     let resolved = match ime_module::manifest::resolve_dict_file(&dir, tier, version) {
         Ok(resolved) => resolved,
         Err(err) => {
@@ -326,7 +329,7 @@ pub(crate) fn plan_ime_dict(
 
 /// 规划 `/node/clipboard/blob` 请求：先兜底初始化剪切板模块，再读取密文与元数据。
 pub(crate) fn plan_clipboard_blob(item_id: &str, range: Option<&str>, head: bool) -> DownloadReply {
-    if let Err(err) = handlers::ensure_clipboard_ready() {
+    if let Err(err) = ensure_clipboard_ready() {
         return error_reply(
             500,
             &format!("clipboard init error: {err}"),
@@ -412,7 +415,7 @@ pub(crate) fn handle_native_tcp(
 }
 
 fn write_native_reply(stream: &mut TcpStream, reply: &DownloadReply) -> std::io::Result<()> {
-    let mut head = format!("HTTP/1.1 {}\r\n", super::status_text(reply.status));
+    let mut head = format!("HTTP/1.1 {}\r\n", status_text(reply.status));
     for (name, value) in &reply.headers {
         head.push_str(name);
         head.push_str(": ");
@@ -442,6 +445,26 @@ fn write_native_reply(stream: &mut TcpStream, reply: &DownloadReply) -> std::io:
         }
     }
     stream.flush()
+}
+
+/// 原生 TCP 早期分流：仅在 GET/HEAD 且命中下载路由时接管连接，返回是否已处理。
+///
+/// 放在授权与来源校验之后、通用 body 读取之前，避免大文件走 JSON/gzip 路径或按
+/// Content-Length 预分配；这两个接口含词库/敏感密文，必须带 X-SW-Auth 头（未加入
+/// query 鉴权白名单）。模块惰性初始化由 `plan_request` 先 ensure 再解析/读取。
+pub(crate) fn try_handle_native_tcp(
+    stream: &mut TcpStream,
+    method: &str,
+    route: &str,
+    path: &str,
+    range: Option<&str>,
+) -> bool {
+    if !matches!(method, "GET" | "HEAD") || !is_download_route(route) {
+        return false;
+    }
+    let query = path.splitn(2, '?').nth(1).unwrap_or("");
+    handle_native_tcp(stream, route, query, range, method == "HEAD");
+    true
 }
 
 /// hyper 备用路径的阻塞段：规划响应并收集正文（文件在阻塞线程里读完）。

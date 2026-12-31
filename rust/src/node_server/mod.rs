@@ -1,6 +1,8 @@
 mod atomic_file;
 mod dashboard_layout;
 mod download_routes;
+mod http_status;
+mod ime_clipboard;
 mod idempotency;
 mod library_search_history;
 pub mod debug_logs;
@@ -485,21 +487,14 @@ fn handle_connection_with_deadline(mut stream: TcpStream, config: Arc<NodeServer
 
     let route = path.split('?').next().unwrap_or(&path).to_string();
 
-    // ── 输入法词库 / 剪切板密文下载分流 ───────────────────────────────────────
-    // 只允许 GET/HEAD（其它方法继续落到后面的 404）；放在授权与来源校验之后、
-    // 通用 body 读取之前，避免大文件走 JSON/gzip 路径或按 Content-Length 预分配。
-    // 未加入 query 鉴权白名单：这两个接口含词库/敏感密文，必须带 X-SW-Auth 头。
-    // 模块惰性初始化由 download_routes 内部先 ensure 再解析/读取（本函数所在
-    // 线程就是每连接阻塞线程，不占 async worker）。
-    if matches!(method.as_str(), "GET" | "HEAD") && download_routes::is_download_route(&route) {
-        let query = path.splitn(2, '?').nth(1).unwrap_or("").to_string();
-        download_routes::handle_native_tcp(
-            &mut stream,
-            &route,
-            &query,
-            range_header.as_deref(),
-            method == "HEAD",
-        );
+    // 输入法词库/剪切板密文下载分流（仅 GET/HEAD；授权后、读 body 前，详见 download_routes）
+    if download_routes::try_handle_native_tcp(
+        &mut stream,
+        &method,
+        &route,
+        &path,
+        range_header.as_deref(),
+    ) {
         return;
     }
 
@@ -1395,28 +1390,7 @@ fn write_json_response(
 }
 
 fn status_text(code: u16) -> String {
-    let reason = match code {
-        200 => "OK",
-        204 => "No Content",
-        206 => "Partial Content",
-        400 => "Bad Request",
-        401 => "Unauthorized",
-        403 => "Forbidden",
-        404 => "Not Found",
-        413 => "Payload Too Large",
-        415 => "Unsupported Media Type",
-        416 => "Range Not Satisfiable",
-        500 => "Internal Server Error",
-        503 => "Service Unavailable",
-        // 未知码必须原样带出数字：早前默认回 "200 OK"，等于把没登记过的
-        // 拒绝（415/403）伪装成成功，客户端的状态分支永远不会触发。
-        _ => "",
-    };
-    if reason.is_empty() {
-        code.to_string()
-    } else {
-        format!("{code} {reason}")
-    }
+    http_status::status_text(code)
 }
 
 /// 从Sentry路径中提取project_id

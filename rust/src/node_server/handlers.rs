@@ -1,6 +1,7 @@
 use super::request_context::{authorize_markdown_secret_write, RequestContext};
 use super::types::*;
 use super::NodeServerConfig;
+use super::ime_clipboard::{ensure_clipboard_ready, ensure_ime_ready};
 use hyper::{Body, Request, Response};
 use media_collection::api as media_api;
 use music_player as music_api;
@@ -93,91 +94,6 @@ pub fn ensure_compression_ready() -> Result<(), String> {
     Ok(())
 }
 
-// ── 输入法 / 跨端剪切板的惰性兜底与数据目录 ──────────────────────────────────
-// 与 compression 一致：无头节点不跑 Flutter，首次被 action 或下载路由触达时
-// 才用节点数据目录初始化，避免为从未使用过的节点白建库。
-
-/// 模块数据目录的唯一出口。
-///
-/// 生产路径固定为 `get_app_data_path(module)`，绝不接受客户端传入目录；
-/// 仅 `cfg(test)` 时切到进程级共享临时根目录，避免用例写到真实用户数据目录，
-/// 以及同进程多个模块单例被不同用例分别初始化后互相踩踏。
-fn module_data_dir(module: &str) -> PathBuf {
-    #[cfg(test)]
-    {
-        test_data_root().join(module)
-    }
-    #[cfg(not(test))]
-    {
-        get_app_data_path(module)
-    }
-}
-
-/// 测试专用的共享数据根目录（每进程仅创建一次）。
-///
-/// 输入法 / 剪切板的初始化状态是进程级静态单例，同一测试二进制里的所有用例
-/// 必须共用同一个临时根目录，否则先跑的用例会把单例固定到自己的目录上。
-#[cfg(test)]
-pub(crate) fn test_data_root() -> &'static Path {
-    static ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    ROOT.get_or_init(|| {
-        let dir = std::env::temp_dir().join(format!(
-            "slime_node_ime_clipboard_test_{}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("创建输入法/剪切板测试数据根目录失败");
-        dir
-    })
-    .as_path()
-}
-
-/// 输入法模块的数据目录（`<data_root>/ime`），下载路由与初始化共用同一口径。
-pub(crate) fn ime_module_dir() -> PathBuf {
-    module_data_dir("ime")
-}
-
-/// 剪切板模块的数据目录（`<data_root>/clipboard`），下载路由与初始化共用同一口径。
-pub(crate) fn clipboard_module_dir() -> PathBuf {
-    module_data_dir("clipboard")
-}
-
-/// 输入法模块惰性初始化兜底（节点动作与 `/node/ime/dict` 路由共用）。
-///
-/// 模块内部虽有初始化锁，这里再加一层互斥做双重检查：并发首次调用时只会有
-/// 一个线程真正执行 init，其余线程等锁后看到 `is_ready()` 直接返回。
-pub(crate) fn ensure_ime_ready() -> Result<(), String> {
-    if ime_module::api::is_ready() {
-        return Ok(());
-    }
-    static INIT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _guard = INIT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    if ime_module::api::is_ready() {
-        return Ok(());
-    }
-    let dir = ime_module_dir();
-    ime_module::api::init_with_ime_dir(&dir.to_string_lossy())
-        .map_err(|e| format!("初始化输入法模块失败: {e}"))?;
-    slime_logger::sw_info!("[ime] 节点输入法模块初始化: {}", dir.display());
-    Ok(())
-}
-
-/// 剪切板模块惰性初始化兜底（节点动作与 `/node/clipboard/blob` 路由共用）。
-pub(crate) fn ensure_clipboard_ready() -> Result<(), String> {
-    if clipboard_module::api::is_ready() {
-        return Ok(());
-    }
-    static INIT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _guard = INIT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    if clipboard_module::api::is_ready() {
-        return Ok(());
-    }
-    let dir = clipboard_module_dir();
-    clipboard_module::api::init_with_clipboard_dir(&dir.to_string_lossy())
-        .map_err(|e| format!("初始化剪切板模块失败: {e}"))?;
-    slime_logger::sw_info!("[clipboard] 节点剪切板模块初始化: {}", dir.display());
-    Ok(())
-}
 
 // ── 其它全局模块的惰性兜底 ───────────────────────────────────────────────────
 // 这几家的单例都由「桌面端页面打开时」初始化，而无头节点从来不跑 Flutter，
@@ -616,9 +532,7 @@ async fn dispatch_action_inner(
     if action.starts_with("compression_") && action != "compression_shutdown" {
         ensure_compression_ready()?;
     }
-    // 输入法与剪切板：同样由节点在本机数据目录下惰性自建（见 ensure_ime_ready /
-    // ensure_clipboard_ready）；未知 ime_* / clipboard_* 动作由模块返回可识别的
-    // `ime_unknown_action` / `clipboard_unknown_action`，供旧节点能力探测区分。
+    // 输入法与剪切板：节点数据目录惰性自建（见 ime_clipboard）；未知动作返回可识别错误码。
     if action.starts_with("ime_") {
         ensure_ime_ready()?;
     }
@@ -744,24 +658,20 @@ async fn dispatch_action_inner(
             .map_err(|e| format!("压缩后台任务失败: {}", e))?
         }
 
-        // ── 输入法 / 跨端剪切板（节点与客户端共用纯 Rust 模块）──────────────
-        // 两者都直接用 SQLite 与文件 IO，必须挪出 async worker；初始化已在
-        // match 之前完成兜底，这里只做纯分发。
-        action if action.starts_with("ime_") => {
-            let action = action.to_string();
-            let params = params.clone();
-            tokio::task::spawn_blocking(move || ime_module::api::dispatch(&action, params))
-                .await
-                .map_err(|e| format!("输入法后台任务失败: {}", e))?
-        }
-        action if action.starts_with("clipboard_") => {
+        // ── 输入法 / 跨端剪切板（SQLite/文件 IO 挪出 async worker；初始化已兜底）──
+        action if action.starts_with("ime_") || action.starts_with("clipboard_") => {
+            let is_ime = action.starts_with("ime_");
             let action = action.to_string();
             let params = params.clone();
             tokio::task::spawn_blocking(move || {
-                clipboard_module::api::dispatch(&action, params)
+                if is_ime {
+                    ime_module::api::dispatch(&action, params)
+                } else {
+                    clipboard_module::api::dispatch(&action, params)
+                }
             })
             .await
-            .map_err(|e| format!("剪切板后台任务失败: {}", e))?
+            .map_err(|e| format!("输入法/剪切板后台任务失败: {}", e))?
         }
 
         // ── 远程字幕后端任务 ────────────────────────────────────────────────

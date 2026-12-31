@@ -1,7 +1,7 @@
 //! `/node/ime/dict` 与 `/node/clipboard/blob` 的契约测试。
 //!
 //! 走真实 socket + 原生 TCP 处理函数（生产路径），并覆盖 hyper 备用路由；
-//! 数据目录使用 `handlers::test_data_root()` 的进程级临时目录，不触碰用户真实数据。
+//! 数据目录使用 `super::super::ime_clipboard::test_data_root()` 的进程级临时目录，不触碰用户真实数据。
 
 use super::*;
 use base64::Engine as _;
@@ -29,7 +29,7 @@ fn fixture() -> &'static Fixture {
     static FIXTURE: OnceLock<Fixture> = OnceLock::new();
     FIXTURE.get_or_init(|| {
         // ── 词库 fixture：写入 <root>/ime/dict 下的词库包与 manifest.json ──
-        let ime_dir = handlers::ime_module_dir();
+        let ime_dir = super::super::ime_clipboard::ime_module_dir();
         let dict_dir = ime_dir.join("dict");
         std::fs::create_dir_all(&dict_dir).expect("创建词库测试目录");
         let dict_bytes = b"SLIME-IME-DICT-PAYLOAD-0123456789-abcdefghij".to_vec();
@@ -53,10 +53,10 @@ fn fixture() -> &'static Fixture {
             manifest.to_string(),
         )
         .expect("写入词库 manifest");
-        handlers::ensure_ime_ready().expect("初始化输入法模块");
+        super::super::ime_clipboard::ensure_ime_ready().expect("初始化输入法模块");
 
         // ── 剪切板 fixture：通过模块 API 正常写入一条密文与一条已删除条目 ──
-        handlers::ensure_clipboard_ready().expect("初始化剪切板模块");
+        super::super::ime_clipboard::ensure_clipboard_ready().expect("初始化剪切板模块");
         let key = clipboard_module::crypto::derive_key(AUTH_CODE);
         let plaintext = "clipboard-fixture-你好".as_bytes();
         let blob_item_id = "item-fixture-0001";

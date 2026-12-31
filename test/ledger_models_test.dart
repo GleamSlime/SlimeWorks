@@ -114,10 +114,13 @@ void main() {
     test('现状锁定：月份段缺失/非法时回落到"当前月"，不抛异常', () {
       // 竞态说明：这里与 DateTime.now() 比较，只有在跨月瞬间（每月 1 日 00:00:00）才会误判，
       // 概率可忽略；若真要消除竞态，需要把 now 变成可注入参数（见报告的注入点清单）。
-      expect(ledgerMonthShift('abc', 0), ledgerMonthOf(DateTime.now()));
-      expect(ledgerMonthShift('', 1), ledgerMonthShift(ledgerMonthOf(DateTime.now()), 1));
-      expect(ledgerMonthShift('2026', 0), ledgerMonthOf(DateTime.now()));
-      expect(ledgerMonthShift('2026-xyz', 0), ledgerMonthOf(DateTime.now()));
+      // 实现是按字段回落的：年份段已给出时保留原年份，仅非法/缺失的月段回落当前月，
+      // 因此不能拿 ledgerMonthOf(DateTime.now()) 去断言带年份段的输入（跨年后必挂）。
+      final now = DateTime.now();
+      expect(ledgerMonthShift('abc', 0), ledgerMonthOf(now));
+      expect(ledgerMonthShift('', 1), ledgerMonthShift(ledgerMonthOf(now), 1));
+      expect(ledgerMonthShift('2026', 0), '2026-${_two(now.month)}');
+      expect(ledgerMonthShift('2026-xyz', 0), '2026-${_two(now.month)}');
       expect(ledgerMonthShift('abc', 0), matches(r'^\d{4}-\d{2}$'));
     });
   });
