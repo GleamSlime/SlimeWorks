@@ -1,0 +1,51 @@
+# SlimeWorks IME 内置最小全拼方案（luna_pinyin 精简版）
+# 仅包含最小词表与基础拼写规则，用于离线可用与自测；完整词库由节点词库包提供。
+schema:
+  schema_id: luna_pinyin
+  name: SlimeWorks 全拼
+  version: "0.1"
+  author:
+    - SlimeWorks
+
+switches:
+  - name: ascii_mode
+    reset: 0
+    states: [ 中文, 西文 ]
+  - name: full_shape
+
+engine:
+  # 中英文切换由 IMK 壳负责（轻按 Shift / 菜单），schema 不再启用 ascii_composer。
+  processors:
+    - key_binder
+    - speller
+    - selector
+    - navigator
+    - express_editor
+  segmentors:
+    - ascii_segmentor
+    - abc_segmentor
+    - fallback_segmentor
+  translators:
+    - script_translator
+  filters:
+    - uniquifier
+
+speller:
+  alphabet: zyxwvutsrqponmlkjihgfedcba
+  delimiter: " '"
+  # 词表 code 即完整拼音，最小 fixture 不做双拼缩写变换，避免额外拼写规则引入歧义。
+  algebra:
+    - derive/^([jqxy])u$/$1v/
+
+translator:
+  dictionary: luna_pinyin
+  prism: luna_pinyin
+  spelling_hints: 8
+
+key_binder:
+  bindings:
+    - { when: has_menu, accept: period, send: Page_Down }
+    - { when: has_menu, accept: comma, send: Page_Up }
+
+menu:
+  page_size: 5

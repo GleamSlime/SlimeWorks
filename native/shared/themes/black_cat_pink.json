@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "id": "black_cat_pink",
+  "name": "黑猫粉灰",
+  "app_accent_preset": "rose",
+  "light": {
+    "background": "#F2F2F4",
+    "key_background": "#FFFFFF",
+    "function_key_background": "#E5E5EA",
+    "key_pressed": "#FFD1DF",
+    "key_text": "#1C1C1E",
+    "text_secondary": "#8E8E93",
+    "candidate_background": "#FFFFFF",
+    "candidate_selected_background": "#FF4F81",
+    "candidate_selected_text": "#FFFFFF",
+    "accent": "#FF4F81",
+    "border": "#D9D9DE",
+    "shadow": "#1C1C1E24",
+    "corner_radius_key": 9,
+    "corner_radius_candidate": 14
+  },
+  "dark": {
+    "background": "#1C1C1E",
+    "key_background": "#2C2C2E",
+    "function_key_background": "#3A3A3C",
+    "key_pressed": "#8E2F4F",
+    "key_text": "#FFFFFF",
+    "text_secondary": "#AEAEB2",
+    "candidate_background": "#2C2C2E",
+    "candidate_selected_background": "#FF4F81",
+    "candidate_selected_text": "#FFFFFF",
+    "accent": "#FF4F81",
+    "border": "#48484A",
+    "shadow": "#00000059",
+    "corner_radius_key": 9,
+    "corner_radius_candidate": 14
+  }
+}

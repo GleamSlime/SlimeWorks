@@ -32,7 +32,7 @@
 | 音乐播放器 | [docs/music_player.md](music_player.md) | `lib/pages/music_player/` · `rust/music_player/` |
 | 流水账 | [docs/ledger.md](ledger.md) | `lib/pages/ledger/` · `lib/core/services/ledger_service.dart` · `rust/ledger_module/` · `rust/email_module/` |
 | 米家设备与用电统计 | [docs/mijia.md](mijia.md) | `lib/pages/mijia/` · `lib/core/services/mijia_service.dart` · `rust/mijia_module/` |
-| 输入法与跨端加密剪切板 | [docs/ime_and_clipboard.md](ime_and_clipboard.md) | `rust/ime_module/` · `rust/clipboard_module/` · `lib/core/services/ime_service.dart` · `lib/core/services/clipboard_service.dart` · `lib/pages/settings/components/ime_settings_tab.dart` · `lib/pages/clipboard/` |
+| 输入法与跨端加密剪切板 | [docs/ime_and_clipboard.md](ime_and_clipboard.md) | `rust/ime_module/` · `rust/clipboard_module/` · `lib/core/services/ime_service.dart` · `lib/core/services/clipboard_service.dart` · `lib/pages/settings/components/ime_settings_tab.dart` · `lib/pages/clipboard/` · `native/macos/SlimeWorksIME/` · `native/ios-keyboard/` · `native/windows/` |
 | 节点服务安全（已落地项、历史快照与残余风险） | [docs/node_server_security.md](node_server_security.md) · #52 | `rust/src/node_server/` · `lib/core/services/node/` |
 | 性能/隐藏 Bug/UI 修复台账（含待办与历史状态） | [docs/ui_perf_fix_todo.md](ui_perf_fix_todo.md) | `lib/core/theme/` · `rust/src/node_server/` · `rust/novel_reader/` |
 | Issue 与 TODO 维护规范 | [docs/issues.md](issues.md) | GitHub Issues · 代码 TODO · 提交与验收关联 |
@@ -84,6 +84,10 @@
 | `rust/ledger_module/` | 流水账（`storage.rs` SQLite、`parser.rs` 账单模板、`scheduler.rs` 收信调度、`api.rs` FFI 面） |
 | `rust/ime_module/` | 输入法共享模块（`manifest.rs` 词库清单、`storage.rs` 个人词频 SQLite、`ranking.rs` 统一排序、`api.rs` JSON 分发） |
 | `rust/clipboard_module/` | 跨端加密剪切板（`crypto.rs` HKDF+AES-GCM、`storage.rs` 密文 blob 与历史游标、`api.rs` JSON 分发） |
+| `native/macos/SlimeWorksIME/` | macOS IMK 输入法壳（Swift + InputMethodKit + librime，自绘候选窗与两套主题） |
+| `native/ios-keyboard/` | iOS Keyboard Extension（独立 xcodeproj，自绘键盘/候选栏/皮肤/吉祥物/剪切板入口） |
+| `native/windows/` | Windows TSF x64/x86 文本服务与 Win32 剪切板监听源码（未在 Windows 编译验证） |
+| `native/shared/themes/` | 输入法共享主题 Token JSON（SlimeWorks 协调 / 黑猫粉灰，唯一颜色来源） |
 | `rust/email_module/` | 邮件协议层（`imap.rs`/`pop3.rs`/`smtp.rs`、`mime.rs` 解码、`types.rs` TLS 准入策略） |
 | `rust/src/frb_generated.rs` | FRB 自动生成，**勿直接修改** |
 | `packages/slime_rust/lib/rust/` | Dart FFI 自动生成（独立 path 包），**勿直接修改** |

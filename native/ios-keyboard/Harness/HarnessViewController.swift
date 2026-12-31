@@ -1,0 +1,252 @@
+import UIKit
+
+/// 可视化冒烟页：上方为「已上屏文本」预览，下方为真实 `KeyboardView`（304pt 高，与扩展竖屏内容高度一致）。
+final class HarnessViewController: UIViewController {
+    private let themeStore = ThemeStore(bundle: Bundle.main)
+    private let engine = PinyinEngine()
+    private var keyboardView: KeyboardView!
+    private let previewLabel = UILabel()
+    private let hintLabel = UILabel()
+
+    private var skinId = "slime_works"
+    private var isDark = false
+    private var palette: KeyboardPalette?
+    private var committed = ""
+    private var displayed: [Candidate] = []
+    private var demoStarted = false
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("black_cat_pink") { skinId = "black_cat_pink" }
+        isDark = args.contains("dark")
+        if isDark { overrideUserInterfaceStyle = .dark }
+
+        let palette = themeStore.palette(for: skinId, isDark: isDark)
+        self.palette = palette
+        view.backgroundColor = palette.background
+
+        previewLabel.font = .systemFont(ofSize: 20, weight: .medium)
+        previewLabel.textColor = palette.keyText
+        previewLabel.numberOfLines = 0
+        previewLabel.text = "（已上屏文本预览）"
+        view.addSubview(previewLabel)
+
+        hintLabel.font = .systemFont(ofSize: 12, weight: .regular)
+        hintLabel.textColor = palette.textSecondary
+        hintLabel.numberOfLines = 0
+        hintLabel.text = "Harness · 皮肤 \(themeStore.displayName(for: skinId)) · \(isDark ? "dark" : "light") · 仅冒烟渲染用"
+        view.addSubview(hintLabel)
+
+        keyboardView = KeyboardView()
+        keyboardView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(keyboardView)
+        let keyboardHeight = keyboardView.heightAnchor.constraint(equalToConstant: 304)
+        keyboardHeight.priority = UILayoutPriority(999)
+        NSLayoutConstraint.activate([
+            keyboardView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            keyboardView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            keyboardView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+            keyboardView.heightAnchor.constraint(equalToConstant: 304),
+        ])
+        keyboardView.setMascotEnabled(true)
+        keyboardView.setReduceMotion(false)
+        keyboardView.apply(palette: palette, isDark: isDark)
+
+        keyboardView.onKeyAction = { [weak self] spec in self?.handleKey(spec) }
+        keyboardView.onToolAction = { [weak self] tool in self?.handleTool(tool) }
+        keyboardView.onCandidateSelected = { [weak self] index in self?.selectCandidate(at: index) }
+        keyboardView.onExpandCandidates = { [weak self] in self?.showCandidatesSheet() }
+        keyboardView.onStatusTap = { [weak self] in self?.keyboardView.showToast("状态提示被点击") }
+        refresh()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let top = view.safeAreaInsets.top + 12
+        previewLabel.frame = CGRect(x: 16, y: top, width: view.bounds.width - 32, height: 72)
+        hintLabel.frame = CGRect(x: 16, y: top + 76, width: view.bounds.width - 32, height: 34)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        keyboardView.startAnimations()
+        guard !demoStarted else { return }
+        demoStarted = true
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("numbers") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.keyboardView.simulatePressForDiagnostics(keyId: "key_numbers")
+            }
+        }
+        if args.contains("emoji") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.keyboardView.simulatePressForDiagnostics(keyId: "key_emoji")
+            }
+        }
+        if args.contains("demo") {
+            let keys = ["letter_n", "letter_i", "letter_h", "letter_a", "letter_o"]
+            for (index, keyId) in keys.enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5 + Double(index) * 0.08) { [weak self] in
+                    self?.keyboardView.simulatePressForDiagnostics(keyId: keyId)
+                }
+            }
+            if args.contains("select") {
+                // 选首候选上屏，再输入 nh → 验证词频覆盖（你好 带 ×1 徽标排首位）与下一词联想
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.15) { [weak self] in
+                    self?.selectCandidate(at: 0)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.7) { [weak self] in
+                    self?.keyboardView.simulatePressForDiagnostics(keyId: "letter_n")
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.78) { [weak self] in
+                    self?.keyboardView.simulatePressForDiagnostics(keyId: "letter_h")
+                }
+            }
+            if args.contains("sheet") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in self?.showCandidatesSheet() }
+            }
+            if args.contains("clipboard") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+                    guard let self = self else { return }
+                    let content = KeyboardSheetBuilder.clipboard(snapshot: nil, config: ImeSharedConfig.defaults, hasFullAccess: false, nowMs: PinyinEngine.nowMs())
+                    self.keyboardView.showSheet(content, onSelect: { _ in })
+                }
+            }
+            if args.contains("theme_pink") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+                    guard let self = self else { return }
+                    let palette = self.themeStore.palette(for: "black_cat_pink", isDark: false)
+                    self.view.backgroundColor = palette.background
+                    self.keyboardView.apply(palette: palette, isDark: false)
+                }
+            }
+        }
+    }
+
+    // MARK: - 与 KeyboardViewController 等价的简化按键逻辑（仅用于渲染冒烟）
+
+    private func handleKey(_ spec: KeySpec) {
+        switch spec.action {
+        case .letter(let ch):
+            let text = keyboardView.isShifted ? ch.uppercased() : ch.lowercased()
+            if engine.appendLetter(text) {
+                if keyboardView.isShifted { keyboardView.setShifted(false) }
+                refresh()
+            }
+        case .number(let digit):
+            if engine.appendDigit(digit) { refresh() }
+        case .symbol(let symbol):
+            commitCompositionIfNeeded()
+            insertDirect(symbol)
+        case .emoji(let emoji):
+            commitCompositionIfNeeded()
+            insertDirect(emoji)
+        case .shift:
+            keyboardView.setShifted(!keyboardView.isShifted)
+        case .backspace:
+            if engine.backspace() {
+                if engine.preedit.isEmpty { keyboardView.notifyCompositionCleared() }
+                refresh()
+            } else if !committed.isEmpty {
+                committed.removeLast()
+                previewLabel.text = committed.isEmpty ? "（已上屏文本预览）" : committed
+                refresh()
+            }
+        case .space:
+            if !engine.preedit.isEmpty { commitFirstCandidate() } else { insertDirect(" ") }
+        case .returnKey:
+            if !engine.preedit.isEmpty { commitFirstCandidate() } else { insertDirect("\n") }
+        case .switchToNumbers:
+            keyboardView.setPanel(.numbers)
+        case .switchToLetters:
+            keyboardView.setPanel(.letters)
+        case .switchToEmoji:
+            keyboardView.setPanel(keyboardView.panel == .emoji ? .letters : .emoji)
+        case .globe:
+            keyboardView.showToast("地球键：扩展内调用 advanceToNextInputMode()")
+        }
+    }
+
+    private func handleTool(_ tool: ToolbarTool) {
+        if tool == .clipboard {
+            let content = KeyboardSheetBuilder.clipboard(
+                snapshot: nil, config: ImeSharedConfig.defaults, hasFullAccess: false, nowMs: PinyinEngine.nowMs()
+            )
+            keyboardView.showSheet(content, onSelect: { [weak self] _ in self?.keyboardView.showToast("请先在 SlimeWorks 主应用同步剪切板") })
+        } else if tool == .kaomoji {
+            keyboardView.showSheet(KeyboardSheetBuilder.kaomoji(), onSelect: { [weak self] rowId in
+                guard let self = self, rowId.hasPrefix("kaomoji:"), let index = Int(rowId.dropFirst("kaomoji:".count)),
+                      index < KeyboardSheetBuilder.kaomojiList.count else { return }
+                self.commitCompositionIfNeeded()
+                self.insertDirect(KeyboardSheetBuilder.kaomojiList[index])
+            })
+        } else {
+            keyboardView.showToast("工具栏：\(tool.title)")
+        }
+    }
+
+    private func selectCandidate(at index: Int) {
+        guard index >= 0, index < displayed.count else { return }
+        select(displayed[index])
+    }
+
+    private func select(_ candidate: Candidate) {
+        let text = engine.select(candidate, context: committed, nowMs: PinyinEngine.nowMs())
+        keyboardView.notifyConfirmed()
+        insertDirect(text)
+    }
+
+    private func commitFirstCandidate() {
+        guard !engine.preedit.isEmpty else { return }
+        if let first = displayed.first {
+            select(first)
+        } else {
+            let raw = engine.preedit
+            engine.clearComposition()
+            insertDirect(raw)
+        }
+    }
+
+    private func commitCompositionIfNeeded() {
+        guard !engine.preedit.isEmpty else { return }
+        commitFirstCandidate()
+    }
+
+    private func insertDirect(_ text: String) {
+        committed += text
+        previewLabel.text = committed.isEmpty ? "（已上屏文本预览）" : committed
+        refresh()
+    }
+
+    private func refresh() {
+        let ctx = String(committed.suffix(20))
+        var state = CandidateBarState()
+        state.preedit = engine.preedit
+        if engine.preedit.isEmpty {
+            let predictions = engine.predictCandidates(preedit: "", context: ctx)
+            displayed = predictions
+            state.candidates = predictions
+            state.isPrediction = !predictions.isEmpty
+            if predictions.isEmpty {
+                state.placeholder = "内置离线词库 · 输入拼音开始"
+                state.placeholderIsHint = false
+            }
+        } else {
+            let candidates = engine.candidates(for: engine.preedit, context: ctx)
+            displayed = candidates
+            state.candidates = candidates
+        }
+        keyboardView.candidateBar.render(state)
+    }
+
+    private func showCandidatesSheet() {
+        guard !displayed.isEmpty else { return }
+        let snapshot = displayed
+        keyboardView.showSheet(KeyboardSheetBuilder.candidates(snapshot), onSelect: { [weak self] rowId in
+            guard let self = self, rowId.hasPrefix("cand:"), let index = Int(rowId.dropFirst("cand:".count)),
+                  index < snapshot.count else { return }
+            self.select(snapshot[index])
+        })
+    }
+}

@@ -1,0 +1,607 @@
+import CoreGraphics
+import Foundation
+
+// SlimeWorks 键盘扩展纯逻辑单元测试（macOS 命令行运行，不依赖模拟器）。
+// 覆盖：PinyinEngine 候选/排序/词频/联想/词库加载、Theme JSON 解析与回退、共享契约解析、
+// 吉祥物状态机、键盘几何布局。UIKit 层由 xcodebuild 编译验证，不在本测试范围。
+
+var passedCount = 0
+var failedCount = 0
+
+func check(_ condition: Bool, _ message: String, file: StaticString = #file, line: UInt = #line) {
+    if condition {
+        passedCount += 1
+    } else {
+        failedCount += 1
+        print("  FAIL [\(String(describing: file).split(separator: "/").last ?? ""):\(line)] \(message)")
+    }
+}
+
+func section(_ name: String) {
+    print("── \(name)")
+}
+
+func themeDirectory() -> URL {
+    let raw = CommandLine.arguments.dropFirst().first ?? "../shared/themes"
+    return URL(fileURLWithPath: raw)
+}
+
+// MARK: - PinyinEngine
+
+section("PinyinEngine 基础候选")
+do {
+    let engine = PinyinEngine()
+
+    // nihao → 你好（默认首位）
+    engine.setPreedit("nihao")
+    let nihao = engine.candidates(for: "nihao")
+    check(nihao.first?.text == "你好", "nihao 首候选应为 你好，实际 \(nihao.first?.text ?? "nil")")
+    check(nihao.first?.kind == .chinese, "nihao 首候选应为中文")
+    check(nihao.first?.source == .localDict, "nihao 首候选来源应为 local_dict")
+    check(nihao.first?.badgeCount == nil, "未选过时首候选无 ×N 徽标")
+    check(nihao.contains { $0.text == "👋" && $0.kind == .emoji }, "nihao 候选应混排 Emoji 👋")
+    check(nihao.contains { $0.text == "泥壕" }, "nihao 候选应包含 泥壕 但非首位")
+    check(nihao.prefix(2).map { $0.text }.first == "你好", "nihao 首候选保持 你好")
+
+    // shilaimu → 史莱姆（默认首位）
+    let shilaimu = engine.candidates(for: "shilaimu")
+    check(shilaimu.first?.text == "史莱姆", "shilaimu 首候选应为 史莱姆，实际 \(shilaimu.first?.text ?? "nil")")
+    check(shilaimu.contains { $0.text == "🟢" && $0.kind == .emoji }, "shilaimu 候选应混排 Emoji 🟢")
+
+    // nh 简拼 → 泥壕 作为高频候选首位，你好 次之
+    let nh = engine.candidates(for: "nh")
+    check(nh.first?.text == "泥壕", "nh 首候选应为 泥壕，实际 \(nh.first?.text ?? "nil")")
+    check(nh.contains { $0.text == "你好" }, "nh 候选应包含 你好")
+    if let first = nh.first, let second = nh.first(where: { $0.text == "你好" }) {
+        check(first.finalScore > second.finalScore, "nh 未选词时 泥壕 排序应高于 你好")
+    }
+
+    // 空输入
+    check(engine.candidates(for: "").isEmpty, "空 preedit 返回空候选")
+    engine.clearComposition()
+    check(engine.candidates().isEmpty, "当前 preedit 为空时无候选")
+}
+
+section("PinyinEngine 模糊前缀 / 简拼 / 大小写")
+do {
+    let engine = PinyinEngine()
+    let fuzzy = engine.candidates(for: "nih")
+    check(fuzzy.contains { $0.text == "你好" }, "模糊前缀 nih 应命中 你好")
+    let fuzzy2 = engine.candidates(for: "shil")
+    check(fuzzy2.contains { $0.text == "史莱姆" }, "模糊前缀 shil 应命中 史莱姆")
+    let shi = engine.candidates(for: "shi")
+    check(shi.first?.text == "是", "shi 首候选应为 是，实际 \(shi.first?.text ?? "nil")")
+    check(Set(shi.prefix(12).map { $0.text }).count == min(12, shi.count), "候选应去重")
+
+    engine.clearComposition()
+    check(engine.appendLetter("N") == true, "appendLetter 接受大写并转小写")
+    check(engine.appendLetter("H") == true, "appendLetter 追加 H")
+    check(engine.preedit == "nh", "大写输入应归一化为小写 nh，实际 \(engine.preedit)")
+    check(engine.appendLetter("1") == false, "appendLetter 拒绝数字")
+    check(engine.candidates().first?.text == "泥壕", "通过 appendLetter 输入 NH 后首候选为 泥壕")
+
+    // 长度上限
+    engine.clearComposition()
+    for _ in 0..<PinyinEngine.maxPreeditLength { _ = engine.appendLetter("a") }
+    check(engine.preedit.count == PinyinEngine.maxPreeditLength, "preedit 达到上限长度")
+    check(engine.appendLetter("a") == false, "超过上限后拒绝追加")
+}
+
+section("PinyinEngine 词频覆盖 ×N 徽标与个人词频")
+do {
+    let engine = PinyinEngine()
+    engine.setPreedit("nh")
+    guard let nihao = engine.candidates(for: "nh").first(where: { $0.text == "你好" }) else {
+        check(false, "nh 候选中缺少 你好")
+        exit(1)
+    }
+    let committed = engine.select(nihao, context: "", nowMs: 1_000)
+    check(committed == "你好", "选词上屏文本应为 你好")
+    check(engine.preedit.isEmpty, "选词后组合串清空")
+    check(engine.personal.pendingEvents.count == 1, "选词后产生 1 条内存待上报事件")
+    check(engine.personal.pendingEvents.first?.selectedText == "你好", "事件记录选词文本")
+    check(engine.personal.pendingEvents.first?.preedit == "nh", "事件记录原始 preedit")
+
+    let after = engine.candidates(for: "nh")
+    check(after.first?.text == "你好", "选择一次后 nh 首候选应被词频覆盖为 你好，实际 \(after.first?.text ?? "nil")")
+    check(after.first?.badgeCount == 1, "首候选应显示 ×1 个人词频徽标")
+    check(after.first?.userFreq == 1, "userFreq 累计为 1")
+    if let nihaoAfter = after.first, let nihaoHao = after.first(where: { $0.text == "泥壕" }) {
+        check(nihaoAfter.finalScore > nihaoHao.finalScore, "词频加权后 你好 分数高于 泥壕")
+    }
+
+    // 同一候选再选两次：×3
+    engine.setPreedit("nh")
+    if let again = engine.candidates(for: "nh").first {
+        _ = engine.select(again, context: "", nowMs: 2_000)
+    }
+    engine.setPreedit("nh")
+    if let again = engine.candidates(for: "nh").first {
+        _ = engine.select(again, context: "", nowMs: 3_000)
+    }
+    let third = engine.candidates(for: "nh")
+    check(third.first?.badgeCount == 3, "三次选择后徽标应为 ×3，实际 \(String(describing: third.first?.badgeCount))")
+
+    // 泥壕 的全拼 nihao 仍应排第一（词频作用于文本 你好，不影响 nihao 的 泥壕 权重）
+    let nihaoFull = engine.candidates(for: "nihao")
+    check(nihaoFull.first?.text == "你好", "nihao 在词频加权后仍以 你好 为首")
+
+    // 只读快照加载 + 半衰期折算
+    let store = PersonalFrequencyStore()
+    let snapshot = PersonalFrequencySnapshot(nodeId: "local", entries: [
+        PersonalFrequencyEntry(text: "泥壕", count: 4, lastUsedAtMs: 0, contextPrev: ""),
+        PersonalFrequencyEntry(text: "史莱姆", count: 2, lastUsedAtMs: 0, contextPrev: "你好"),
+    ])
+    store.load(snapshot, nowMs: 10_000)
+    check(store.info(for: "泥壕")?.count == 4, "快照加载累计次数 4")
+    check(store.info(for: "泥壕")?.decayed == 4, "无时间戳时衰减权重等于累计次数")
+    // 30 天半衰期：60 天后 4 次 → 1 次
+    let decayed = store.decayedValue(count: 4, lastUsedAtMs: 1_000, nowMs: 1_000 + 60 * 86_400_000)
+    check(abs(decayed - 1.0) < 0.001, "60 天后（2 个半衰期）衰减为 1/4，实际 \(decayed)")
+    let loadedEngine = PinyinEngine(personal: store)
+    let nhLoaded = loadedEngine.candidates(for: "nh")
+    check(nhLoaded.first?.text == "泥壕", "快照中 泥壕 已有 4 次时保持首位")
+    check(nhLoaded.first?.badgeCount == 4, "快照词频显示 ×4")
+    let loadedNihao = nhLoaded.first(where: { $0.text == "你好" })
+    check(loadedNihao?.badgeCount == nil, "快照中未出现的候选不显示徽标")
+
+    // 上下文：选择「世界」时前一个词是「你好」，再次在「你好」后联想应命中个人词频
+    let ctxStore = PersonalFrequencyStore()
+    let ctxEngine = PinyinEngine(personal: ctxStore)
+    ctxEngine.setPreedit("shijie")
+    if let world = ctxEngine.candidates(for: "shijie").first(where: { $0.text == "世界" }) {
+        _ = ctxEngine.select(world, context: "你好", nowMs: 5_000)
+    } else {
+        check(false, "shijie 候选缺少 世界")
+    }
+    let predicted = ctxEngine.predictCandidates(preedit: "", context: "你好")
+    check(predicted.contains { $0.text == "世界" && $0.source == .userHistory }, "个人词频上下文命中：你好 → 世界")
+    check(predicted.contains { $0.text == "世界" && $0.badgeCount == 1 }, "联想候选携带 ×1 徽标")
+    check(predicted.first(where: { $0.text == "世界" })?.contextBonus == 1.0, "上下文命中 contextBonus = 1")
+}
+
+section("PinyinEngine 中英混输 / 数字 / Emoji")
+do {
+    let engine = PinyinEngine()
+
+    let hello = engine.candidates(for: "hello")
+    check(hello.first?.text == "hello" && hello.first?.kind == .english, "hello 首候选为英文原文")
+    check(hello.contains { $0.text == "help" || $0.text == "hello" }, "hello 含英文补全/原文")
+    check(hello.allSatisfy { $0.kind == .english }, "hello 不含中文候选")
+
+    let hi = engine.candidates(for: "hi")
+    check(hi.contains { $0.text == "hi" && $0.kind == .english }, "纯英文词 hi 命中")
+    check(hi.first?.text == "hi", "hi 无拼音命中时首候选为英文原文")
+
+    // 中英同形：he 不是内置拼音，英文兜底；若有拼音则英文原文作为附加候选
+    engine.setPreedit("nihao")
+    check(engine.candidates(for: "nihao").contains { $0.kind == .english } == false, "nihao 不附加英文候选")
+
+    // 中英混输：ni2 → 你2
+    let ni2 = engine.candidates(for: "ni2")
+    check(ni2.first?.text == "你2", "ni2 首候选应为 你2，实际 \(ni2.first?.text ?? "nil")")
+    check(ni2.contains { $0.text == "ni2" && $0.kind == .english }, "ni2 保留原文候选")
+    check(engine.candidates(for: "helloworld2").first?.text == "helloworld2", "无拼音命中时字母+数字保留原文")
+
+    // 含中文字符的混合输入：ni好 → 你好
+    let mixed = engine.candidates(for: "ni好")
+    check(mixed.first?.text == "你好", "ni好 混输首候选应为 你好，实际 \(mixed.first?.text ?? "nil")")
+    check(mixed.contains { $0.text == "ni好" }, "ni好 混输保留原文")
+    let mixedUnresolved = engine.candidates(for: "zz好")
+    check(mixedUnresolved.first?.text == "zz好", "无法解析的字母段保留原文")
+
+    // 纯数字
+    let n12 = engine.candidates(for: "12")
+    check(n12.first?.text == "12" && n12.first?.kind == .number, "数字 12 首候选为原文数字")
+    check(n12.contains { $0.text == "十二" }, "12 提供数值读法 十二")
+    check(n12.contains { $0.text == "一二" }, "12 提供逐位读法 一二")
+    check(PinyinEngine.chineseNumber("10") == "十", "10 → 十")
+    check(PinyinEngine.chineseNumber("20") == "二十", "20 → 二十")
+    check(PinyinEngine.chineseNumber("0") == "零", "0 → 零")
+    check(PinyinEngine.chineseNumber("100") == nil, "100 超出 0-99 返回 nil")
+    check(PinyinEngine.chineseNumber("05") == nil, "前导零不转数值读法")
+    check(PinyinEngine.chineseDigits("203") == "二零三", "chineseDigits 203 → 二零三")
+
+    // 数字输入通过 appendDigit 进入组合串
+    let digitEngine = PinyinEngine()
+    check(digitEngine.appendDigit("7") == true, "appendDigit 接受数字")
+    check(digitEngine.appendDigit("a") == false, "appendDigit 拒绝字母")
+    check(digitEngine.preedit == "7", "数字进入组合串")
+    check(digitEngine.candidates().first?.text == "7", "数字 7 首候选为 7")
+    check(digitEngine.backspace() == true && digitEngine.preedit.isEmpty, "退格清空数字组合串")
+    check(digitEngine.backspace() == false, "空组合串退格返回 false（交由 deleteBackward）")
+}
+
+section("PinyinEngine 联想接口与缓存治理")
+do {
+    let engine = PinyinEngine()
+    check(engine.predictCandidates(preedit: "", context: "").isEmpty, "空上下文无联想")
+    let afterHello = engine.predictCandidates(preedit: "", context: "你好")
+    check(afterHello.contains { $0.text == "世界" }, "你好 之后联想 世界")
+    check(afterHello.contains { $0.kind == .emoji }, "联想可混排 Emoji（👋/😄）")
+    check(afterHello.allSatisfy { $0.source == .localPredict || $0.source == .userHistory }, "联想来源为本地联想/个人词频")
+    let afterWeather = engine.predictCandidates(preedit: "", context: "今天天气")
+    check(afterWeather.contains { $0.text == "真好" }, "最长后缀命中：天气 → 真好")
+    check(engine.predictCandidates(preedit: "", context: "完全未知上下文").isEmpty, "无匹配联想返回空")
+    // preedit 非空等价于候选查询
+    let asCandidates = engine.predictCandidates(preedit: "nihao", context: "")
+    check(asCandidates.first?.text == "你好", "predictCandidates(preedit:) 等价候选查询")
+
+    // 缓存有上限，且内存告警后清空
+    for index in 0..<40 {
+        _ = engine.predictCandidates(preedit: "", context: "你好\(index)")
+    }
+    engine.handleMemoryWarning()
+    check(engine.predictCandidates(preedit: "", context: "你好").first?.text == "世界", "内存告警清理缓存后可重新计算联想")
+
+    // 待上报队列上限
+    let store = PersonalFrequencyStore()
+    for index in 0..<(PersonalFrequencyStore.maxPendingEvents + 30) {
+        _ = store.recordSelection(text: "词\(index)", preedit: "ci", contextPrev: "", nowMs: index)
+    }
+    check(store.pendingEvents.count == PersonalFrequencyStore.maxPendingEvents, "待上报队列不超过上限")
+    check(store.pendingEvents.last?.selectedText == "词\(PersonalFrequencyStore.maxPendingEvents + 29)", "队列保留最新事件")
+    store.trimForMemoryPressure(keeping: 20)
+    check(store.pendingEvents.count == 20, "内存告警裁剪待上报队列至 20")
+}
+
+section("PinyinEngine 词典解析与 lite 词库加载")
+do {
+    let entry = DictEntry.parse(line: "ni hao\t您好\t1500\t300")
+    check(entry?.pinyin == "nihao", "Tab 分隔解析：音节合并为 nihao")
+    check(entry?.initials == "nh", "Tab 分隔解析：简拼 nh")
+    check(entry?.word == "您好", "解析候选词")
+    check(entry?.weight == 1500, "解析基础权重")
+    check(entry?.shortWeight == 300, "解析简拼权重")
+    check(DictEntry.parse(line: "# 注释") == nil, "注释行忽略")
+    check(DictEntry.parse(line: "") == nil, "空行忽略")
+    check(DictEntry.parse(line: "nihao") == nil, "缺列返回 nil")
+    check(DictEntry.parse(line: "hello 你好 500")?.pinyin == "hello", "空白分隔三列兼容")
+    check(DictEntry.parse(line: "ni hao\t词\t0") == nil, "权重非正返回 nil")
+
+    let engine = PinyinEngine()
+    let builtinCount = engine.dictionaryEntryCount
+    let loaded = engine.loadDictionary(lines: [
+        "ni hao\t您号\t1500\t200",
+        "shi lai mu\t史莱姆\t900\t420",
+        "# 注释",
+        "badline",
+        "python\t派森\t600",
+    ], versionTag: "lite-1.2.3")
+    check(loaded == 3, "lite 词库成功解析 3 条，实际 \(loaded)")
+    check(engine.dictionaryTag == "lite-1.2.3", "词典版本标记更新")
+    let nihao = engine.candidates(for: "nihao")
+    check(nihao.first?.text == "您号", "lite 词库覆盖权重后 nihao 首候选变为 您号，实际 \(nihao.first?.text ?? "nil")")
+    check(engine.candidates(for: "python").first?.text == "派森", "lite 词库新增词条生效")
+    check(engine.dictionaryEntryCount <= builtinCount + 3, "同词覆盖不重复追加条目")
+    check(engine.loadDictionary(lines: ["# 只有注释"]) == 0, "空/无效词库返回 0 且不破坏现有词典")
+    check(engine.candidates(for: "shilaimu").first?.text == "史莱姆", "无效词库加载后仍保留原词典")
+
+    // 超长词库裁剪上限
+    let bigEngine = PinyinEngine()
+    var lines: [String] = []
+    for index in 0..<(PinyinEngine.maxDictionaryEntries + 500) {
+        // 纯字母拼音（避免数字导致解析失败），用 26 进制编码保证每条拼音不同
+        var value = index
+        var pinyin = ""
+        repeat {
+            pinyin.append(Character(UnicodeScalar(97 + value % 26)!))
+            value /= 26
+        } while value > 0
+        lines.append("ci\(pinyin)z\t测试词\(index)\t\(index + 1)")
+    }
+    _ = bigEngine.loadDictionary(lines: lines)
+    check(bigEngine.dictionaryEntryCount == PinyinEngine.maxDictionaryEntries, "超大词库按上限裁剪到 \(PinyinEngine.maxDictionaryEntries)")
+    check(bigEngine.loadDictionary(lines: ["nihao\t你好\t2000"]) == 1, "裁剪后仍可继续覆盖加载")
+}
+
+section("PinyinEngine 工具函数")
+do {
+    check(PinyinEngine.tailWord(of: "hello今天天气真好") == "天气真好", "tailWord 取末尾最多 4 个汉字")
+    check(PinyinEngine.tailWord(of: "今天天气真好hello") == "", "tailWord 不跨过非汉字结尾")
+    check(PinyinEngine.tailWord(of: "abc") == "", "tailWord 无汉字返回空")
+    check(PinyinEngine.tailWord(of: "一二三四五六") == "三四五六", "tailWord 最多 4 个汉字")
+    check(PinyinEngine.isEmojiOnly("👋") == true, "isEmojiOnly 识别 Emoji")
+    check(PinyinEngine.isEmojiOnly("你好") == false, "isEmojiOnly 拒绝汉字")
+    check(PinyinEngine.isEmojiOnly("") == false, "isEmojiOnly 空串为 false")
+}
+
+// MARK: - Theme
+
+section("Theme 解析与回退")
+do {
+    let dir = themeDirectory()
+    let slime = ThemeCatalog.load(skinId: "slime_works", searchDirectories: [dir])
+    check(slime.source == "slime_works.json", "从共享主题目录加载 slime_works.json，来源 \(slime.source)")
+    check(slime.theme.id == "slime_works", "slime_works id 正确")
+    check(slime.theme.name == "SlimeWorks 协调", "slime_works 名称正确")
+    check(slime.theme.light.keyBackground == "#FFFFFF", "slime_works light.key_background")
+    check(slime.theme.light.accent == "#2F8F5B", "slime_works light.accent")
+    check(slime.theme.light.cornerRadiusKey == 9, "slime_works light.corner_radius_key = 9")
+    check(slime.theme.light.cornerRadiusCandidate == 14, "slime_works light.corner_radius_candidate = 14")
+    check(slime.theme.dark.background == "#171A18", "slime_works dark.background")
+    check(slime.theme.dark.candidateSelectedBackground == "#3FAE73", "slime_works dark.candidate_selected_background")
+    check(slime.theme.light == ThemeCatalog.fallback.light, "内置兜底色板与 slime_works.json 的 light 一致")
+    check(slime.theme.dark == ThemeCatalog.fallback.dark, "内置兜底色板与 slime_works.json 的 dark 一致")
+
+    let cat = ThemeCatalog.load(skinId: "black_cat_pink", searchDirectories: [dir])
+    check(cat.theme.id == "black_cat_pink", "加载 black_cat_pink")
+    check(cat.theme.name == "黑猫粉灰", "black_cat_pink 名称")
+    check(cat.theme.light.accent == "#FF4F81", "黑猫粉灰 light.accent = #FF4F81")
+    check(cat.theme.light.keyPressed == "#FFD1DF", "黑猫粉灰 light.key_pressed")
+    check(cat.theme.dark.candidateSelectedBackground == "#FF4F81", "黑猫粉灰 dark 首候选高亮")
+    check(cat.theme.dark.shadow == "#00000059", "8 位十六进制（含 alpha）解析")
+
+    // 未知皮肤回退 slime_works
+    let unknown = ThemeCatalog.load(skinId: "not_exist", searchDirectories: [dir])
+    check(unknown.source == "slime_works.json", "未知皮肤 id 回退 slime_works")
+    check(unknown.theme.id == "slime_works", "未知皮肤 id 的 theme.id 为 slime_works")
+    check(ThemeCatalog.normalizedSkinId("") == "slime_works", "空白 skin id 归一化为 slime_works")
+    check(ThemeCatalog.normalizedSkinId("black_cat_pink") == "black_cat_pink", "合法 skin id 保留")
+    check(ThemeCatalog.nextSkinId(after: "slime_works") == "black_cat_pink", "主题切换 slime_works → black_cat_pink")
+    check(ThemeCatalog.nextSkinId(after: "black_cat_pink") == "slime_works", "主题切换 black_cat_pink → slime_works")
+    check(ThemeCatalog.nextSkinId(after: "oops") == "black_cat_pink", "未知 id 切换按默认顺序")
+
+    // 文件缺失：回退内置兜底
+    let missing = ThemeCatalog.load(skinId: "black_cat_pink", searchDirectories: [URL(fileURLWithPath: "/tmp/slime_works_no_such_dir")])
+    check(missing.source == "fallback", "主题目录缺失时回退内置")
+    check(missing.theme.light == ThemeCatalog.fallback.light, "回退色板等于内置默认")
+    check(missing.theme.id == "black_cat_pink", "回退时保留请求的皮肤 id 用于展示")
+
+    // 解析异常数据
+    check(ThemeCatalog.parse(data: Data("not json".utf8)) == nil, "非法 JSON 返回 nil")
+    check(ThemeCatalog.parse(data: Data("{\"id\":\"x\"}".utf8)) == nil, "缺少 light/dark 返回 nil")
+    var broken: [String: Any] = ["schema_version": 1, "id": "x", "name": "x"]
+    var light: [String: Any] = [:]
+    for key in ["background", "key_background", "function_key_background", "key_pressed", "key_text", "text_secondary", "candidate_background", "candidate_selected_background", "candidate_selected_text", "accent", "border", "shadow"] {
+        light[key] = "#112233"
+    }
+    light["accent"] = "not-a-color"
+    broken["light"] = light
+    broken["dark"] = light
+    check(ThemeCatalog.parse(dict: broken) == nil, "非法颜色值使解析失败（回退默认）")
+    check(ThemeCatalog.isValidHexColor("#FFF") && ThemeCatalog.isValidHexColor("#FFFFFFFF"), "支持 #RGB / #RRGGBBAA")
+    check(ThemeCatalog.isValidHexColor("#GGGGGG") == false && ThemeCatalog.isValidHexColor("FFFFFF") == false, "非法十六进制拒绝")
+}
+
+// MARK: - 共享契约
+
+section("SharedContracts 解析")
+do {
+    let defaults = ImeSharedConfig.defaults
+    check(defaults.skinId == "slime_works" && defaults.mascotEnabled && !defaults.reduceMotion, "默认配置与 Dart defaults 对齐")
+    check(defaults.dictTier == "full" && defaults.dictVersion == "0.0.0", "默认词库字段对齐")
+    check(defaults.clipboardEnabled == false && defaults.clipboardMaxItems == 100 && defaults.clipboardRetentionDays == 7, "默认剪切板字段对齐")
+    check(ImeSharedConfig.appGroupIdentifier == "group.com.gleamslime.works.widgets", "App Group 复用小组件容器")
+
+    let json = """
+    {"schema_version":1,"node_mode":"remote","node_id":"node-1","node_endpoint":"http://192.0.2.10:9527","auth_ref":"ime_node_auth_node-1",
+     "node_predict_enabled":false,"predict_timeout_ms":999,"skin_id":"black_cat_pink","mascot_enabled":false,"reduce_motion":true,
+     "dict_version":"1.2.3","dict_tier":"lite","dict_sha256":"abc","dict_installed_at_ms":1700000000000,
+     "clipboard_enabled":true,"clipboard_realtime":true,"clipboard_poll_ms":10,"clipboard_max_items":0,"clipboard_retention_days":9999,"updated_at_ms":1700000000001}
+    """
+    let parsed = ImeSharedConfig.parse(data: Data(json.utf8))
+    check(parsed != nil, "合法 ime_config.json 可解析")
+    check(parsed?.nodeMode == "remote" && parsed?.nodeId == "node-1", "node 字段解析")
+    check(parsed?.skinId == "black_cat_pink" && parsed?.mascotEnabled == false && parsed?.reduceMotion == true, "皮肤/吉祥物/减弱动效解析")
+    check(parsed?.predictTimeoutMs == 500, "predict_timeout_ms 超上限钳制到 500")
+    check(parsed?.clipboardPollMs == 500, "clipboard_poll_ms 低于下限钳制到 500")
+    check(parsed?.clipboardMaxItems == 1, "clipboard_max_items 低于下限钳制到 1")
+    check(parsed?.clipboardRetentionDays == 365, "clipboard_retention_days 超上限钳制到 365")
+    check(parsed?.dictTier == "lite" && parsed?.dictVersion == "1.2.3", "词库字段解析")
+
+    check(ImeSharedConfig.parse(data: Data("{\"schema_version\":2,\"node_id\":\"local\"}".utf8)) == nil, "schema 不兼容返回 nil")
+    check(ImeSharedConfig.parse(data: Data("{\"schema_version\":1}".utf8)) == nil, "缺少 node_id 返回 nil")
+    check(ImeSharedConfig.parse(data: Data("[]".utf8)) == nil, "非对象返回 nil")
+    check(ImeSharedConfig.parse(data: Data("".utf8)) == nil, "空数据返回 nil")
+    let minimal = ImeSharedConfig.parse(data: Data("{\"schema_version\":1,\"node_id\":\"local\"}".utf8))
+    check(minimal == ImeSharedConfig.defaults, "仅必填字段时其余回退默认值")
+
+    // 个人词频快照
+    let personalJSON = """
+    {"schema_version":1,"node_id":"local","entries":[
+      {"text":"泥壕","count":3,"last_used_at_ms":1700000000000,"context_prev":"你好"},
+      {"text":"","count":2},
+      {"text":"无效","count":0},
+      {"text":"世界","count":1}
+    ]}
+    """
+    let personal = PersonalFrequencySnapshot.parse(data: Data(personalJSON.utf8))
+    check(personal?.entries.count == 2, "个人词频快照过滤空文本/零次数")
+    check(personal?.entries.first?.text == "泥壕" && personal?.entries.first?.count == 3, "个人词频首条解析")
+    check(personal?.entries.first?.contextPrev == "你好", "context_prev 解析")
+    check(PersonalFrequencySnapshot.parse(data: Data("{}".utf8)) == nil, "缺 entries 返回 nil")
+    check(PersonalFrequencySnapshot.parse(data: Data("{\"schema_version\":9,\"entries\":[]}".utf8)) == nil, "个人词频 schema 不兼容返回 nil")
+
+    // 剪切板只读缓存
+    let clipJSON = """
+    {"schema_version":1,"node_id":"local","entries":[
+      {"id":"a","kind":"text","preview":"你好世界","text":"你好世界","source_device":"iPhone","created_at_ms":1700000000000,"size_bytes":12,"encrypted":false},
+      {"id":"b","kind":"text","preview":"密文预览","source_device":"MacBook","created_at_ms":1700000000000,"encrypted":true},
+      {"id":"c","kind":"image","preview":"截图.png","source_device":"MacBook","created_at_ms":1700000000000,"size_bytes":2048},
+      {"id":"d","kind":"weird","preview":"?","created_at_ms":0}
+    ]}
+    """
+    let clip = ClipboardCacheSnapshot.parse(data: Data(clipJSON.utf8))
+    check(clip?.entries.count == 4, "剪切板缓存解析 4 条")
+    check(clip?.entries.first?.isInsertableText == true, "带明文文本条目可插入")
+    check(clip?.entries[1].isInsertableText == false && clip?.entries[1].kind == .text, "仅密文文本条目不可插入")
+    check(clip?.entries[2].kind == .image && clip?.entries[2].isInsertableText == false, "图片条目不可直接插入")
+    check(clip?.entries[3].kind == .unknown, "未知类型归为 unknown")
+    check(clip?.entries[2].sourceDevice == "MacBook", "来源设备解析")
+    check(ClipboardCacheSnapshot.parse(data: Data("not json".utf8)) == nil, "剪切板缓存非法 JSON 返回 nil")
+    check(ClipboardCacheSnapshot.parse(data: Data("{\"schema_version\":1}".utf8)) == nil, "剪切板缓存缺 entries 返回 nil")
+
+    // 相对时间
+    let now = 1_700_000_000_000
+    check(RelativeTime.describe(ms: now - 10_000, nowMs: now) == "刚刚", "相对时间：刚刚")
+    check(RelativeTime.describe(ms: now - 180_000, nowMs: now) == "3 分钟前", "相对时间：分钟")
+    check(RelativeTime.describe(ms: now - 7_200_000, nowMs: now) == "2 小时前", "相对时间：小时")
+    check(RelativeTime.describe(ms: now - 2 * 86_400_000, nowMs: now) == "2 天前", "相对时间：天")
+    check(RelativeTime.describe(ms: 0, nowMs: now) == "", "相对时间：缺失时间戳为空")
+}
+
+// MARK: - 吉祥物状态机
+
+section("MascotStateMachine")
+do {
+    var machine = MascotStateMachine(nowMs: 0)
+    check(machine.state == .idle && !machine.isSweating && machine.eyeTarget == nil, "初始为待机、无流汗、无注视目标")
+    check(machine.tick(nowMs: 100) == false, "待机状态下无变化")
+
+    // 输入：进入 typing、流汗、眼睛看向按键
+    let target = CGPoint(x: 0.3, y: 0.8)
+    check(machine.handleKeyPress(target: target, nowMs: 1_000) == .typing, "按键 → typing")
+    check(machine.isSweating == true, "输入时流汗")
+    check(machine.eyeTarget == target, "眼睛跟随最近按键")
+    check(machine.tick(nowMs: 1_000 + MascotStateMachine.idleTimeoutMs - 1) == false, "超时前保持输入状态")
+    check(machine.state == .typing, "仍为输入态")
+    check(machine.tick(nowMs: 1_000 + MascotStateMachine.idleTimeoutMs) == true, "到达超时阈值状态变化")
+    check(machine.state == .idle && machine.isSweating == false, "超时后回待机并停止流汗")
+
+    // 退格：伸臂按删除键
+    let backTarget = CGPoint(x: 0.92, y: 0.55)
+    check(machine.handleBackspace(target: backTarget, nowMs: 5_000) == .backspace, "退格 → backspace")
+    check(machine.isSweating && machine.eyeTarget == backTarget, "退格时流汗并看向退格键")
+    check(machine.tick(nowMs: 6_500) == true && machine.state == .idle && !machine.isSweating, "退格超时回待机")
+
+    // 发送：进入 submit → 保持 submitHoldMs 后复位（眼睛回正）
+    _ = machine.handleKeyPress(target: target, nowMs: 8_000)
+    check(machine.handleSubmit(nowMs: 8_200) == .submit, "发送 → submit")
+    check(machine.isSweating == false, "发送时停止流汗")
+    check(machine.tick(nowMs: 8_200 + MascotStateMachine.submitHoldMs - 1) == false, "发送保持期内不复位")
+    check(machine.state == .submit, "保持期内仍为 submit")
+    check(machine.tick(nowMs: 8_200 + MascotStateMachine.submitHoldMs) == true, "发送保持结束触发复位")
+    check(machine.state == .idle && machine.eyeTarget == nil, "发送后复位待机且视线回正")
+
+    // 清空：立即复位
+    _ = machine.handleKeyPress(target: target, nowMs: 12_000)
+    check(machine.state == .typing, "清空前为输入态")
+    machine.handleClear()
+    check(machine.state == .idle && machine.eyeTarget == nil && !machine.isSweating, "清空后立即复位待机")
+
+    // 待机眨眼节奏
+    var blinker = MascotStateMachine(nowMs: 0)
+    check(blinker.blink == false, "初始不眨眼")
+    check(blinker.tick(nowMs: MascotStateMachine.blinkIntervalMs - 1) == false, "眨眼间隔前不眨眼")
+    check(blinker.tick(nowMs: MascotStateMachine.blinkIntervalMs) == true && blinker.blink == true, "到达间隔触发眨眼")
+    check(blinker.tick(nowMs: MascotStateMachine.blinkIntervalMs + MascotStateMachine.blinkDurationMs) == true && blinker.blink == false, "眨眼持续结束后恢复")
+    check(blinker.tick(nowMs: MascotStateMachine.blinkIntervalMs * 2) == true && blinker.blink == true, "下一次眨眼周期")
+
+    // 输入时打断眨眼
+    _ = blinker.handleKeyPress(target: target, nowMs: MascotStateMachine.blinkIntervalMs * 2)
+    check(blinker.blink == false, "按键时结束眨眼")
+
+    // 归一化
+    let norm = MascotStateMachine.normalizedTarget(point: CGPoint(x: 150, y: -20), in: CGRect(x: 0, y: 0, width: 300, height: 200))
+    check(norm == CGPoint(x: 0.5, y: 0.0), "归一化坐标并钳制到 0...1，实际 \(norm)")
+    let zero = MascotStateMachine.normalizedTarget(point: CGPoint(x: 5, y: 5), in: .zero)
+    check(zero == CGPoint(x: 0.5, y: 0.5), "零尺寸安全返回中心")
+}
+
+// MARK: - 键盘布局
+
+section("KeyboardLayout 几何")
+do {
+    let portraitMascot = KeyboardLayoutCalculator.metrics(for: CGSize(width: 390, height: 400), mascotVisible: true, compactHeight: false)
+    check(portraitMascot.preferredHeight == 304, "竖屏含吉祥物推荐高度 = 36+28+44+4×42+3×6+10 = 304，实际 \(portraitMascot.preferredHeight)")
+    check(portraitMascot.topChromeHeight == 108, "topChrome = 工具栏 36 + 吉祥物 28 + 候选栏 44 = 108")
+    let portraitNoMascot = KeyboardLayoutCalculator.metrics(for: .zero, mascotVisible: false, compactHeight: false)
+    check(portraitNoMascot.preferredHeight == 276, "关闭吉祥物推荐高度 276，实际 \(portraitNoMascot.preferredHeight)")
+    let compact = KeyboardLayoutCalculator.metrics(for: .zero, mascotVisible: true, compactHeight: true)
+    check(compact.mascotHeight == 0 && compact.topChromeHeight == 66, "横屏隐藏吉祥物，topChrome = 30+36 = 66")
+    check(compact.preferredHeight == 220, "横屏推荐高度 220，实际 \(compact.preferredHeight)")
+
+    // 字母面板行结构
+    let rowsShift = KeyboardLayoutCalculator.rows(panel: .letters, shifted: false, needsGlobe: true, returnLabel: "发送")
+    check(rowsShift.count == 4, "字母面板 4 行")
+    check(rowsShift[0].count == 10 && rowsShift[1].count == 9 && rowsShift[2].count == 9, "字母行键数 10/9/9")
+    check(rowsShift[0].first?.label == "q" && rowsShift[0].first?.action == .letter("q"), "未 Shift 时小写 q")
+    check(rowsShift[2].first?.action == .shift && rowsShift[2].last?.action == .backspace, "第三行首尾为 Shift/退格")
+    check(rowsShift[3].contains { $0.action == .globe }, "needsGlobe 时底行含地球键")
+    check(rowsShift[3].contains { $0.action == .switchToNumbers && $0.label == "123" }, "底行含 123 面板切换键")
+    check(rowsShift[3].contains { $0.action == .returnKey && $0.label == "发送" && $0.isAccentKey }, "回车键使用强调色并显示 发送")
+    let rowsUpper = KeyboardLayoutCalculator.rows(panel: .letters, shifted: true, needsGlobe: false, returnLabel: "换行")
+    check(rowsUpper[0].first?.label == "Q" && rowsUpper[0].first?.action == .letter("q"), "Shift 时显示大写 Q，动作仍为小写 q")
+    check(rowsUpper[3].contains { $0.action == .globe } == false, "needsGlobe=false 不显示地球键")
+    check(rowsUpper[3].contains { $0.id == "key_space" }, "底行含空格")
+    check(rowsUpper[3].contains { $0.action == .switchToEmoji }, "底行含 Emoji 面板键")
+
+    // 数字符号面板
+    let numberRows = KeyboardLayoutCalculator.rows(panel: .numbers, shifted: false, needsGlobe: true, returnLabel: "换行")
+    check(numberRows.count == 4 && numberRows[0].count == 10, "数字面板 4 行，首行 10 个数字键")
+    check(numberRows[0][1].action == .number("2"), "数字键动作")
+    check(numberRows[2].contains { $0.action == .backspace }, "符号第三行含退格")
+    check(numberRows[3].contains { $0.action == .switchToLetters && $0.label == "ABC" }, "数字面板可切回 ABC")
+    check(numberRows.flatMap { $0 }.contains { $0.action == .symbol("。") }, "符号行含中文句号")
+
+    // Emoji 面板
+    let emojiRows = KeyboardLayoutCalculator.rows(panel: .emoji, shifted: false, needsGlobe: false, returnLabel: "换行")
+    check(emojiRows.count == 4, "Emoji 面板 4 行")
+    check(emojiRows[0].count == 6 && emojiRows[1].count == 6 && emojiRows[2].count == 6, "Emoji 网格 3×6")
+    check(emojiRows[0][0].action == .emoji("😀"), "Emoji 键动作")
+    check(emojiRows[3].contains { $0.action == .backspace } && emojiRows[3].contains { $0.action == .switchToLetters }, "Emoji 底行含 ABC 与退格")
+
+    // 竖屏布局：键帽在键区内、不重叠、不越界
+    func verify(_ output: KeyboardLayoutOutput, label: String) {
+        let bounds = CGRect(origin: .zero, size: output.keyAreaSize)
+        for key in output.keys {
+            check(bounds.insetBy(dx: -0.6, dy: -0.6).contains(key.frame), "\(label)：键 \(key.spec.id) 不越界 \(key.frame) vs \(bounds)")
+            check(key.frame.width > 8 && key.frame.height > 8, "\(label)：键 \(key.spec.id) 尺寸合理 \(key.frame.size)")
+        }
+        let all = output.keys
+        var overlaps = 0
+        for i in 0..<all.count {
+            for j in (i + 1)..<all.count {
+                if all[i].frame.intersection(all[j].frame).width > 0.6 && all[i].frame.intersection(all[j].frame).height > 0.6 {
+                    overlaps += 1
+                }
+            }
+        }
+        check(overlaps == 0, "\(label)：键帽不重叠（重叠数 \(overlaps)）")
+    }
+
+    let portraitSize = CGSize(width: 390, height: 304)
+    let portraitOut = KeyboardLayoutCalculator.layout(rows: rowsShift, in: portraitSize, mascotVisible: true, compactHeight: false)
+    check(portraitOut.keyAreaSize.height == 196, "竖屏键区高度 = 304 - 108 = 196，实际 \(portraitOut.keyAreaSize.height)")
+    check(portraitOut.effectiveRowHeight == 42, "竖屏行高 42 不被压缩，实际 \(portraitOut.effectiveRowHeight)")
+    check(portraitOut.keys.count == rowsShift.flatMap { $0 }.count, "所有键位均生成 frame")
+    verify(portraitOut, label: "竖屏 390×304")
+
+    // 窄屏（iPhone SE 宽度 375）与关闭吉祥物
+    let noMascotRows = KeyboardLayoutCalculator.rows(panel: .letters, shifted: false, needsGlobe: false, returnLabel: "换行")
+    let noMascotOut = KeyboardLayoutCalculator.layout(rows: noMascotRows, in: CGSize(width: 375, height: 276), mascotVisible: false, compactHeight: false)
+    check(noMascotOut.keyAreaSize.height == 196, "关闭吉祥物时键区仍为 196")
+    check(noMascotOut.effectiveRowHeight == 42, "关闭吉祥物时行高 42")
+    verify(noMascotOut, label: "竖屏 375×276 无吉祥物")
+
+    // 横屏：紧凑高度 220，隐藏吉祥物
+    let landscapeRows = KeyboardLayoutCalculator.rows(panel: .letters, shifted: false, needsGlobe: true, returnLabel: "发送")
+    let landscapeOut = KeyboardLayoutCalculator.layout(rows: landscapeRows, in: CGSize(width: 844, height: 220), mascotVisible: true, compactHeight: true)
+    check(landscapeOut.metrics.mascotHeight == 0, "横屏布局忽略吉祥物条")
+    check(landscapeOut.keyAreaSize.height == 154, "横屏键区高度 = 220 - 66 = 154，实际 \(landscapeOut.keyAreaSize.height)")
+    check(landscapeOut.effectiveRowHeight == 34, "横屏行高 34，实际 \(landscapeOut.effectiveRowHeight)")
+    verify(landscapeOut, label: "横屏 844×220")
+
+    // 系统给到高度不足时压缩行高以适应（不低于 22）
+    let shrunk = KeyboardLayoutCalculator.layout(rows: rowsShift, in: CGSize(width: 390, height: 290), mascotVisible: true, compactHeight: false)
+    check(shrunk.effectiveRowHeight == 38, "高度不足时压缩行高到 38，实际 \(shrunk.effectiveRowHeight)")
+    verify(shrunk, label: "压缩 390×290")
+    let extreme = KeyboardLayoutCalculator.layout(rows: rowsShift, in: CGSize(width: 390, height: 200), mascotVisible: true, compactHeight: false)
+    check(extreme.effectiveRowHeight == 22, "极端高度下限行高 22，实际 \(extreme.effectiveRowHeight)")
+
+    // Emoji / 数字面板同样铺满且不重叠
+    verify(KeyboardLayoutCalculator.layout(rows: emojiRows, in: portraitSize, mascotVisible: true, compactHeight: false), label: "竖屏 Emoji")
+    verify(KeyboardLayoutCalculator.layout(rows: numberRows, in: portraitSize, mascotVisible: true, compactHeight: false), label: "竖屏 数字符号")
+    verify(KeyboardLayoutCalculator.layout(rows: numberRows, in: CGSize(width: 844, height: 220), mascotVisible: true, compactHeight: true), label: "横屏 数字符号")
+
+    // 零尺寸安全
+    let zeroOut = KeyboardLayoutCalculator.layout(rows: rowsShift, in: .zero, mascotVisible: true, compactHeight: false)
+    check(zeroOut.keys.isEmpty, "零尺寸不产生键位")
+}
+
+// MARK: - 汇总
+
+print("")
+print(failedCount == 0 ? "全部通过：\(passedCount) 项断言" : "存在失败：通过 \(passedCount) 项，失败 \(failedCount) 项")
+exit(failedCount == 0 ? 0 : 1)

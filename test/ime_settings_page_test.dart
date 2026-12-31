@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
@@ -199,7 +200,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('保留最近 100 条 / 7 天'), findsOneWidget);
     expect(find.textContaining('实时剪切板'), findsOneWidget);
-    expect(find.text('尚未接入'), findsOneWidget);
+    expect(
+      find.text(
+        (Platform.isMacOS || Platform.isWindows)
+            ? '原生桥待探测'
+            : '仅桌面端支持',
+      ),
+      findsOneWidget,
+    );
 
     // 节点在线联想开关：默认开启，关闭后持久化
     final ime = GetIt.instance<ImeService>();

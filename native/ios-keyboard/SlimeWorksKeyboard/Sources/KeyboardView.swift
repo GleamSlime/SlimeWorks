@@ -1,0 +1,399 @@
+import UIKit
+
+/// 自绘键盘视图：顶部工具栏 + 吉祥物条 + 候选栏 + 键帽区 + 顶层动画/浮层/提示。
+///
+/// 视图层级（自上而下）：toolbarView → mascotView → candidateBar → keyArea；
+/// `effectLayer` 位于所有键帽之上，用于吉祥物手臂与爪印粒子；`sheetView`/`toastLabel` 位于最上层。
+/// 仅本视图与 `view.safeAreaLayoutGuide` 之间使用 Auto Layout，内部统一手动 frame 布局，避免每次按键触发约束重建。
+final class KeyboardView: UIView {
+    // 回调（由 KeyboardViewController 注入）
+    var onKeyAction: ((KeySpec) -> Void)?
+    var onToolAction: ((ToolbarTool) -> Void)?
+    var onCandidateSelected: ((Int) -> Void)?
+    var onExpandCandidates: (() -> Void)?
+    var onStatusTap: (() -> Void)?
+
+    private(set) var panel: KeyboardPanel = .letters
+    private(set) var isShifted = false
+    private(set) var palette: KeyboardPalette?
+    private var isDarkTheme = false
+
+    /// 系统是否要求显示地球键（`needsInputModeSwitchKey`）。
+    var needsGlobe = false {
+        didSet { if oldValue != needsGlobe { setNeedsLayout() } }
+    }
+    /// 回车键文案（发送 / 搜索 / 换行…）。
+    var returnLabel = "换行" {
+        didSet { if oldValue != returnLabel { setNeedsLayout() } }
+    }
+    private(set) var mascotEnabled = true
+    private(set) var reduceMotion = false
+
+    let toolbarView = ToolbarView()
+    let mascotView = MascotView()
+    let candidateBar = CandidateBarView()
+    private let keyArea = UIView()
+    private let effectLayer = CALayer()
+    private let animator = MascotAnimator()
+
+    private var keyViews: [String: KeyCapView] = [:]
+    private var keyCenterCache: [String: CGPoint] = [:]
+    private var keyAreaRectInKeyboard: CGRect = .zero
+    private var effectAttached = false
+    private var compactHeight = false
+    private var appliedKeyFontSize: CGFloat = 20
+
+    private(set) var sheetView: OverlaySheetView?
+    private let toastLabel = UILabel()
+    private var toastTimer: Timer?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        clipsToBounds = false
+
+        addSubview(toolbarView)
+        addSubview(mascotView)
+        addSubview(candidateBar)
+        keyArea.backgroundColor = .clear
+        addSubview(keyArea)
+
+        effectLayer.frame = bounds
+        effectLayer.actions = ["position": NSNull(), "bounds": NSNull()]
+        layer.addSublayer(effectLayer)
+
+        toastLabel.isHidden = true
+        toastLabel.textAlignment = .center
+        toastLabel.numberOfLines = 0
+        toastLabel.font = .systemFont(ofSize: 12.5, weight: .medium)
+        toastLabel.layer.cornerRadius = 12
+        toastLabel.layer.masksToBounds = true
+        toastLabel.alpha = 0
+        addSubview(toastLabel)
+
+        toolbarView.onSelect = { [weak self] tool in self?.onToolAction?(tool) }
+        candidateBar.onSelect = { [weak self] index in self?.onCandidateSelected?(index) }
+        candidateBar.onExpand = { [weak self] in self?.onExpandCandidates?() }
+        candidateBar.onPlaceholderTap = { [weak self] in self?.onStatusTap?() }
+
+        animator.attach(to: effectLayer)
+        effectAttached = true
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) 未实现")
+    }
+
+    deinit {
+        toastTimer?.invalidate()
+        animator.detach()
+    }
+
+    // MARK: - 主题与外观
+
+    func apply(palette: KeyboardPalette, isDark: Bool) {
+        self.palette = palette
+        self.isDarkTheme = isDark
+        toolbarView.apply(palette: palette)
+        candidateBar.apply(palette: palette)
+        candidateBar.rerender()
+        mascotView.apply(palette: palette, isDark: isDark)
+        applyToastStyle()
+        restyleAllKeys()
+        setNeedsLayout()
+    }
+
+    private func applyToastStyle() {
+        guard let palette = palette else { return }
+        toastLabel.backgroundColor = palette.keyText.withAlphaComponent(0.9)
+        toastLabel.textColor = palette.background
+    }
+
+    func setMascotEnabled(_ enabled: Bool) {
+        guard mascotEnabled != enabled else { return }
+        mascotEnabled = enabled
+        if !enabled {
+            mascotView.handle(.clear)
+            mascotView.stopAnimations()
+            animator.cancelAll()
+        }
+        setNeedsLayout()
+    }
+
+    func setReduceMotion(_ reduced: Bool) {
+        guard reduceMotion != reduced else { return }
+        reduceMotion = reduced
+        animator.setReducedMotion(reduced)
+        mascotView.setReduceMotion(reduced)
+    }
+
+    func setShifted(_ active: Bool) {
+        guard isShifted != active else { return }
+        isShifted = active
+        for view in keyViews.values {
+            switch view.spec.action {
+            case .shift:
+                view.setShiftActive(active)
+            case .letter(let ch):
+                view.setLetterLabel(active ? ch.uppercased() : ch.lowercased())
+            default:
+                break
+            }
+        }
+    }
+
+    func setPanel(_ newPanel: KeyboardPanel) {
+        guard panel != newPanel else { return }
+        panel = newPanel
+        if newPanel != .letters { isShifted = false }
+        setNeedsLayout()
+    }
+
+    // MARK: - 吉祥物 / 动画
+
+    /// 状态机与动画入口：按键按下瞬间由键帽触发（手指按下即反应，不等抬手）。
+    private func handlePressBegan(_ spec: KeySpec) {
+        guard mascotEnabled else { return }
+        let now = PinyinEngine.nowMs()
+        let center = keyCenterInKeyboard(spec.id) ?? CGPoint(x: bounds.midX, y: bounds.midY)
+        let normalized = MascotStateMachine.normalizedTarget(point: center, in: keyAreaRectInKeyboard)
+        switch spec.action {
+        case .backspace:
+            mascotView.handle(.backspace(target: normalized, nowMs: now))
+        case .returnKey:
+            mascotView.handle(.submit(nowMs: now))
+        case .shift, .globe, .switchToNumbers, .switchToLetters, .switchToEmoji:
+            // 面板/修饰键不驱动吉祥物，但仍有键帽按压反馈
+            return
+        default:
+            mascotView.handle(.keyPress(target: normalized, nowMs: now))
+        }
+        if !reduceMotion && !mascotView.isStatic {
+            let from = mascotView.shoulderAnchor(in: self)
+            animator.triggerArm(from: from, to: center, accent: palette?.accent ?? .systemPink)
+        }
+        mascotView.startAnimations()
+    }
+
+    /// 选词/发送确认：吉祥物进入「发送」态，保持片刻后自动复位待机。
+    func notifyConfirmed() {
+        guard mascotEnabled else { return }
+        mascotView.handle(.submit(nowMs: PinyinEngine.nowMs()))
+        mascotView.startAnimations()
+    }
+
+    /// 组合串清空：吉祥物立即复位待机，取消未完成的手臂/粒子动画。
+    func notifyCompositionCleared() {
+        guard mascotEnabled else { return }
+        mascotView.handle(.clear)
+        animator.cancelAll()
+    }
+
+    func startAnimations() {
+        mascotView.startAnimations()
+    }
+
+    func stopAnimations() {
+        mascotView.stopAnimations()
+        animator.cancelAll()
+        toastTimer?.invalidate()
+        toastTimer = nil
+        if !toastLabel.isHidden {
+            toastLabel.alpha = 0
+            toastLabel.isHidden = true
+        }
+    }
+
+    /// 内存告警：释放粒子图层、吉祥物降级为静态图标、收起浮层、清理提示定时器。
+    func enterLowMemoryMode() {
+        animator.releaseParticleCaches()
+        mascotView.degradeToStatic()
+        toastTimer?.invalidate()
+        toastTimer = nil
+        toastLabel.isHidden = true
+        toastLabel.alpha = 0
+        sheetView?.releaseForMemoryWarning()
+        sheetView?.removeFromSuperview()
+        sheetView = nil
+    }
+
+    /// 调试/诊断：动画器常驻图层数与触发计数。
+    var animatorResidentLayerCount: Int { animator.residentLayerCount }
+    var mascotIsStatic: Bool { mascotView.isStatic }
+    var mascotIsAnimating: Bool { mascotView.isAnimating }
+
+    // MARK: - 布局
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let width = bounds.width
+        let height = bounds.height
+        guard width > 0, height > 0 else { return }
+        compactHeight = traitCollection.verticalSizeClass == .compact
+        let mascotVisible = mascotEnabled && !compactHeight
+        let metrics = KeyboardLayoutCalculator.metrics(for: bounds.size, mascotVisible: mascotVisible, compactHeight: compactHeight)
+
+        var y: CGFloat = 0
+        toolbarView.frame = CGRect(x: 0, y: 0, width: width, height: metrics.toolbarHeight)
+        y += metrics.toolbarHeight
+
+        let mascotHeight = mascotVisible ? metrics.mascotHeight : 0
+        mascotView.isHidden = mascotHeight <= 0
+        mascotView.frame = CGRect(x: 0, y: y, width: width, height: mascotHeight)
+        y += mascotHeight
+
+        candidateBar.frame = CGRect(x: 0, y: y, width: width, height: metrics.candidateHeight)
+        y += metrics.candidateHeight
+
+        keyArea.frame = CGRect(x: 0, y: y, width: width, height: max(0, height - y))
+        effectLayer.frame = bounds
+        layoutKeys(metrics: metrics, mascotVisible: mascotVisible)
+        layoutToast()
+        sheetView?.frame = bounds
+    }
+
+    private func layoutKeys(metrics: KeyboardLayoutMetrics, mascotVisible: Bool) {
+        let rows = KeyboardLayoutCalculator.rows(panel: panel, shifted: isShifted, needsGlobe: needsGlobe, returnLabel: returnLabel)
+        let output = KeyboardLayoutCalculator.layout(rows: rows, in: bounds.size, mascotVisible: mascotVisible, compactHeight: compactHeight)
+        keyAreaRectInKeyboard = keyArea.frame
+        keyCenterCache.removeAll(keepingCapacity: true)
+        var activeIds = Set<String>()
+        activeIds.reserveCapacity(output.keys.count)
+        let fontSize = max(14, floor(output.effectiveRowHeight * 0.48))
+        appliedKeyFontSize = fontSize
+        for item in output.keys {
+            activeIds.insert(item.spec.id)
+            let view: KeyCapView
+            if let existing = keyViews[item.spec.id] {
+                view = existing
+            } else {
+                view = makeKeyView(spec: item.spec)
+                keyViews[item.spec.id] = view
+                keyArea.addSubview(view)
+            }
+            view.frame = item.frame
+            keyCenterCache[item.spec.id] = CGPoint(x: item.frame.midX, y: item.frame.midY)
+            styleKey(view, fontSize: fontSize)
+        }
+        // 释放当前面板不再使用的键帽（切换面板后不保留旧面板视图），控制视图数量上限。
+        let staleIds = keyViews.keys.filter { !activeIds.contains($0) }
+        for id in staleIds {
+            keyViews[id]?.removeFromSuperview()
+            keyViews.removeValue(forKey: id)
+        }
+    }
+
+    private func makeKeyView(spec: KeySpec) -> KeyCapView {
+        let view = KeyCapView(spec: spec)
+        view.onPressBegan = { [weak self] spec in self?.handlePressBegan(spec) }
+        view.onTap = { [weak self] spec in self?.onKeyAction?(spec) }
+        view.onRepeat = { [weak self] spec in self?.onKeyAction?(spec) }
+        return view
+    }
+
+    private func styleKey(_ view: KeyCapView, fontSize: CGFloat) {
+        guard let palette = palette else { return }
+        view.apply(palette: palette, fontSize: fontSize)
+        switch view.spec.action {
+        case .shift:
+            view.setShiftActive(isShifted)
+        case .letter(let ch):
+            view.setLetterLabel(isShifted ? ch.uppercased() : ch.lowercased())
+        default:
+            break
+        }
+    }
+
+    private func restyleAllKeys() {
+        for view in keyViews.values {
+            styleKey(view, fontSize: appliedKeyFontSize)
+        }
+    }
+
+    /// 键帽中心（KeyboardView 坐标系）；用于手臂动画终点与吉祥物注视。
+    func keyCenterInKeyboard(_ keyId: String) -> CGPoint? {
+        guard let point = keyCenterCache[keyId] else { return nil }
+        return CGPoint(x: keyArea.frame.minX + point.x, y: keyArea.frame.minY + point.y)
+    }
+
+    /// 指定键帽中心（KeyboardView 坐标系）的只读查询，供诊断/测试使用。
+    func keyCenterForDiagnostics(_ keyId: String) -> CGPoint? {
+        keyCenterInKeyboard(keyId)
+    }
+
+    /// 诊断/冒烟测试钩子（供 Harness 使用）：模拟按下某个键，走与真实触摸相同的路径（状态机 + 手臂 + 键位动作）。
+    func simulatePressForDiagnostics(keyId: String) {
+        guard let view = keyViews[keyId] else { return }
+        handlePressBegan(view.spec)
+        onKeyAction?(view.spec)
+    }
+
+    // MARK: - 浮层与提示
+
+    var isSheetShowing: Bool { sheetView?.isShowing ?? false }
+
+    func showSheet(_ content: SheetContent, onSelect: ((String) -> Void)?, onClose: (() -> Void)? = nil) {
+        guard let palette = palette else { return }
+        let sheet: OverlaySheetView
+        if let existing = sheetView {
+            sheet = existing
+        } else {
+            sheet = OverlaySheetView(frame: bounds)
+            sheet.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            addSubview(sheet)
+            sheetView = sheet
+        }
+        sheet.onSelect = { [weak self] rowId in
+            self?.sheetView?.hide()
+            onSelect?(rowId)
+        }
+        sheet.onClose = { [weak self] in
+            self?.sheetView?.hide()
+            onClose?()
+        }
+        sheet.frame = bounds
+        sheet.show(content, palette: palette)
+        sheet.frame = bounds
+    }
+
+    func hideSheet() {
+        sheetView?.hide()
+    }
+
+    func showToast(_ text: String, duration: TimeInterval = 1.8) {
+        guard let palette = palette, bounds.width > 0 else { return }
+        toastTimer?.invalidate()
+        toastLabel.text = text
+        toastLabel.backgroundColor = palette.keyText.withAlphaComponent(0.9)
+        toastLabel.textColor = palette.background
+        toastLabel.isHidden = false
+        toastLabel.alpha = 1
+        setNeedsLayout()
+        layoutIfNeeded()
+        let timer = Timer(timeInterval: duration, repeats: false) { [weak self] _ in
+            self?.fadeToast()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        toastTimer = timer
+    }
+
+    private func fadeToast() {
+        toastTimer?.invalidate()
+        toastTimer = nil
+        UIView.animate(withDuration: 0.2, animations: {
+            self.toastLabel.alpha = 0
+        }, completion: { _ in
+            if self.toastTimer == nil { self.toastLabel.isHidden = true }
+        })
+    }
+
+    private func layoutToast() {
+        guard !toastLabel.isHidden, let text = toastLabel.text, !text.isEmpty else { return }
+        let maxWidth = max(40, bounds.width - 32)
+        let fit = toastLabel.sizeThatFits(CGSize(width: maxWidth - 24, height: 80))
+        let width = min(maxWidth, ceil(fit.width) + 24)
+        let height = ceil(fit.height) + 12
+        let top = toolbarView.frame.maxY + (mascotView.isHidden ? 0 : mascotView.frame.height) + candidateBar.frame.height
+        toastLabel.frame = CGRect(x: (bounds.width - width) / 2, y: top + 8, width: width, height: height)
+    }
+}

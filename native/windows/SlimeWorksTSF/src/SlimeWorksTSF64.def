@@ -1,0 +1,8 @@
+; SlimeWorks TSF 文本服务（x64）导出表
+; 导出名与 src/DllMain.cpp 中的 STDAPI 实现一一对应；x64 无名称修饰。
+LIBRARY SlimeWorksTSF64
+EXPORTS
+    DllCanUnloadNow      PRIVATE
+    DllGetClassObject    PRIVATE
+    DllRegisterServer    PRIVATE
+    DllUnregisterServer  PRIVATE

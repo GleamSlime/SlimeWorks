@@ -1,0 +1,144 @@
+# SlimeWorks IME 最小全拼词表 fixture（供自测与首次离线兜底）
+# 后续由节点词库包（full / lite）替换；字段：text / code / weight。
+---
+name: luna_pinyin
+version: "0.1"
+sort: by_weight
+use_preset_vocabulary: false
+columns:
+  - text
+  - code
+  - weight
+...
+
+# ---- 单字 ----
+你	ni	9000
+好	hao	9000
+您	nin	8000
+史	shi	8000
+来	lai	8000
+姆	mu	7000
+世	shi	7000
+界	jie	7000
+是	shi	9000
+的	de	9500
+中	zhong	8000
+国	guo	8000
+人	ren	8000
+我	wo	9000
+们	men	7000
+在	zai	8000
+有	you	8000
+时	shi	7000
+间	jian	7000
+输	shu	6000
+入	ru	6000
+法	fa	7000
+测	ce	6000
+试	shi	6000
+联	lian	6000
+想	xiang	6000
+键	jian	6000
+盘	pan	6000
+皮	pi	5000
+肤	fu	5000
+拼	pin	6000
+音	yin	6000
+文	wen	7000
+猫	mao	6000
+黑	hei	6000
+泥	ni	5000
+壕	hao	5000
+词	ci	5000
+库	ku	5000
+节	jie	5000
+点	dian	5000
+上	shang	7000
+下	xia	7000
+大	da	8000
+小	xiao	8000
+不	bu	9000
+了	le	9000
+这	zhe	8000
+那	na	8000
+个	ge	8000
+一	yi	8000
+二	er	7000
+三	san	7000
+四	si	7000
+五	wu	7000
+六	liu	6000
+七	qi	6000
+八	ba	6000
+九	jiu	6000
+十	shi	6000
+天	tian	7000
+地	di	7000
+他	ta	8000
+她	ta	7000
+它	ta	7000
+说	shuo	8000
+要	yao	8000
+就	jiu	7000
+能	neng	7000
+会	hui	7000
+可	ke	7000
+以	yi	7000
+做	zuo	7000
+看	kan	7000
+听	ting	7000
+写	xie	6000
+读	du	6000
+书	shu	7000
+工	gong	7000
+作	zuo	7000
+学	xue	7000
+习	xi	7000
+朋	peng	6000
+友	you	7000
+家	jia	7000
+电	dian	7000
+脑	nao	6000
+手	shou	7000
+机	ji	7000
+吗	ma	6000
+什	shen	6000
+么	me	6000
+怎	zen	6000
+没	mei	6000
+谢	xie	6000
+早	zao	6000
+安	an	6000
+
+# ---- 词语 ----
+你好	ni hao	100000
+您好	nin hao	50000
+史莱姆	shi lai mu	100000
+世界	shi jie	80000
+时间	shi jian	80000
+中国	zhong guo	80000
+中文	zhong wen	70000
+输入法	shu ru fa	70000
+输入	shu ru	50000
+联想	lian xiang	60000
+键盘	jian pan	60000
+皮肤	pi fu	50000
+拼音	pin yin	60000
+黑猫	hei mao	50000
+黑猫粉灰	hei mao fen hui	40000
+泥壕	ni hao	20000
+我们	wo men	80000
+什么	shen me	80000
+怎么	zen me	70000
+可以	ke yi	70000
+没有	mei you	70000
+一个	yi ge	70000
+这个	zhe ge	60000
+测试	ce shi	50000
+你好吗	ni hao ma	30000
+早上好	zao shang hao	30000
+谢谢	xie xie	50000
+朋友	peng you	50000
+电脑	dian nao	50000
+手机	shou ji	50000
+节点	jie dian	50000

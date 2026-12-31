@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -215,11 +216,14 @@ void main() {
       SharedPreferences.setMockInitialValues(<String, Object>{});
     });
 
-    test('实时开关默认关闭且持久化；明确标记当前尚未支持系统监听', () async {
+    test('实时开关默认关闭且持久化；支持能力按桌面平台判定', () async {
       final service = ClipboardService(_FakeNodeSettingsService());
       await service.init();
       expect(service.realtimeEnabled.value, isFalse);
-      expect(service.realtimeSupported, isFalse);
+      expect(
+        service.realtimeSupported,
+        Platform.isMacOS || Platform.isWindows,
+      );
 
       await service.setRealtimeEnabled(true);
       expect(service.realtimeEnabled.value, isTrue);

@@ -24,6 +24,7 @@ import 'package:slime_works/core/services/ollama/ollama_settings_service.dart';
 import 'package:slime_works/core/services/lan_transfer_service.dart';
 import 'package:slime_works/core/services/game_library_metadata_api.dart';
 import 'package:slime_works/core/services/node/node_log_reporter.dart';
+import 'package:slime_works/core/services/clipboard_realtime_coordinator.dart';
 import 'package:slime_works/core/services/clipboard_service.dart';
 import 'package:slime_works/core/services/ime_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
@@ -253,6 +254,9 @@ void getItInit() {
   );
   getIt.registerLazySingleton<ClipboardService>(
     () => ClipboardService(getIt<NodeSettingsService>()),
+  );
+  getIt.registerLazySingleton<ClipboardRealtimeCoordinator>(
+    () => ClipboardRealtimeCoordinator(service: getIt<ClipboardService>()),
   );
 
   // 流水账服务（手工记账 + 邮件账单自动入账）

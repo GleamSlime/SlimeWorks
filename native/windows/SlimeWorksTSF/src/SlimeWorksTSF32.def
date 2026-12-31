@@ -1,0 +1,9 @@
+; SlimeWorks TSF 文本服务（x86）导出表
+; x86 下 STDAPI 为 __stdcall，符号名为 _Name@N；这里显式映射为无修饰导出名，
+; 供 32 位 regsvr32 / COM 按标准名字 DllRegisterServer 等查找。
+LIBRARY SlimeWorksTSF32
+EXPORTS
+    DllCanUnloadNow=_DllCanUnloadNow@0           PRIVATE
+    DllGetClassObject=_DllGetClassObject@12      PRIVATE
+    DllRegisterServer=_DllRegisterServer@0       PRIVATE
+    DllUnregisterServer=_DllUnregisterServer@0   PRIVATE

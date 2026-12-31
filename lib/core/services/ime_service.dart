@@ -4,11 +4,18 @@ import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:dio/dio.dart' show DioException, DioExceptionType;
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/services/app_info_service.dart';
+import 'package:slime_works/core/services/ime/ime_dictionary_installer.dart';
+import 'package:slime_works/core/services/ime/ime_shared_bridge.dart';
+import 'package:slime_works/core/services/ime/ime_shared_contract.dart';
 import 'package:slime_works/core/services/node/node_actions.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/services/node/node_transport.dart'
+    show NodeAuth;
 import 'package:slime_works/core/utils/instance_id.dart';
 import 'package:slime_works/core/utils/logger.dart';
 
@@ -378,9 +385,16 @@ class ImeSyncResult {
 /// 远程模式下只调用当前远程节点，远程不可用时给出明确错误状态，**不会回退到本机**。
 /// 本地偏好（节点在线联想开关、皮肤、吉祥物开关）保存在 SharedPreferences。
 class ImeService extends GetxService {
-  ImeService(this._nodes);
+  ImeService(
+    this._nodes, {
+    ImeSharedBridge? sharedBridge,
+    ImeDictionaryInstaller? dictionaryInstaller,
+  }) : _sharedBridge = sharedBridge ?? ImeSharedBridge(),
+       _installer = dictionaryInstaller;
 
   final NodeSettingsService _nodes;
+  final ImeSharedBridge _sharedBridge;
+  ImeDictionaryInstaller? _installer;
   final Loggers _logger = Loggers(name: '输入法服务');
 
   static const String prefsNodePredictEnabled = 'ime_node_predict_enabled';
@@ -405,6 +419,16 @@ class ImeService extends GetxService {
 
   final RxBool loadingManifest = false.obs;
   final RxBool syncing = false.obs;
+
+  /// 词库包下载/校验/安装状态。
+  final RxBool dictionarySyncing = false.obs;
+  final RxDouble dictionaryProgress = 0.0.obs;
+  final Rxn<ImeInstalledDictionary> installedDictionary =
+      Rxn<ImeInstalledDictionary>();
+  final Rxn<String> dictionaryError = Rxn<String>();
+
+  /// 最近一次共享配置快照是否成功写入原生共享容器。
+  final RxBool sharedSnapshotSynced = false.obs;
 
   /// 节点在线联想开关（默认开启，本地偏好）。
   final RxBool nodePredictEnabled = true.obs;
@@ -433,6 +457,8 @@ class ImeService extends GetxService {
     skin.value = ImeKeyboardSkin.fromStorage(_prefs?.getString(prefsSkin));
     mascotEnabled.value = _prefs?.getBool(prefsMascotEnabled) ?? true;
     _initialized = true;
+    // 本地词库指针恢复不阻塞设置页初始化（测试/无 path_provider 环境会静默跳过）。
+    unawaited(restoreInstalledDictionary());
   }
 
   // ── 本地偏好 ──
@@ -441,18 +467,21 @@ class ImeService extends GetxService {
     nodePredictEnabled.value = value;
     final prefs = await _preferences;
     await prefs.setBool(prefsNodePredictEnabled, value);
+    await refreshSharedSnapshot();
   }
 
   Future<void> setSkin(ImeKeyboardSkin value) async {
     skin.value = value;
     final prefs = await _preferences;
     await prefs.setString(prefsSkin, value.id);
+    await refreshSharedSnapshot();
   }
 
   Future<void> setMascotEnabled(bool value) async {
     mascotEnabled.value = value;
     final prefs = await _preferences;
     await prefs.setBool(prefsMascotEnabled, value);
+    await refreshSharedSnapshot();
   }
 
   // ── 节点范围与设备标识 ──
@@ -592,6 +621,219 @@ class ImeService extends GetxService {
       rethrow;
     } finally {
       loadingManifest.value = false;
+    }
+  }
+
+  // ── 词库包下载、校验与共享快照 ──
+
+  /// 读取当前节点词库包使用的 baseUrl 与授权码明文（只用于请求头/密钥派生，禁止写日志）。
+  ({String baseUrl, String authCode}) _currentNodeDownloadEndpoint() {
+    if (_nodes.isRemoteMode) {
+      final nodeId = _nodes.resolveNodeSelection('');
+      final node = _nodes.getNodeById(nodeId);
+      return (
+        baseUrl: _nodes.getNodeEffectiveBaseUrl(nodeId),
+        authCode: node?.authCode.trim() ?? '',
+      );
+    }
+    return (
+      baseUrl: 'http://127.0.0.1:${_nodes.localNodeEffectivePort}',
+      authCode: _nodes.localNodeAuthCode.value.trim(),
+    );
+  }
+
+  Future<Directory> _dictionaryRoot() async {
+    final shared = await _sharedBridge.sharedContainer();
+    if (shared != null) return shared;
+    // 无 App Group（例如非沙盒桌面/测试环境）回退到应用支持目录下的独立子目录。
+    final support = await getApplicationSupportDirectory();
+    return Directory(p.join(support.path, 'ime_shared'));
+  }
+
+  ImeDictionaryInstaller _ensureInstaller() {
+    return _installer ??= ImeDictionaryInstaller(
+      rootProvider: _dictionaryRoot,
+      downloader: DioImeDictionaryDownloader(_nodes),
+    );
+  }
+
+  /// 下载并安装与当前节点/平台匹配的词库包（SHA-256 不匹配时保留旧词库）。
+  Future<ImeInstalledDictionary> syncDictionary({String? tier}) {
+    return _guardDictionary(() async {
+      final scope = currentScopeKey;
+      final manifestValue = await fetchManifest(tier: tier);
+      if (nodeStatus.value != ImeNodeStatus.supported) {
+        throw ImeException(
+          nodeError.value ?? '节点版本不支持，请升级节点',
+          kind: nodeStatus.value == ImeNodeStatus.unsupported
+              ? ImeErrorKind.unsupported
+              : ImeErrorKind.unreachable,
+        );
+      }
+      if (!manifestValue.hasPackage) {
+        throw const ImeException(
+          '节点尚未发布词库包，请先发布后重试',
+          kind: ImeErrorKind.invalidResponse,
+        );
+      }
+      final tierValue = manifestValue.tier.trim().isEmpty
+          ? (manifestValue.platform == 'ios' ? 'lite' : 'full')
+          : manifestValue.tier.trim();
+      final endpoint = _currentNodeDownloadEndpoint();
+      if (endpoint.baseUrl.isEmpty) {
+        throw const ImeException(
+          '节点地址为空，无法下载词库',
+          kind: ImeErrorKind.unreachable,
+        );
+      }
+      final Uri uri;
+      try {
+        uri = buildImeDictionaryUri(
+          baseUrl: endpoint.baseUrl,
+          downloadPath: manifestValue.downloadPath,
+          tier: tierValue,
+          version: manifestValue.version,
+        );
+      } catch (error) {
+        throw ImeException(
+          error is ImeDictionaryInstallException ? error.message : '词库下载地址无效',
+          kind: ImeErrorKind.invalidResponse,
+        );
+      }
+      final headers = <String, String>{};
+      if (endpoint.authCode.isNotEmpty) {
+        headers[NodeAuth.headerName] = NodeAuth.digest(endpoint.authCode);
+      }
+      final installer = _ensureInstaller();
+      final installed = await installer.install(
+        version: manifestValue.version,
+        tier: tierValue,
+        expectedSha256: manifestValue.sha256,
+        expectedSizeBytes: manifestValue.sizeBytes,
+        downloadUri: uri,
+        headers: headers,
+        onProgress: (value) => dictionaryProgress.value = value,
+      );
+      if (scope != currentScopeKey) {
+        throw const ImeException(
+          '节点已切换，词库安装结果未写入共享配置',
+          kind: ImeErrorKind.stale,
+        );
+      }
+      installedDictionary.value = installed;
+      dictionaryError.value = null;
+      await refreshSharedSnapshot();
+      return installed;
+    });
+  }
+
+  /// 回滚到上一版已安装词库，并刷新共享配置。
+  Future<ImeInstalledDictionary?> rollbackDictionary({String? tier}) async {
+    final current = installedDictionary.value;
+    final targetTier =
+        tier ?? current?.tier ?? (Platform.isIOS ? 'lite' : 'full');
+    final installer = _ensureInstaller();
+    final restored = await installer.rollback(targetTier);
+    if (restored != null) {
+      installedDictionary.value = restored;
+      dictionaryError.value = null;
+      await refreshSharedSnapshot();
+    }
+    return restored;
+  }
+
+  Future<T> _guardDictionary<T>(Future<T> Function() action) async {
+    dictionarySyncing.value = true;
+    dictionaryProgress.value = 0.0;
+    dictionaryError.value = null;
+    try {
+      return await action();
+    } on ImeException catch (error) {
+      dictionaryError.value = error.message;
+      rethrow;
+    } on ImeDictionaryInstallException catch (error) {
+      final kind = switch (error.kind) {
+        ImeDictionaryInstallErrorKind.invalidManifest ||
+        ImeDictionaryInstallErrorKind.checksumMismatch =>
+          ImeErrorKind.invalidResponse,
+        ImeDictionaryInstallErrorKind.downloadFailed =>
+          ImeErrorKind.unreachable,
+        ImeDictionaryInstallErrorKind.tooLarge ||
+        ImeDictionaryInstallErrorKind.io => ImeErrorKind.invalidInput,
+      };
+      dictionaryError.value = error.message;
+      throw ImeException(error.message, kind: kind);
+    } catch (error) {
+      final wrapped = ImeException.from(error);
+      dictionaryError.value = wrapped.message;
+      throw wrapped;
+    } finally {
+      dictionarySyncing.value = false;
+    }
+  }
+
+  /// 组装当前非敏感共享配置（不包含授权码、密钥、输入内容或词频明细）。
+  ImeSharedConfig buildSharedConfig() {
+    final remote = _nodes.isRemoteMode;
+    final nodeId = remote
+        ? (_nodes.resolveNodeSelection('').isEmpty
+              ? 'remote:unknown'
+              : _nodes.resolveNodeSelection(''))
+        : ImeSharedConfig.localNodeId;
+    final endpoint = remote && nodeId != 'remote:unknown'
+        ? _nodes.getNodeEffectiveBaseUrl(nodeId)
+        : '';
+    final prefs = _prefs;
+    final installed = installedDictionary.value;
+    final currentManifest = manifest.value;
+    final skinId = skin.value.id == 'black_cat_pink'
+        ? ImeSkinId.blackCatPink
+        : ImeSkinId.slimeWorks;
+    return ImeSharedConfig(
+      nodeMode: remote ? ImeNodeMode.remote : ImeNodeMode.local,
+      nodeId: nodeId,
+      nodeEndpoint: endpoint,
+      nodePredictEnabled: nodePredictEnabled.value,
+      predictTimeoutMs: ImeSharedConfigContract.defaultPredictTimeoutMs,
+      skinId: skinId,
+      mascotEnabled: mascotEnabled.value,
+      reduceMotion: prefs?.getBool('ime_reduce_motion') ?? false,
+      dictVersion: installed?.version ?? '0.0.0',
+      dictTier:
+          installed?.tier ??
+          currentManifest?.tier ??
+          (Platform.isIOS ? 'lite' : 'full'),
+      dictSha256: installed?.sha256 ?? '',
+      dictInstalledAtMs: installed?.installedAtMs ?? 0,
+      clipboardEnabled: prefs?.getBool('clipboard_realtime_enabled') ?? false,
+      clipboardRealtime: prefs?.getBool('clipboard_realtime_enabled') ?? false,
+      clipboardPollMs: ImeSharedConfigContract.defaultClipboardPollMs,
+      clipboardMaxItems: 100,
+      clipboardRetentionDays: 7,
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+  }
+
+  /// 把当前配置写入共享容器（输入法进程读取）；原生桥不可用时静默记为未同步。
+  Future<bool> refreshSharedSnapshot() async {
+    final config = buildSharedConfig();
+    final path = await _sharedBridge.write(config);
+    sharedSnapshotSynced.value = path != null;
+    return path != null;
+  }
+
+  /// 从本机安装状态与已写入的共享配置恢复（启动时调用，不发起网络请求）。
+  Future<void> restoreInstalledDictionary() async {
+    try {
+      final installer = _ensureInstaller();
+      final tier = Platform.isIOS ? 'lite' : 'full';
+      var current = await installer.readCurrent(tier);
+      if (current == null && tier == 'full') {
+        current = await installer.readCurrent('lite');
+      }
+      if (current != null) installedDictionary.value = current;
+    } catch (_) {
+      // 本地指针损坏不应阻塞启动，安装/回滚会重新建立。
     }
   }
 

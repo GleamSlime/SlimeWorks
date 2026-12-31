@@ -2,13 +2,15 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show GlobalCupertinoLocalizations;
 import 'package:slime_works/core/services/markdown_library_service.dart';
 import 'package:slime_works/core/services/ota_update_service.dart';
 import 'package:slime_works/core/services/update_check_coordinator.dart';
 import 'package:slime_works/core/widgets/ota_update_dialog.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard;
-import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
 import 'package:get/get.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
@@ -24,6 +26,9 @@ import 'package:slime_works/core/build_env.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/manga_service.dart';
 import 'package:slime_works/core/services/manga_download_service.dart';
+import 'package:slime_works/core/services/clipboard_realtime_coordinator.dart';
+import 'package:slime_works/core/services/clipboard_service.dart';
+import 'package:slime_works/core/services/ime_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/ios_quick_actions_service.dart';
 import 'package:slime_works/core/services/power_stats_service.dart';
@@ -164,6 +169,21 @@ Future<void> main([List<String> args = const []]) async {
 
   // 在 UI 启动前完成 NodeSettingsService 初始化，避免 ViewModel 与 _postAppInit 并发竞争
   await getIt<NodeSettingsService>().init();
+  // 输入法与实时剪切板：恢复本地已装词库/偏好并把非敏感配置写入共享容器；
+  // 桌面端仅在用户开启实时开关且原生桥可用时轮询系统剪切板。
+  unawaited(
+    getIt<ImeService>().init().then(
+      (_) => getIt<ImeService>().refreshSharedSnapshot(),
+    ),
+  );
+  unawaited(
+    getIt<ClipboardService>().init().then((_) {
+      if (Platform.isMacOS || Platform.isWindows) {
+        return getIt<ClipboardRealtimeCoordinator>().start();
+      }
+      return Future<void>.value();
+    }),
+  );
   // 恢复任务坞记忆并初始化各业务适配器，顺序保持在节点配置恢复之后。
   await bootstrapTaskDockBeforeUi();
   final debugLog = getIt<DebugLogService>();
@@ -380,7 +400,9 @@ Future<void> _postAppInit(TimeConsumptionTest desktopTest) async {
   // 异步解析 ffmpeg/ffprobe 路径：先探测系统 PATH（命中则跳过下载），
   // 未命中则触发内置模块下载。完成后将解析结果注册到 media_collection。
   if (Platform.isWindows || Platform.isMacOS) {
-    Future.wait([RustFFmpeg.resolvePath(), RustFFmpeg.resolveProbe()]).then((results) {
+    Future.wait([RustFFmpeg.resolvePath(), RustFFmpeg.resolveProbe()]).then((
+      results,
+    ) {
       // results[0] = ffmpeg 路径，results[1] = ffprobe 路径
       _registerFfmpegPaths(ffmpegPath: results[0], ffprobePath: results[1]);
     });
@@ -442,7 +464,9 @@ Future<void> _postAppInit(TimeConsumptionTest desktopTest) async {
 void _registerFfmpegPaths({String? ffmpegPath, String? ffprobePath}) {
   if (!Platform.isWindows && !Platform.isMacOS) return;
   registerFfmpegPaths(ffmpegPath: ffmpegPath, ffprobePath: ffprobePath);
-  _logger.info('[FFmpeg] 已注册到 Rust 端 | ffmpeg=$ffmpegPath | ffprobe=$ffprobePath');
+  _logger.info(
+    '[FFmpeg] 已注册到 Rust 端 | ffmpeg=$ffmpegPath | ffprobe=$ffprobePath',
+  );
 }
 
 /// 放开 HTTP 连接并发上限的全局覆盖。
@@ -465,7 +489,8 @@ class MyApp extends StatefulWidget {
   State<MyApp> createState() => _MyAppState();
 }
 
-class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListener {
+class _MyAppState extends State<MyApp>
+    with WidgetsBindingObserver, WindowListener {
   DesktopScreenProvider get desktopScreen => getIt<DesktopScreenProvider>();
   MarkdownBackupScheduler? _markdownBackupScheduler;
 
@@ -480,15 +505,19 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
     );
     unawaited(notifications.init().catchError((Object _) {}));
     notifications.onOpenRoute = _handleNotificationRoute;
-    WidgetsBinding.instance.addPostFrameCallback((_) => notifications.flushPendingRoute());
-    if (getIt.isRegistered<NodeSettingsService>() && getIt.isRegistered<MarkdownLibraryService>()) {
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => notifications.flushPendingRoute(),
+    );
+    if (getIt.isRegistered<NodeSettingsService>() &&
+        getIt.isRegistered<MarkdownLibraryService>()) {
       final markdownService = getIt<MarkdownLibraryService>();
       _markdownBackupScheduler = MarkdownBackupScheduler(
         api: markdownService,
         nodes: getIt<NodeSettingsService>(),
         resetNodeGeneration: markdownService.resetGeneration,
       );
-      markdownService.onBackupConfigSaved = () => _markdownBackupScheduler?.onConfigChanged();
+      markdownService.onBackupConfigSaved = () =>
+          _markdownBackupScheduler?.onConfigChanged();
       _markdownBackupScheduler!.start();
     }
     // 桌面端自动更新要靠「窗口是否聚焦」判断人是否在旁边（lifecycle 恒 resumed）
@@ -598,11 +627,17 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
-    getIt<SystemNotificationService>().setAppForeground(state == AppLifecycleState.resumed);
+    getIt<SystemNotificationService>().setAppForeground(
+      state == AppLifecycleState.resumed,
+    );
     if (state == AppLifecycleState.resumed) {
       _markdownBackupScheduler?.resume();
       if (getIt.isRegistered<WidgetSnapshotCoordinator>()) {
-        unawaited(getIt<WidgetSnapshotCoordinator>().handleAppResumed().catchError((Object _) {}));
+        unawaited(
+          getIt<WidgetSnapshotCoordinator>().handleAppResumed().catchError(
+            (Object _) {},
+          ),
+        );
       }
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
@@ -709,7 +744,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
                 Widget content = FeedbackPortal(
                   taskCenter: getIt<TaskCenter>(),
                   onTaskCancel: cancelGlobalTask,
-                  child: EasyLoading.init()(context, DesktopScaffold(child: child)),
+                  child: EasyLoading.init()(
+                    context,
+                    DesktopScaffold(child: child),
+                  ),
                 );
                 if (Platform.isWindows) {
                   // 规避 Flutter Windows 无障碍桥 AXTree 失配崩溃：

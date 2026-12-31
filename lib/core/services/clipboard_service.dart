@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -7,6 +8,7 @@ import 'package:dio/dio.dart'
     show BaseOptions, DioException, DioExceptionType, Options, ResponseType;
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:slime_works/core/services/clipboard_platform_bridge.dart';
 import 'package:slime_works/core/services/ime_service.dart';
 import 'package:slime_works/core/services/node/node_actions.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
@@ -246,13 +248,17 @@ class ClipboardDecryptedContent {
 ///   远程模式只调用当前远程节点，**不会静默回退到本机**。
 /// - 加解密在客户端完成：HKDF-SHA256 从当前节点授权码明文派生密钥，
 ///   AES-256-GCM 密文上传给节点；节点只存密文与最小元数据。
-/// - 「实时剪切板」系统级监听/写入属于桌面平台壳能力，【当前版本尚未接入】：
-///   这里只持久化用户开关偏好并暴露 [realtimeSupported] = false，界面必须如实提示，
-///   不能把未实现能力伪装成可用。
+/// - 「实时剪切板」使用 [platformBridge]（macOS 宿主已在 `WidgetHostBridge` 中
+///   实现 NSPasteboard 监听/写入与敏感类型排除）；实际轮询由
+///   `ClipboardRealtimeCoordinator` 驱动，本服务只负责偏好、加密上传/下载解密与状态。
 class ClipboardService extends GetxService {
-  ClipboardService(this._nodes);
+  ClipboardService(this._nodes, {ClipboardPlatformBridge? platformBridge})
+    : platformBridge = platformBridge ?? MethodChannelClipboardBridge();
 
   final NodeSettingsService _nodes;
+
+  /// 系统剪切板原生桥（桌面端实时剪切板使用，测试可注入替身）。
+  final ClipboardPlatformBridge platformBridge;
 
   static const String prefsRealtimeEnabled = 'clipboard_realtime_enabled';
   static const String defaultBlobPath = '/node/clipboard/blob';
@@ -275,11 +281,27 @@ class ClipboardService extends GetxService {
 
   bool get isInitialized => _initialized;
 
-  /// 本版本是否具备系统剪切板监听与实时写入能力。
+  /// 当前平台是否为具备系统剪切板桥接能力的桌面端。
   ///
-  /// 桌面端监听需要 macOS/Windows 原生适配（PRD M2/M5），当前主应用 Flutter 侧
-  /// 未接入，因此固定返回 false，界面必须展示「仅保存偏好」的明确说明。
-  bool get realtimeSupported => false;
+  /// 即使平台支持，原生桥仍需通过 [probeRealtimeBridge] 探测；未实现时
+  /// 协调器会保持关闭并给出明确提示，不伪装已生效。
+  bool get realtimeSupported => Platform.isMacOS || Platform.isWindows;
+
+  /// 最近一次原生桥探测结果（默认 false，探测成功后置 true）。
+  final RxBool realtimeBridgeAvailable = false.obs;
+
+  /// 原生桥不可用或同步失败时的提示（不包含剪切板内容）。
+  final Rxn<String> realtimeNotice = Rxn<String>();
+
+  /// 探测原生剪切板桥是否可用。
+  Future<bool> probeRealtimeBridge() async {
+    final ok = realtimeSupported && await platformBridge.probe();
+    realtimeBridgeAvailable.value = ok;
+    if (!ok && realtimeSupported) {
+      realtimeNotice.value = '当前安装包缺少系统剪切板原生桥，实时剪切板暂不可用';
+    }
+    return ok;
+  }
 
   Future<SharedPreferences> get _preferences async =>
       _prefs ??= await SharedPreferences.getInstance();

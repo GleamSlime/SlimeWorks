@@ -7,6 +7,11 @@ import Foundation
 import Security
 import CryptoKit
 import WidgetKit
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
 /// 主 App 与 Widget 扩展之间的唯一原生写入入口。
 ///
@@ -63,6 +68,8 @@ final class WidgetHostBridge: NSObject {
         result(FlutterMethodNotImplemented)
       }
     }
+    ImeSharedHostBridge.shared.attach(messenger: messenger)
+    ClipboardHostBridge.shared.attach(messenger: messenger)
   }
 
   /// 冷启动与运行时共用：通道未建立时缓存，Dart 首帧后通过 initialDeepLink 取走。
@@ -313,5 +320,276 @@ final class WidgetHostBridge: NSObject {
       kSecAttrAccessGroup as String: keychainGroup,
     ]
     SecItemDelete(query as CFDictionary)
+  }
+}
+
+
+/// 输入法共享配置写入桥（`slime_works/ime_shared`）。
+///
+/// 只写非敏感运行配置 `ime_config.json` 到 Widget App Group 容器；
+/// 原生侧再做一次敏感键拒绝，避免 Dart 层误把授权码/密钥写入共享容器。
+final class ImeSharedHostBridge: NSObject {
+  static let shared = ImeSharedHostBridge()
+
+  private let channelName = "slime_works/ime_shared"
+  private let fileName = "ime_config.json"
+  private var didAttach = false
+
+  private var appGroup: String {
+    Bundle.main.object(forInfoDictionaryKey: "WidgetAppGroup") as? String
+      ?? "group.com.gleamslime.works.widgets"
+  }
+
+  func attach(messenger: FlutterBinaryMessenger) {
+    guard !didAttach else { return }
+    didAttach = true
+    let channel = FlutterMethodChannel(name: channelName, binaryMessenger: messenger)
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      switch call.method {
+      case "imeSharedContainerPath":
+        result(self.sharedDirectory()?.path)
+      case "writeImeSharedConfig":
+        self.writeConfig(call.arguments, result: result)
+      case "readImeSharedConfig":
+        self.readConfig(result: result)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  /// 共享目录：优先 Widget App Group 容器；无 App Group entitlement 的环境回退用户应用支持目录。
+  private func sharedDirectory() -> URL? {
+    if let container = FileManager.default.containerURL(
+      forSecurityApplicationGroupIdentifier: appGroup
+    ) {
+      return container
+    }
+    #if os(macOS)
+    let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
+      .first?
+      .appendingPathComponent("SlimeWorks", isDirectory: true)
+    if let base {
+      try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+    }
+    return base
+    #else
+    return nil
+    #endif
+  }
+
+  private func containsSensitiveKey(_ object: Any) -> Bool {
+    if let dict = object as? [String: Any] {
+      for (key, value) in dict {
+        let lower = key.lowercased()
+        for forbidden in ["auth_code", "secret", "token", "password", "private_key", "cipher", "plaintext"] {
+          if lower.contains(forbidden) { return true }
+        }
+        if containsSensitiveKey(value) { return true }
+      }
+    } else if let list = object as? [Any] {
+      return list.contains(where: containsSensitiveKey)
+    }
+    return false
+  }
+
+  private func writeConfig(_ arguments: Any?, result: FlutterResult) {
+    guard let args = arguments as? [String: Any],
+          let raw = args["json"] as? String,
+          let data = raw.data(using: .utf8),
+          data.count <= 16_384 else {
+      result(FlutterError(code: "invalid_args", message: "共享配置参数无效或过大", details: nil))
+      return
+    }
+    guard let object = try? JSONSerialization.jsonObject(with: data),
+          let dict = object as? [String: Any],
+          (dict["schema_version"] as? Int) == 1 else {
+      result(FlutterError(code: "invalid_json", message: "共享配置不是合法的版本化 JSON", details: nil))
+      return
+    }
+    if containsSensitiveKey(dict) {
+      result(FlutterError(code: "sensitive_field", message: "共享配置不得包含凭据/密钥字段", details: nil))
+      return
+    }
+    guard let directory = sharedDirectory() else {
+      result(FlutterError(code: "no_container", message: "无法访问输入法共享容器", details: nil))
+      return
+    }
+    let target = directory.appendingPathComponent(fileName)
+    let temporary = directory.appendingPathComponent(".ime_config.\(UUID().uuidString).tmp")
+    do {
+      try data.write(to: temporary, options: .atomic)
+      try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: temporary.path)
+      if FileManager.default.fileExists(atPath: target.path) {
+        _ = try FileManager.default.replaceItemAt(target, withItemAt: temporary)
+      } else {
+        try FileManager.default.moveItem(at: temporary, to: target)
+      }
+      result(target.path)
+    } catch {
+      try? FileManager.default.removeItem(at: temporary)
+      result(FlutterError(code: "write_failed", message: "输入法共享配置写入失败", details: nil))
+    }
+  }
+
+  private func readConfig(result: FlutterResult) {
+    guard let directory = sharedDirectory() else {
+      result(nil)
+      return
+    }
+    let target = directory.appendingPathComponent(fileName)
+    guard let data = try? Data(contentsOf: target), data.count <= 16_384 else {
+      result(nil)
+      return
+    }
+    result(String(data: data, encoding: .utf8))
+  }
+}
+
+/// 系统剪切板原生桥（`slime_works/clipboard`）：桌面端实时剪切板使用。
+///
+/// 安全约束：concealed/transient/auto-generated 与密码管理器标记内容一律不返回；
+/// 文本 >256KB、图片 >10MB 只返回 tooLarge 标记，不把内容读入 Dart。
+final class ClipboardHostBridge: NSObject {
+  static let shared = ClipboardHostBridge()
+
+  private let channelName = "slime_works/clipboard"
+  private var didAttach = false
+
+  func attach(messenger: FlutterBinaryMessenger) {
+    guard !didAttach else { return }
+    didAttach = true
+    let channel = FlutterMethodChannel(name: channelName, binaryMessenger: messenger)
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      switch call.method {
+      case "isClipboardBridgeAvailable":
+        #if os(macOS)
+        result(true)
+        #else
+        result(false)
+        #endif
+      case "readClipboardChange":
+        self.readChange(call.arguments, result: result)
+      case "writeClipboardText":
+        self.writeText(call.arguments, result: result)
+      case "writeClipboardImage":
+        self.writeImage(call.arguments, result: result)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  #if os(macOS)
+  private static let concealedTypes: [NSPasteboard.PasteboardType] = [
+    NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"),
+    NSPasteboard.PasteboardType("org.nspasteboard.TransientType"),
+    NSPasteboard.PasteboardType("org.nspasteboard.AutoGeneratedType"),
+    NSPasteboard.PasteboardType("com.apple.isSensitive"),
+    NSPasteboard.PasteboardType("com.agilebits.onepassword"),
+    NSPasteboard.PasteboardType("com.1password.sensitive"),
+  ]
+  private static let maxTextBytes = 256 * 1024
+  private static let maxImageBytes = 10 * 1024 * 1024
+  #endif
+
+  private func readChange(_ arguments: Any?, result: FlutterResult) {
+    #if os(macOS)
+    let args = arguments as? [String: Any]
+    let since = args?["sinceChangeCount"] as? Int ?? -1
+    let pasteboard = NSPasteboard.general
+    let count = pasteboard.changeCount
+    if since >= 0 && count == since {
+      result(["changeCount": count])
+      return
+    }
+    if Self.concealedTypes.contains(where: { pasteboard.availableType(from: [$0]) != nil }) {
+      result(["changeCount": count, "concealed": true])
+      return
+    }
+    if let text = pasteboard.string(forType: .string), !text.isEmpty {
+      let bytes = Array(text.utf8)
+      if bytes.count > Self.maxTextBytes {
+        result(["changeCount": count, "kind": "text", "tooLarge": true])
+        return
+      }
+      result([
+        "changeCount": count,
+        "kind": "text",
+        "text": text,
+        "mime": "text/plain; charset=utf-8",
+      ])
+      return
+    }
+    var png = pasteboard.data(forType: .png)
+    if png == nil, let tiff = pasteboard.data(forType: .tiff),
+       let rep = NSBitmapImageRep(data: tiff) {
+      png = rep.representation(using: .png, properties: [:])
+    }
+    if let data = png, !data.isEmpty {
+      if data.count > Self.maxImageBytes {
+        result(["changeCount": count, "kind": "image", "tooLarge": true])
+        return
+      }
+      result([
+        "changeCount": count,
+        "kind": "image",
+        "bytesBase64": data.base64EncodedString(),
+        "mime": "image/png",
+      ])
+      return
+    }
+    result(["changeCount": count])
+    #else
+    result(["changeCount": 0])
+    #endif
+  }
+
+  private func writeText(_ arguments: Any?, result: FlutterResult) {
+    #if os(macOS)
+    guard let args = arguments as? [String: Any],
+          let text = args["text"] as? String,
+          !text.isEmpty,
+          text.utf8.count <= Self.maxTextBytes else {
+      result(FlutterError(code: "invalid_args", message: "剪切板文本为空或超过上限", details: nil))
+      return
+    }
+    let pasteboard = NSPasteboard.general
+    pasteboard.clearContents()
+    pasteboard.setString(text, forType: .string)
+    result(pasteboard.changeCount)
+    #else
+    result(FlutterError(code: "unsupported", message: "当前平台不支持系统剪切板实时写入", details: nil))
+    #endif
+  }
+
+  private func writeImage(_ arguments: Any?, result: FlutterResult) {
+    #if os(macOS)
+    guard let args = arguments as? [String: Any],
+          let raw = args["bytesBase64"] as? String,
+          let data = Data(base64Encoded: raw),
+          !data.isEmpty,
+          data.count <= Self.maxImageBytes else {
+      result(FlutterError(code: "invalid_args", message: "剪切板图片为空或超过上限", details: nil))
+      return
+    }
+    let pasteboard = NSPasteboard.general
+    pasteboard.clearContents()
+    let wrotePng = pasteboard.setData(data, forType: .png)
+    if !wrotePng, let image = NSImage(data: data) {
+      pasteboard.writeObjects([image])
+    }
+    result(pasteboard.changeCount)
+    #else
+    result(FlutterError(code: "unsupported", message: "当前平台不支持系统剪切板实时写入", details: nil))
+    #endif
   }
 }

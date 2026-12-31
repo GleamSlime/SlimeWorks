@@ -148,6 +148,39 @@ class _ImeSettingsTabState extends State<ImeSettingsTab> {
     }
   }
 
+  Future<void> _syncDictionary() async {
+    try {
+      final installed = await _ime.syncDictionary();
+      if (!mounted) return;
+      AppFeedback.success(
+        '词库已安装并切换：${installed.version}（${installed.tier}）',
+        body: installed.sha256.isEmpty
+            ? null
+            : 'SHA-256 校验通过：${_shortHash(installed.sha256)}',
+      );
+    } on ImeException catch (error) {
+      if (!mounted) return;
+      AppFeedback.error('词库下载/安装失败', body: error.message);
+    } catch (_) {
+      if (mounted) AppFeedback.error('词库下载/安装失败');
+    }
+  }
+
+  Future<void> _rollbackDictionary() async {
+    try {
+      final restored = await _ime.rollbackDictionary();
+      if (!mounted) return;
+      if (restored == null) {
+        AppFeedback.info('没有可回滚的上一版本词库');
+      } else {
+        AppFeedback.success('已回滚词库到 ${restored.version}');
+      }
+    } on ImeException catch (error) {
+      if (!mounted) return;
+      AppFeedback.error('回滚词库失败', body: error.message);
+    }
+  }
+
   // ── 个人词频模型 ──
 
   Future<void> _reloadStatsAndTerms() async {
@@ -412,11 +445,34 @@ class _ImeSettingsTabState extends State<ImeSettingsTab> {
   }
 
   Future<void> _toggleRealtimeClipboard(bool value) async {
+    if (value) {
+      if (!_clipboard.realtimeSupported) {
+        await _clipboard.setRealtimeEnabled(false);
+        if (mounted) {
+          AppFeedback.info(
+            '当前平台不支持实时剪切板',
+            body: '实时剪切板仅在桌面端（macOS/Windows）可用。',
+          );
+        }
+        return;
+      }
+      final ok = await _clipboard.probeRealtimeBridge();
+      if (!ok) {
+        await _clipboard.setRealtimeEnabled(false);
+        if (mounted) {
+          AppFeedback.error('实时剪切板暂不可用', body: '当前安装包缺少系统剪切板原生桥，未开启采集。');
+        }
+        return;
+      }
+    }
     await _clipboard.setRealtimeEnabled(value);
+    await _ime.refreshSharedSnapshot();
     if (!mounted) return;
     AppFeedback.info(
-      value ? '实时剪切板偏好已开启' : '实时剪切板偏好已关闭',
-      body: '当前版本仅保存偏好：系统剪切板监听与实时写入尚未接入，不会自动采集或写入系统剪切板。',
+      value ? '实时剪切板已开启' : '实时剪切板已关闭',
+      body: value
+          ? '应用运行期间监听系统剪切板并同步到当前节点；密码管理器/敏感标记内容不会采集。'
+          : '不再自动采集或写入系统剪切板。',
     );
   }
 
@@ -621,28 +677,93 @@ class _ImeSettingsTabState extends State<ImeSettingsTab> {
                   ],
                 ],
                 SizedBox(height: m.kSpace12),
-                Wrap(
-                  spacing: m.kSpace8,
-                  runSpacing: m.kSpace8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    AnimatedButton(
-                      label: '检查词库',
-                      icon: StrokeIcons.sync,
-                      variant: AnimatedButtonVariant.secondary,
-                      loading: loading,
-                      onTap: () => _refreshManifest(showMessage: true),
-                    ),
-                    Text(
-                      '仅拉取并校验清单；词库包下载与共享快照写入待原生输入法壳接入。',
-                      style: AppTextStyles.role(
-                        context,
-                        fontSize: m.fontSize12,
-                        color: s.textTertiary,
+                Obx(() {
+                  final installed = _ime.installedDictionary.value;
+                  final syncing = _ime.dictionarySyncing.value;
+                  final dictError = _ime.dictionaryError.value;
+                  final pkgReady = manifest?.hasPackage == true;
+                  final progress = _ime.dictionaryProgress.value;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (installed != null) ...[
+                        SizedBox(height: m.kSpace8),
+                        _KeyValueLine(
+                          label: '已安装词库',
+                          value:
+                              '${installed.version}（${installed.tier}）'
+                              ' · ${_shortHash(installed.sha256)}',
+                        ),
+                      ],
+                      if (syncing) ...[
+                        SizedBox(height: m.kSpace8),
+                        Text(
+                          '正在下载并校验词库：${(progress * 100).round()}%',
+                          style: AppTextStyles.role(
+                            context,
+                            fontSize: m.fontSize12,
+                            color: s.textSecondary,
+                          ),
+                        ),
+                      ],
+                      if (dictError != null && !syncing) ...[
+                        SizedBox(height: m.kSpace8),
+                        Text(
+                          dictError,
+                          style: AppTextStyles.role(
+                            context,
+                            fontSize: m.fontSize12,
+                            color: s.warning.color,
+                            height: 1.6,
+                          ),
+                        ),
+                      ],
+                      SizedBox(height: m.kSpace12),
+                      Wrap(
+                        spacing: m.kSpace8,
+                        runSpacing: m.kSpace8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          AnimatedButton(
+                            label: '检查词库',
+                            icon: StrokeIcons.sync,
+                            variant: AnimatedButtonVariant.secondary,
+                            loading: loading,
+                            onTap: () => _refreshManifest(showMessage: true),
+                          ),
+                          AnimatedButton(
+                            label: syncing ? '安装中…' : '下载并安装词库',
+                            icon: StrokeIcons.cloudDownload,
+                            variant: AnimatedButtonVariant.secondary,
+                            loading: syncing,
+                            onTap: pkgReady && !syncing
+                                ? _syncDictionary
+                                : null,
+                          ),
+                          if (installed != null)
+                            AnimatedButton(
+                              label: '回滚上一版本',
+                              icon: StrokeIcons.restore,
+                              variant: AnimatedButtonVariant.secondary,
+                              loading: syncing,
+                              onTap: !syncing ? _rollbackDictionary : null,
+                            ),
+                        ],
                       ),
-                    ),
-                  ],
-                ),
+                      SizedBox(height: m.kSpace8),
+                      Text(
+                        '下载对应档位词库包并校验 SHA-256 后原子切换版本，失败时保留现有词库；'
+                        '安装成功后同步写入输入法共享配置。',
+                        style: AppTextStyles.role(
+                          context,
+                          fontSize: m.fontSize12,
+                          color: s.textTertiary,
+                          height: 1.6,
+                        ),
+                      ),
+                    ],
+                  );
+                }),
               ],
             );
           }),
@@ -1176,24 +1297,39 @@ class _ImeSettingsTabState extends State<ImeSettingsTab> {
                                 '实时剪切板',
                                 style: AppTextStyles.rowTitle(context),
                               ),
-                              const StatusChip(
-                                label: '尚未接入',
-                                tone: Tone.warning,
+                              StatusChip(
+                                label: !_clipboard.realtimeSupported
+                                    ? '仅桌面端支持'
+                                    : (_clipboard.realtimeBridgeAvailable.value
+                                          ? '可用'
+                                          : '原生桥待探测'),
+                                tone: _clipboard.realtimeSupported
+                                    ? (_clipboard.realtimeBridgeAvailable.value
+                                          ? Tone.success
+                                          : Tone.neutral)
+                                    : Tone.neutral,
                                 dense: true,
                               ),
                             ],
                           ),
                           SizedBox(height: m.kSpace2),
-                          Text(
-                            '默认关闭。当前版本仅保存此偏好：系统剪切板监听与实时写入尚未接入，'
-                            '不会自动采集或写入系统剪切板。',
-                            style: AppTextStyles.role(
-                              context,
-                              fontSize: m.fontSize12,
-                              color: s.textTertiary,
-                              height: 1.6,
-                            ),
-                          ),
+                          Obx(() {
+                            final notice = _clipboard.realtimeNotice.value;
+                            return Text(
+                              notice ??
+                                  '默认关闭。开启后应用运行期间监听系统剪切板并加密同步到当前节点，'
+                                      '远端条目写入桌面系统剪切板（Cmd+V / Ctrl+V 直接粘贴）；'
+                                      '密码管理器/敏感标记内容不采集。',
+                              style: AppTextStyles.role(
+                                context,
+                                fontSize: m.fontSize12,
+                                color: notice != null
+                                    ? s.warning.color
+                                    : s.textTertiary,
+                                height: 1.6,
+                              ),
+                            );
+                          }),
                         ],
                       ),
                     ),

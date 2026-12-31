@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "id": "slime_works",
+  "name": "SlimeWorks 协调",
+  "app_accent_preset": "amber",
+  "light": {
+    "background": "#F5F6F3",
+    "key_background": "#FFFFFF",
+    "function_key_background": "#E8EAE6",
+    "key_pressed": "#D9E8DC",
+    "key_text": "#1F2A24",
+    "text_secondary": "#65706A",
+    "candidate_background": "#FFFFFF",
+    "candidate_selected_background": "#2F8F5B",
+    "candidate_selected_text": "#FFFFFF",
+    "accent": "#2F8F5B",
+    "border": "#DDE2DC",
+    "shadow": "#1F2A241F",
+    "corner_radius_key": 9,
+    "corner_radius_candidate": 14
+  },
+  "dark": {
+    "background": "#171A18",
+    "key_background": "#242925",
+    "function_key_background": "#30352F",
+    "key_pressed": "#2F8F5B",
+    "key_text": "#F2F5F2",
+    "text_secondary": "#A4AEA7",
+    "candidate_background": "#242925",
+    "candidate_selected_background": "#3FAE73",
+    "candidate_selected_text": "#0E1711",
+    "accent": "#3FAE73",
+    "border": "#3A413B",
+    "shadow": "#00000059",
+    "corner_radius_key": 9,
+    "corner_radius_candidate": 14
+  }
+}

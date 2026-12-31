@@ -1,0 +1,10 @@
+# SlimeWorks IME 内置最小 Rime 配置（首次/离线兜底用）
+# 后续由 SlimeWorks 节点下发的完整词库包替换 schema 与词表。
+config_version: "1"
+
+schema_list:
+  - schema: luna_pinyin
+
+menu:
+  page_size: 5
+  alternative_select_keys: "1234567890"
