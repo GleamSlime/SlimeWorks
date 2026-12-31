@@ -12,6 +12,7 @@
 | `SlimeWorksTSF/` | TSF 文本服务：COM/TSF 骨架、`ITfTextInputProcessor(Ex)`、`ITfThreadMgrEventSink`、`ITfKeyEventSink`、`ITfCompositionSink`、`ITfTextEditSink`、`ITfDisplayAttributeProvider`、占位拼音引擎、GDI+ 自绘分层候选窗、主题读取、注册/注销 | `out/x64/SlimeWorksTSF64.dll`、`out/x86/SlimeWorksTSF32.dll` |
 | `SlimeWorksClipboard/` | Win32 剪切板：`AddClipboardFormatListener` 监听线程、文本/PNG/DIB(V5) 读取写入、敏感标记排除、自身写入回环抑制、C ABI `sw_clipboard_*`、Flutter `MethodChannel` 适配器、手动验收工具 | `out/x64/SlimeWorksClipboard.dll`（+ `.lib`）、`out/x64/ClipboardProbe.exe`（x86 可选） |
 | `../shared/themes/*.json` | 三端共享主题 Token（已存在，只读使用） | 运行时读取 |
+| `tools/static_check.py` | 静态核对脚本（编码/括号配对/源文件清单/导出符号一致/GUID 唯一/主题 Token 对齐/`bat` 结构），可重复执行：`python3 native/windows/tools/static_check.py` | 无（开发辅助） |
 
 详细说明见 [`SlimeWorksTSF/README.md`](SlimeWorksTSF/README.md) 与
 [`SlimeWorksClipboard/README.md`](SlimeWorksClipboard/README.md)。
@@ -91,7 +92,7 @@ TSF 构建脚本用 `vswhere` 自动定位 `vcvarsall.bat`，调用 `cl /LD` 直
     `你好史莱姆`、非法字符（数字/空格/汉字）拒绝、退格、重置、长度上限、大写归一、`SeedUserFrequency`。
   - JSON 19 项：对象/数组/数字/布尔/null/UTF-8 中文/转义与代理对、拒绝尾随逗号与垃圾、未闭合数组、
     孤立代理项、超深嵌套、主题结构（`light.accent`）。
-- **静态核对（脚本）**：
+- **静态核对（脚本 `tools/static_check.py`，已在 macOS 运行全部通过）**：
   - 全部 `.cpp/.h` 为 UTF-8（无 BOM）、以换行结尾；`{}`、`()`、`[]` 配对（字符串/字符/注释感知）。
   - 所有构建脚本/CMake 中列出的源文件与 `.def` 均存在；TSF `.def` 的 4 个导出名与 `DllMain.cpp` 的
     `DllGetClassObject/DllCanUnloadNow/DllRegisterServer/DllUnregisterServer` 一致；x86 `.def` 的 `_Name@N` 映射与

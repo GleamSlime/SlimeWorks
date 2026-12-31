@@ -246,6 +246,9 @@ unregister.bat        :: 反向注销；需保留 out\ 下 DLL 才能调用 DllU
 
 ## 8. 已做的静态核对（非编译验证）
 
+> 下列检查可由 `python3 native/windows/tools/static_check.py` 重复执行（编码、括号配对、源文件清单、
+> 导出符号一致、GUID 唯一、主题 Token 对齐、`bat` 结构），全部通过。
+
 - 全部源码文件为 UTF-8，中文注释与宽字面量配合 `/utf-8`。
 - 以脚本检查所有 `.cpp/.h` 的 `{}`、`()`、`[]` 括号配对、`#pragma once`、文件结尾换行。
 - 字符串/导出名一致性：`DllMain.cpp` 中的 `DllGetClassObject`/`DllCanUnloadNow`/`DllRegisterServer`/

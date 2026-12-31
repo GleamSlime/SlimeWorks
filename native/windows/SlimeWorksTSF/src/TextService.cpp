@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <new>
+#include <utility>
 
 #include "DisplayAttribute.h"
 #include "DllModule.h"
@@ -22,6 +23,9 @@ constexpr wchar_t kHintNoCandidates[] = L"按空格输入原字母";
 constexpr wchar_t kModeLabelChinese[] = L"中";
 constexpr wchar_t kModeLabelEnglish[] = L"英";
 constexpr wchar_t kToastSubtitle[] = L"Shift 切换中英文";
+// InputScope 枚举值 IS_PASSWORD = 31（与 Windows SDK inputscope.h / msctf.h 一致）。
+// 这里用本地常量 + 整数比较，避免不同 SDK 版本把该枚举放在不同头文件导致的编译差异。
+constexpr int kInputScopeIsPassword = 31;
 
 inline bool IsKeyDown(int vk) {
     return (::GetKeyState(vk) & 0x8000) != 0;
@@ -446,7 +450,7 @@ bool CTextService::QueryPasswordField(TfEditCookie ec) const {
                 UINT count = 0;
                 if (SUCCEEDED(scope->GetInputScopes(&scopes, &count)) && scopes != nullptr) {
                     for (UINT i = 0; i < count; ++i) {
-                        if (scopes[i] == IS_PASSWORD) {
+                        if (static_cast<int>(scopes[i]) == kInputScopeIsPassword) {
                             isPassword = true;
                             break;
                         }
