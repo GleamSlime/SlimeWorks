@@ -40,7 +40,7 @@ class WidgetDeepLink {
 
   final String location;
 
-  /// macOS 使用独立 scheme，避免与 iPhone 镜像注册的同名 iOS scheme 冲突。
+  /// 兼容 macOS 独立 scheme 与 iOS scheme；scheme 隔离不影响桌面组件由哪端宿主响应点击。
   static const Set<String> _schemes = <String>{'slimeworks', 'slimeworks-macos'};
   static const String _host = 'widget';
 

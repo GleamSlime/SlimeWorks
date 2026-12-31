@@ -91,7 +91,9 @@ public enum WidgetDeepLink {
         .mijiaDevice(did: did)
     }
 
-    /// macOS 使用独立 scheme，避免与 iPhone 镜像注册的同名 iOS scheme 抢占。
+    /// macOS 使用独立 scheme 与 iOS 的 `slimeworks` 区分，便于本机同时安装两端 App
+    /// 时由系统选择正确宿主。该隔离不改变桌面小组件的归属：点击 iPhone 小组件时，
+    /// 系统在派发 URL 前即决定打开 iPhone 镜像，详见平台集成 PRD 3.6。
     public static let scheme: String = {
         #if os(macOS)
         return "slimeworks-macos"
