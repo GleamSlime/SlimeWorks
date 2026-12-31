@@ -10,6 +10,7 @@ import 'dart:convert';
 part 'ledger_models_automation.dart';
 part 'ledger_models_attachments.dart';
 part 'ledger_models_stats.dart';
+part 'ledger_models_stats_rows.dart';
 
 const String kLedgerDirectionExpense = 'expense';
 const String kLedgerDirectionIncome = 'income';
