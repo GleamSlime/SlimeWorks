@@ -11,6 +11,8 @@ import 'package:slime_works/core/widgets/atmosphere_backdrop.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/provider/screen_provider_impl.dart';
+import 'package:slime_works/core/services/clipboard_service.dart';
+import 'package:slime_works/core/services/ime_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/services/system_metrics_service.dart';
@@ -124,6 +126,16 @@ void registerPageServices() {
   if (!getIt.isRegistered<NodeSettingsService>()) {
     getIt.registerLazySingleton<NodeSettingsService>(
       () => NodeSettingsService(),
+    );
+  }
+  if (!getIt.isRegistered<ImeService>()) {
+    getIt.registerLazySingleton<ImeService>(
+      () => ImeService(getIt<NodeSettingsService>()),
+    );
+  }
+  if (!getIt.isRegistered<ClipboardService>()) {
+    getIt.registerLazySingleton<ClipboardService>(
+      () => ClipboardService(getIt<NodeSettingsService>()),
     );
   }
   if (!getIt.isRegistered<SystemMetricsService>()) {

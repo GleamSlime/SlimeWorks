@@ -13,6 +13,7 @@ import 'package:slime_works/core/widgets/app_pill_tab_bar.dart';
 import 'package:slime_works/pages/settings/components/aliyun_settings_tab.dart';
 import 'package:slime_works/pages/settings/components/extract_settings_tab.dart';
 import 'package:slime_works/pages/settings/components/game_settings_tab.dart';
+import 'package:slime_works/pages/settings/components/ime_settings_tab.dart';
 import 'package:slime_works/pages/settings/components/media_settings_tab.dart';
 import 'package:slime_works/pages/settings/components/music_player_settings_tab.dart';
 import 'package:slime_works/pages/settings/components/node_settings_tab.dart';
@@ -155,6 +156,8 @@ class _OtherSettingsWrapper extends StatelessWidget {
         'Manga',
         '游戏设置',
         if (!isMobile) '播放器设置',
+        // 输入法设置：本机/远程模式均显示，固定挂在「其他设置」子页签下（不加顶级路由）。
+        '输入法',
         if (!isMobile && !remoteMode) 'Sentry',
         if (kDebugMode && !remoteMode) 'Mock 演示',
       ];
@@ -164,6 +167,7 @@ class _OtherSettingsWrapper extends StatelessWidget {
         const MangaSettingsTab(),
         const GameSettingsTab(),
         if (!isMobile) const MusicPlayerSettingsTab(),
+        const ImeSettingsTab(),
         if (!isMobile && !remoteMode) const SentrySettingsTab(),
         if (kDebugMode && !remoteMode) const MockModeTab(),
       ];

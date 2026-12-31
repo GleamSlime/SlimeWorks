@@ -27,6 +27,8 @@ abstract final class NodeActionIdempotency {
     'compression_',
     'subtitle_',
     'novel_',
+    'ime_',
+    'clipboard_',
   };
 
   static const Set<String> _writeVerbs = <String>{
@@ -47,7 +49,9 @@ abstract final class NodeActionIdempotency {
     'logout_',
     'move_',
     'pause_',
+    'push_',
     'remove_',
+    'report_',
     'rename_',
     'rescan_',
     'resume_',
@@ -73,6 +77,12 @@ abstract final class NodeActionIdempotency {
     'mijia_login',
     'mijia_logout',
     'ledger_fetch_emails',
+    // 个人词条管理 op 混有读写，统一按写操作附带 operation_id（读 op 不受影响）。
+    'ime_user_dict_manage',
+    // 以下 action 的动词后直接结束（没有 `_` 后缀），前缀+动词规则匹配不到。
+    'clipboard_push',
+    'clipboard_delete',
+    'clipboard_clear',
   };
 
   static bool isWriteAction(String action) {

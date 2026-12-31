@@ -8,11 +8,14 @@ abstract final class NodeActions {
 
   /// 小说库：按需补生成文件夹合成封面（缓存缺失时批量触发一次）。
   static const String ensureNovelFolderCovers = 'ensure_novel_folder_covers';
+
   /// 小说库正文分页搜索（FTS5 侧车索引，未就绪时节点自动降级扫描）。
   static const String searchAllNovelsPage = 'search_all_novels_page';
+
   /// 小说库书名模糊搜索（覆盖节点完整书库，不依赖客户端懒加载的目录缓存）。
   static const String searchNovelsByTitle = 'search_novels_by_title';
-  static const String getNovelSearchIndexStatus = 'get_novel_search_index_status';
+  static const String getNovelSearchIndexStatus =
+      'get_novel_search_index_status';
   static const String ensureNovelSearchIndex = 'ensure_novel_search_index';
   static const String listRecentNovels = 'list_recent_novels';
   // ── 书库标签管理与全库扫描 ──
@@ -70,13 +73,25 @@ abstract final class NodeActions {
   static const String markdownBackupTestSmtp = 'markdown_backup_test_smtp';
   static const String markdownBackupRun = 'markdown_backup_run';
 
-  /// 旧节点未实现备份 action 属于版本差异，业务层会提示升级，不应记成故障。
+  /// 旧节点未实现备份/输入法/剪切板 action 属于版本差异，业务层会提示升级，不应记成故障。
   static bool isExpectedUnsupported(String action, Object error) {
-    if (!action.startsWith('markdown_backup_')) return false;
     final text = error.toString();
-    return text.contains('markdown_unknown_action') ||
-        text.contains('markdown_backup_unsupported') ||
-        text.contains('markdown_backup_not_supported');
+    if (action.startsWith('markdown_backup_')) {
+      return text.contains('markdown_unknown_action') ||
+          text.contains('markdown_backup_unsupported') ||
+          text.contains('markdown_backup_not_supported');
+    }
+    if (action.startsWith('ime_')) {
+      return text.contains('ime_unknown_action') ||
+          text.contains('unknown action') ||
+          text.contains('unknown_action');
+    }
+    if (action.startsWith('clipboard_')) {
+      return text.contains('clipboard_unknown_action') ||
+          text.contains('unknown action') ||
+          text.contains('unknown_action');
+    }
+    return false;
   }
 
   static const List<String> markdown = [
@@ -113,21 +128,25 @@ abstract final class NodeActions {
   ];
 
   // ── 自适应压缩（PRD docs/PRD/2026-12-15-自适应压缩-prd.md §4.8）──
-  static const String compressionGetCapabilities = 'compression_get_capabilities';
+  static const String compressionGetCapabilities =
+      'compression_get_capabilities';
   static const String compressionAddDirectory = 'compression_add_directory';
-  static const String compressionUpdateDirectory = 'compression_update_directory';
+  static const String compressionUpdateDirectory =
+      'compression_update_directory';
   static const String compressionSetConcurrency = 'compression_set_concurrency';
   static const String compressionGetStatus = 'compression_get_status';
   static const String compressionListJobs = 'compression_list_jobs';
   static const String compressionCancelJob = 'compression_cancel_job';
-  static const String compressionCancelDirectory = 'compression_cancel_directory';
+  static const String compressionCancelDirectory =
+      'compression_cancel_directory';
   static const String compressionListDeleteCandidates =
       'compression_list_delete_candidates';
   static const String compressionConfirmDelete = 'compression_confirm_delete';
   static const String compressionRetryJob = 'compression_retry_job';
   static const String compressionRetryDirectory = 'compression_retry_directory';
   static const String compressionClearFinished = 'compression_clear_finished';
-  static const String compressionRemoveDirectory = 'compression_remove_directory';
+  static const String compressionRemoveDirectory =
+      'compression_remove_directory';
 
   static const List<String> compression = [
     compressionGetCapabilities,
@@ -150,6 +169,58 @@ abstract final class NodeActions {
   static const String subtitleTaskStart = 'subtitle_task_start';
   static const String subtitleTaskStatus = 'subtitle_task_status';
   static const String subtitleTaskCancel = 'subtitle_task_cancel';
+
+  // ── 跨平台中文输入法（PRD docs/PRD/2026-12-31-跨平台中文输入法与统一联想键盘-prd.md）──
+  /// 节点词库清单：旧节点返回 `ime_unknown_action`，客户端据此提示升级节点。
+  static const String imeDictionaryManifest = 'ime_dictionary_manifest';
+
+  /// 节点在线联想：只返回个人词频/上下文命中候选，不阻塞本地打字。
+  static const String imePredict = 'ime_predict';
+
+  /// 批量上报中文选词事件（节点按 event_id 去重，是个人词频的权威写入入口）。
+  static const String imeReportSelection = 'ime_report_selection';
+
+  /// 按游标增量拉取个人词频模型。
+  static const String imeSyncUserModel = 'ime_sync_user_model';
+
+  /// 设置页个人词条管理：list / delete / clear / pin / stats / ranking_get / ranking_set。
+  static const String imeUserDictManage = 'ime_user_dict_manage';
+
+  static const List<String> ime = [
+    imeDictionaryManifest,
+    imePredict,
+    imeReportSelection,
+    imeSyncUserModel,
+    imeUserDictManage,
+  ];
+
+  // ── 跨端加密剪切板（节点只存密文与最小元数据）──
+  /// 上传加密条目；密文由客户端 AES-256-GCM 生成，节点不解密。
+  static const String clipboardPush = 'clipboard_push';
+
+  /// 按游标列出条目元数据（含删除墓碑），不含明文。
+  static const String clipboardList = 'clipboard_list';
+
+  /// 删除单条并写入墓碑。
+  static const String clipboardDelete = 'clipboard_delete';
+
+  /// 清空历史并写入墓碑。
+  static const String clipboardClear = 'clipboard_clear';
+
+  /// 读取保留策略（条数 / 天数）。
+  static const String clipboardGetConfig = 'clipboard_get_config';
+
+  /// 保存保留策略（条数 / 天数）。
+  static const String clipboardSetConfig = 'clipboard_set_config';
+
+  static const List<String> clipboard = [
+    clipboardPush,
+    clipboardList,
+    clipboardDelete,
+    clipboardClear,
+    clipboardGetConfig,
+    clipboardSetConfig,
+  ];
 
   /// 系统 Widget 统一只读快照（电力 / 米家）。
   static const String widgetGetSnapshot = 'widget_get_snapshot';
@@ -200,6 +271,13 @@ abstract final class NodeActionTimeouts {
       NodeActions.clearNovelSearchHistory,
       NodeActions.subtitleTaskStart,
       NodeActions.subtitleTaskCancel,
+      // 输入法与剪切板写操作：失败后可能已在节点落库，不得换地址重放。
+      NodeActions.imeReportSelection,
+      NodeActions.imeUserDictManage,
+      NodeActions.clipboardPush,
+      NodeActions.clipboardDelete,
+      NodeActions.clipboardClear,
+      NodeActions.clipboardSetConfig,
     };
     if (sensitiveActions.contains(action)) return true;
     if (action.startsWith('ledger_')) {
@@ -347,6 +425,67 @@ abstract final class NodeActionTimeouts {
         connectTimeout: const Duration(seconds: 6),
         sendTimeout: const Duration(seconds: 8),
         receiveTimeout: const Duration(seconds: 12),
+      );
+    }
+    // 输入法：联想请求是按键链路上的旁路增强，必须快速失败；其余管理类请求给到 12–30 秒。
+    if (action == NodeActions.imePredict) {
+      return Options(
+        connectTimeout: const Duration(seconds: 4),
+        sendTimeout: const Duration(seconds: 6),
+        receiveTimeout: const Duration(seconds: 8),
+      );
+    }
+    if (action == NodeActions.imeDictionaryManifest) {
+      return Options(
+        connectTimeout: const Duration(seconds: 6),
+        sendTimeout: const Duration(seconds: 10),
+        receiveTimeout: const Duration(seconds: 15),
+      );
+    }
+    if (action == NodeActions.imeReportSelection) {
+      return Options(
+        connectTimeout: const Duration(seconds: 4),
+        sendTimeout: const Duration(seconds: 10),
+        receiveTimeout: const Duration(seconds: 12),
+      );
+    }
+    if (action == NodeActions.imeSyncUserModel) {
+      return Options(
+        connectTimeout: const Duration(seconds: 6),
+        sendTimeout: const Duration(seconds: 12),
+        receiveTimeout: const Duration(seconds: 30),
+      );
+    }
+    if (action == NodeActions.imeUserDictManage) {
+      return Options(
+        connectTimeout: const Duration(seconds: 6),
+        sendTimeout: const Duration(seconds: 12),
+        receiveTimeout: const Duration(seconds: 20),
+      );
+    }
+    // 剪切板：图片密文经 Base64 放进 JSON 上传，发送/接收档比普通请求略宽，但不超过 30 秒。
+    if (action == NodeActions.clipboardPush) {
+      return Options(
+        connectTimeout: const Duration(seconds: 6),
+        sendTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 30),
+      );
+    }
+    if (action == NodeActions.clipboardList) {
+      return Options(
+        connectTimeout: const Duration(seconds: 6),
+        sendTimeout: const Duration(seconds: 10),
+        receiveTimeout: const Duration(seconds: 20),
+      );
+    }
+    if (action == NodeActions.clipboardDelete ||
+        action == NodeActions.clipboardClear ||
+        action == NodeActions.clipboardGetConfig ||
+        action == NodeActions.clipboardSetConfig) {
+      return Options(
+        connectTimeout: const Duration(seconds: 6),
+        sendTimeout: const Duration(seconds: 10),
+        receiveTimeout: const Duration(seconds: 15),
       );
     }
     // 远程拖拽导入与重扫都可能遍历数万文件并逐条入库。

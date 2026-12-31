@@ -32,6 +32,7 @@
 | 音乐播放器 | [docs/music_player.md](music_player.md) | `lib/pages/music_player/` · `rust/music_player/` |
 | 流水账 | [docs/ledger.md](ledger.md) | `lib/pages/ledger/` · `lib/core/services/ledger_service.dart` · `rust/ledger_module/` · `rust/email_module/` |
 | 米家设备与用电统计 | [docs/mijia.md](mijia.md) | `lib/pages/mijia/` · `lib/core/services/mijia_service.dart` · `rust/mijia_module/` |
+| 输入法与跨端加密剪切板 | [docs/ime_and_clipboard.md](ime_and_clipboard.md) | `rust/ime_module/` · `rust/clipboard_module/` · `lib/core/services/ime_service.dart` · `lib/core/services/clipboard_service.dart` · `lib/pages/settings/components/ime_settings_tab.dart` · `lib/pages/clipboard/` |
 | 节点服务安全（已落地项、历史快照与残余风险） | [docs/node_server_security.md](node_server_security.md) · #52 | `rust/src/node_server/` · `lib/core/services/node/` |
 | 性能/隐藏 Bug/UI 修复台账（含待办与历史状态） | [docs/ui_perf_fix_todo.md](ui_perf_fix_todo.md) | `lib/core/theme/` · `rust/src/node_server/` · `rust/novel_reader/` |
 | Issue 与 TODO 维护规范 | [docs/issues.md](issues.md) | GitHub Issues · 代码 TODO · 提交与验收关联 |
@@ -81,6 +82,8 @@
 | `rust/game_library/` | 游戏库核心（SQLite、分类、游玩会话、统计） |
 | `rust/music_player/` | 音乐播放器（播放列表、扫描、CUE 解析、封面提取、均衡器） |
 | `rust/ledger_module/` | 流水账（`storage.rs` SQLite、`parser.rs` 账单模板、`scheduler.rs` 收信调度、`api.rs` FFI 面） |
+| `rust/ime_module/` | 输入法共享模块（`manifest.rs` 词库清单、`storage.rs` 个人词频 SQLite、`ranking.rs` 统一排序、`api.rs` JSON 分发） |
+| `rust/clipboard_module/` | 跨端加密剪切板（`crypto.rs` HKDF+AES-GCM、`storage.rs` 密文 blob 与历史游标、`api.rs` JSON 分发） |
 | `rust/email_module/` | 邮件协议层（`imap.rs`/`pop3.rs`/`smtp.rs`、`mime.rs` 解码、`types.rs` TLS 准入策略） |
 | `rust/src/frb_generated.rs` | FRB 自动生成，**勿直接修改** |
 | `packages/slime_rust/lib/rust/` | Dart FFI 自动生成（独立 path 包），**勿直接修改** |
@@ -192,6 +195,8 @@ rust/
 ├── ws_module/                # WebSocket（条件编译）
 ├── module_manager/           # 模块管理/动态加载
 ├── ledger_module/            # 流水账（SQLite + 账单模板 + 收信调度）→ email_module
+├── ime_module/               # 输入法共享模块（词库清单 + 个人词频 + 统一排序）
+├── clipboard_module/         # 跨端加密剪切板（HKDF + AES-GCM + 历史游标）
 └── capture_proxy/            # 抓包代理（cdylib 动态库，仅桌面端）
 ```
 
@@ -202,7 +207,7 @@ rust/
                       lan_transfer, ws_module, manga_module, sentry_log,
                       game_library, module_manager, capture_proxy,
                       aliyun_module, power_stats, ncm_decrypt, asr_module,
-                      mijia_module
+                      mijia_module, ime_module, clipboard_module
                       （除 module_manager / capture_proxy 外均依赖 slime_logger）
 
 业务层:  media_collection → db_module
@@ -238,6 +243,8 @@ rust/
 | `WebSocketManager` | WS 服务器(桌面)/客户端(移动) | Rust FFI |
 | `LedgerService` | 流水账 FFI 包装/邮箱口令安全存储/移动端节点中转/标签模板定时附件备份与旧数据迁移 | Rust FFI / NodeSettingsService |
 | `LedgerCsv` | 账本 CSV 编解码与导入预览（纯文本） | 无 |
+| `ImeService` | 输入法节点能力探测、个人词频同步与管理、排序配置、皮肤/联想开关 | NodeSettingsService |
+| `ClipboardService` | 跨端加密剪切板历史、加解密、保留策略与实时开关 | NodeSettingsService |
 
 ## ViewModel 速查
 
@@ -258,6 +265,8 @@ rust/
 |------|------|
 | `POST /node/call` | action 分发（media_collection/novel_reader 等） |
 | `GET /node/media` | 媒体文件流（缩放/Range） |
+| `GET/HEAD /node/ime/dict` | 输入法词库包下载（X-SW-Auth 头、ETag/SHA-256、单段 Range） |
+| `GET/HEAD /node/clipboard/blob` | 剪切板密文 blob 下载（X-SW-Auth 头、ETag/SHA-256、单段 Range） |
 | `POST /node/upload` | 文件上传 |
 | `POST /manga/api` | Manga API 中转 |
 | `GET /manga/img` | Manga 图片中转 |

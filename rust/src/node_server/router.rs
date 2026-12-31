@@ -83,6 +83,14 @@ pub async fn route_request_from(
         (Method::GET, "/node/novel_epub_image") => handle_novel_epub_image_request(req).await,
         (Method::GET, "/node/novel_file") => handle_novel_file_request(req).await,
 
+        // 输入法词库 / 剪切板密文下载（生产路径在 mod.rs 原生 TCP 分支，这里保持同一契约）
+        (Method::GET | Method::HEAD, p) if p == super::download_routes::IME_DICT_ROUTE => {
+            handle_download_route(req, config, super::download_routes::IME_DICT_ROUTE).await
+        }
+        (Method::GET | Method::HEAD, p) if p == super::download_routes::CLIPBOARD_BLOB_ROUTE => {
+            handle_download_route(req, config, super::download_routes::CLIPBOARD_BLOB_ROUTE).await
+        }
+
         // 文件上传
         (Method::POST, "/node/upload") => super::handlers::handle_upload(req).await,
 
@@ -264,6 +272,70 @@ async fn handle_novel_epub_image_request(
                 .unwrap())
         }
     }
+}
+
+/// 处理 GET/HEAD /node/ime/dict 与 /node/clipboard/blob（hyper 备用分支）。
+///
+/// 这两个路由刻意不加入 query 鉴权白名单（响应含词库/敏感密文），必须带
+/// `X-SW-Auth` 请求头；鉴权通过后再在阻塞线程里做模块初始化与文件读取。
+async fn handle_download_route(
+    req: Request<Body>,
+    config: Arc<NodeServerConfig>,
+    route: &'static str,
+) -> Result<Response<Body>, Infallible> {
+    let method = req.method().clone();
+    let head = method == Method::HEAD;
+    let path = req
+        .uri()
+        .path_and_query()
+        .map(|pq| pq.as_str().to_string())
+        .unwrap_or_else(|| route.to_string());
+    let auth_header = req
+        .headers()
+        .get(super::AUTH_HEADER)
+        .and_then(|value| value.to_str().ok());
+    if !super::is_authorized(&config, auth_header, method.as_str(), &path) {
+        let mut response = json_response(NodeResponse::error(
+            "未授权：缺少或错误的 X-SW-Auth 请求头".to_string(),
+        ));
+        *response.status_mut() = StatusCode::UNAUTHORIZED;
+        return Ok(response);
+    }
+
+    let query = req.uri().query().unwrap_or("").to_string();
+    let range = req
+        .headers()
+        .get("range")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+    let parts = tokio::task::spawn_blocking(move || {
+        super::download_routes::collect_hyper_parts(route, &query, range.as_deref(), head)
+    })
+    .await;
+
+    match parts {
+        Ok(Ok((status, headers, body))) => {
+            Ok(super::download_routes::hyper_response(status, &headers, body))
+        }
+        Ok(Err(err)) => Ok(plain_error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("download error: {err}"),
+        )),
+        Err(_) => Ok(plain_error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "download error: 下载后台任务失败",
+        )),
+    }
+}
+
+/// 下载路由的纯文本错误响应（与原生 TCP 分支的 text/plain 口径一致）。
+fn plain_error_response(status: StatusCode, message: &str) -> Response<Body> {
+    Response::builder()
+        .status(status)
+        .header("Content-Type", "text/plain; charset=utf-8")
+        .header("Content-Length", message.len().to_string())
+        .body(Body::from(message.to_string()))
+        .unwrap()
 }
 
 fn log_hyper_response(response: super::debug_logs::LogHttpResponse) -> Response<Body> {

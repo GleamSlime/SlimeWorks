@@ -24,6 +24,8 @@ import 'package:slime_works/core/services/ollama/ollama_settings_service.dart';
 import 'package:slime_works/core/services/lan_transfer_service.dart';
 import 'package:slime_works/core/services/game_library_metadata_api.dart';
 import 'package:slime_works/core/services/node/node_log_reporter.dart';
+import 'package:slime_works/core/services/clipboard_service.dart';
+import 'package:slime_works/core/services/ime_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/novel_recommendation_service.dart';
 import 'package:slime_works/core/services/reader_window_service.dart';
@@ -243,6 +245,14 @@ void getItInit() {
       libraryReadingSeconds: getIt<NovelReadingStatsService>().readingSeconds,
       coordinator: getIt<WidgetSnapshotCoordinator>(),
     ),
+  );
+
+  // 输入法与跨端加密剪切板：本机回环与当前远程节点共用 ime_* / clipboard_* action
+  getIt.registerLazySingleton<ImeService>(
+    () => ImeService(getIt<NodeSettingsService>()),
+  );
+  getIt.registerLazySingleton<ClipboardService>(
+    () => ClipboardService(getIt<NodeSettingsService>()),
   );
 
   // 流水账服务（手工记账 + 邮件账单自动入账）

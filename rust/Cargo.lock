@@ -570,6 +570,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "clipboard_module"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "base64 0.22.1",
+ "hmac 0.12.1",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "cmake"
 version = "0.1.58"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1969,6 +1982,17 @@ checksum = "525e9ff3e1a4be2fbea1fdf0e98686a6d98b4d8f937e1bf7402245af1909e8c3"
 dependencies = [
  "byteorder-lite",
  "quick-error",
+]
+
+[[package]]
+name = "ime_module"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "slime_logger",
 ]
 
 [[package]]
@@ -3474,6 +3498,7 @@ dependencies = [
  "asr_module",
  "base64 0.22.1",
  "chrono",
+ "clipboard_module",
  "compression_module",
  "db_module",
  "email_module",
@@ -3485,6 +3510,7 @@ dependencies = [
  "hmac 0.12.1",
  "http_bridge",
  "hyper 0.14.32",
+ "ime_module",
  "lan_transfer",
  "lazy_static",
  "ledger_module",

@@ -457,3 +457,22 @@ fn list_novels_returns_cover_version_matching_cover_file_identity() {
     assert!(list[0]["cover_version"].is_null(), "无封面 cover_version 必须为 null");
     fs::remove_dir_all(&dir).ok();
 }
+
+// ── 输入法 / 跨端剪切板动作委托 ─────────────────────────────────────────────
+
+#[test]
+fn ime_and_clipboard_actions_delegate_to_pure_rust_modules() {
+    // 无头节点不做 Flutter 初始化：首次调用由分发层兜底建库（测试目录见 test_data_root）
+    let predicted = call("ime_predict", json!({"preedit": "nihao", "limit": 5}))
+        .expect("ime_predict 应成功");
+    assert!(predicted["candidates"].is_array(), "实际: {predicted}");
+    let listed = call("clipboard_list", json!({"since_cursor": 0, "limit": 5}))
+        .expect("clipboard_list 应成功");
+    assert!(listed["entries"].is_array(), "实际: {listed}");
+
+    // 未知前缀动作由模块返回可识别错误标记，而不是落到通用「不支持的动作」
+    let err = call("ime_no_such_action", json!({})).unwrap_err();
+    assert!(err.contains("ime_unknown_action"), "实际错误: {err}");
+    let err = call("clipboard_no_such_action", json!({})).unwrap_err();
+    assert!(err.contains("clipboard_unknown_action"), "实际错误: {err}");
+}

@@ -182,6 +182,48 @@ void main() {
     expect(NodeActions.mediaPilot.toSet(), hasLength(NodeActions.mediaPilot.length));
   });
 
+  test('输入法与剪切板 action 与 Rust 分发分支一致且 Dart 列表无重复', () {
+    final imeSource = File('rust/ime_module/src/api.rs').readAsStringSync();
+    final clipboardSource = File(
+      'rust/clipboard_module/src/api.rs',
+    ).readAsStringSync();
+
+    // Dart 列表内不得重复登记。
+    expect(NodeActions.ime.toSet(), hasLength(NodeActions.ime.length));
+    expect(
+      NodeActions.clipboard.toSet(),
+      hasLength(NodeActions.clipboard.length),
+    );
+
+    // 每个 Dart 常量都必须在对应 Rust api.rs 中存在。
+    for (final action in NodeActions.ime) {
+      expect(action.startsWith('ime_'), isTrue, reason: action);
+      expect(
+        imeSource,
+        contains('"$action"'),
+        reason: 'ime api.rs 缺少 action: $action',
+      );
+    }
+    for (final action in NodeActions.clipboard) {
+      expect(action.startsWith('clipboard_'), isTrue, reason: action);
+      expect(
+        clipboardSource,
+        contains('"$action"'),
+        reason: 'clipboard api.rs 缺少 action: $action',
+      );
+    }
+
+    // 反向校验：Rust match 分支中的 action 必须都登记到 Dart 列表，避免单侧新增。
+    final rustImeActions = RegExp(
+      r'"(ime_[a-z_]+)"\s*=>',
+    ).allMatches(imeSource).map((match) => match.group(1)!).toSet();
+    final rustClipboardActions = RegExp(
+      r'"(clipboard_[a-z_]+)"\s*=>',
+    ).allMatches(clipboardSource).map((match) => match.group(1)!).toSet();
+    expect(rustImeActions, unorderedEquals(NodeActions.ime));
+    expect(rustClipboardActions, unorderedEquals(NodeActions.clipboard));
+  });
+
   test('媒体试点调用点使用 NodeActions 常量', () {
     final source = File('lib/core/services/node/node_settings_service.dart').readAsStringSync();
     for (final action in NodeActions.mediaPilot) {
