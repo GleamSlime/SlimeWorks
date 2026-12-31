@@ -234,4 +234,45 @@ void main() {
       throwsA(isA<ImeDictionaryInstallException>()),
     );
   });
+
+  test('安装第三个版本后清理更早版本目录，仅保留当前与上一版用于回滚', () async {
+    await installVersion(version: '1.0.0', bytes: utf8.encode('v1'));
+    await installVersion(version: '2.0.0', bytes: utf8.encode('v2'));
+    await installVersion(version: '3.0.0', bytes: utf8.encode('v3'));
+    final versions = Directory(
+      p.join(root.path, 'ime', 'dict', 'full', 'versions'),
+    );
+    final names = versions
+        .listSync()
+        .whereType<Directory>()
+        .map((d) => p.basename(d.path))
+        .toSet();
+    expect(names, <String>{'2.0.0', '3.0.0'});
+    expect((await installer.readCurrent('full'))?.version, '3.0.0');
+    expect((await installer.readPrevious('full'))?.version, '2.0.0');
+    expect((await installer.rollback('full'))?.version, '2.0.0');
+  });
+
+  test('客户端最低版本比较忽略构建号并逐段比较', () {
+    expect(
+      isClientVersionSupported(clientVersion: '1.0.0+31', minVersion: '1.0.0'),
+      isTrue,
+    );
+    expect(
+      isClientVersionSupported(clientVersion: '1.2.10', minVersion: '1.2.9'),
+      isTrue,
+    );
+    expect(
+      isClientVersionSupported(clientVersion: '1.2.0', minVersion: '1.2.1'),
+      isFalse,
+    );
+    expect(
+      isClientVersionSupported(clientVersion: '0.9.9', minVersion: '1.0.0'),
+      isFalse,
+    );
+    expect(
+      isClientVersionSupported(clientVersion: '1.0.0', minVersion: '0.0.0'),
+      isTrue,
+    );
+  });
 }

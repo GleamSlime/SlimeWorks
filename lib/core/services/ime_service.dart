@@ -467,21 +467,21 @@ class ImeService extends GetxService {
     nodePredictEnabled.value = value;
     final prefs = await _preferences;
     await prefs.setBool(prefsNodePredictEnabled, value);
-    await refreshSharedSnapshot();
+    unawaited(refreshSharedSnapshot());
   }
 
   Future<void> setSkin(ImeKeyboardSkin value) async {
     skin.value = value;
     final prefs = await _preferences;
     await prefs.setString(prefsSkin, value.id);
-    await refreshSharedSnapshot();
+    unawaited(refreshSharedSnapshot());
   }
 
   Future<void> setMascotEnabled(bool value) async {
     mascotEnabled.value = value;
     final prefs = await _preferences;
     await prefs.setBool(prefsMascotEnabled, value);
-    await refreshSharedSnapshot();
+    unawaited(refreshSharedSnapshot());
   }
 
   // ── 节点范围与设备标识 ──
@@ -676,6 +676,15 @@ class ImeService extends GetxService {
           kind: ImeErrorKind.invalidResponse,
         );
       }
+      if (!isClientVersionSupported(
+        clientVersion: AppInfoService.version,
+        minVersion: manifestValue.minClientVersion,
+      )) {
+        throw ImeException(
+          '节点词库要求客户端版本 ≥ ${manifestValue.minClientVersion}，请升级应用后重试',
+          kind: ImeErrorKind.invalidResponse,
+        );
+      }
       final tierValue = manifestValue.tier.trim().isEmpty
           ? (manifestValue.platform == 'ios' ? 'lite' : 'full')
           : manifestValue.tier.trim();
@@ -805,11 +814,15 @@ class ImeService extends GetxService {
           (Platform.isIOS ? 'lite' : 'full'),
       dictSha256: installed?.sha256 ?? '',
       dictInstalledAtMs: installed?.installedAtMs ?? 0,
-      clipboardEnabled: prefs?.getBool('clipboard_realtime_enabled') ?? false,
+      clipboardEnabled: prefs?.getBool('clipboard_enabled') ?? false,
       clipboardRealtime: prefs?.getBool('clipboard_realtime_enabled') ?? false,
       clipboardPollMs: ImeSharedConfigContract.defaultClipboardPollMs,
-      clipboardMaxItems: 100,
-      clipboardRetentionDays: 7,
+      clipboardMaxItems: (prefs?.getInt('clipboard_max_items') ?? 100).clamp(
+        1,
+        5000,
+      ),
+      clipboardRetentionDays: (prefs?.getInt('clipboard_retention_days') ?? 7)
+          .clamp(1, 365),
       updatedAtMs: DateTime.now().millisecondsSinceEpoch,
     );
   }

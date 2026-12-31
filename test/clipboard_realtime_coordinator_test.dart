@@ -65,6 +65,7 @@ class _FakeClipboardService extends ClipboardService {
       <String, ClipboardDecryptedContent>{};
   final List<({String kind, List<int> bytes, String mime})> pushes =
       <({String kind, List<int> bytes, String mime})>[];
+  bool failPushes = false;
 
   @override
   bool get hasKey => true;
@@ -93,6 +94,12 @@ class _FakeClipboardService extends ClipboardService {
     required String kind,
     required String mime,
   }) async {
+    if (failPushes) {
+      throw const ClipboardException(
+        '节点不可达',
+        kind: ClipboardErrorKind.unreachable,
+      );
+    }
     pushes.add((kind: kind, bytes: List<int>.of(bytes), mime: mime));
     return const ClipboardPushResult(
       accepted: true,
@@ -237,6 +244,70 @@ void main() {
 
     await coordinator.processOnce();
     expect(service.pushes, hasLength(1), reason: '同一变化不重复上传');
+  });
+
+  test('节点离线时本地变化进入内存队列，恢复后按顺序补传', () async {
+    final service = _FakeClipboardService();
+    await service.init();
+    await service.setRealtimeEnabled(true);
+    final bridge = _FakeBridge();
+    final coordinator = ClipboardRealtimeCoordinator(
+      service: service,
+      bridge: bridge,
+    );
+    await coordinator.processOnce(); // 基线
+
+    service.failPushes = true;
+    bridge.publish(
+      const ClipboardPlatformChange(
+        changeCount: 11,
+        kind: 'text',
+        text: '离线期间的文本',
+        mime: 'text/plain; charset=utf-8',
+      ),
+    );
+    await coordinator.processOnce();
+    expect(service.pushes, isEmpty);
+    expect(coordinator.pendingCount, 1);
+    expect(service.realtimeNotice.value, contains('暂存'));
+
+    service.failPushes = false;
+    await coordinator.processOnce();
+    expect(coordinator.pendingCount, 0);
+    expect(service.pushes, hasLength(1));
+    expect(utf8.decode(service.pushes.first.bytes), '离线期间的文本');
+    expect(service.realtimeNotice.value, isNull);
+  });
+
+  test('离线期间多条变化按 FIFO 补传且队列有上限', () async {
+    final service = _FakeClipboardService();
+    await service.init();
+    await service.setRealtimeEnabled(true);
+    final bridge = _FakeBridge();
+    final coordinator = ClipboardRealtimeCoordinator(
+      service: service,
+      bridge: bridge,
+    );
+    await coordinator.processOnce();
+    service.failPushes = true;
+    for (var i = 0; i < 25; i++) {
+      bridge.publish(
+        ClipboardPlatformChange(
+          changeCount: 100 + i,
+          kind: 'text',
+          text: '文本$i',
+          mime: 'text/plain; charset=utf-8',
+        ),
+      );
+      await coordinator.processOnce();
+    }
+    expect(coordinator.pendingCount, 20);
+    service.failPushes = false;
+    await coordinator.processOnce();
+    expect(coordinator.pendingCount, 0);
+    expect(service.pushes, hasLength(20));
+    expect(utf8.decode(service.pushes.first.bytes), '文本5');
+    expect(utf8.decode(service.pushes.last.bytes), '文本24');
   });
 
   test('关闭实时开关或缺少密钥时不采集不上传', () async {

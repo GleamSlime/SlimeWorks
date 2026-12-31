@@ -433,6 +433,8 @@ class _ImeSettingsTabState extends State<ImeSettingsTab> {
         _clipConfig = applied;
         _clipConfigError = null;
       });
+      // 保留策略已持久化到本地偏好，异步刷新输入法共享快照（不阻塞弹窗关闭）。
+      unawaited(_ime.refreshSharedSnapshot());
       AppFeedback.success(
         '剪切板保留策略已保存',
         body: '保留 ${applied.maxItems} 条 / ${applied.retentionDays} 天',
@@ -466,7 +468,7 @@ class _ImeSettingsTabState extends State<ImeSettingsTab> {
       }
     }
     await _clipboard.setRealtimeEnabled(value);
-    await _ime.refreshSharedSnapshot();
+    _ime.refreshSharedSnapshot().ignore();
     if (!mounted) return;
     AppFeedback.info(
       value ? '实时剪切板已开启' : '实时剪切板已关闭',

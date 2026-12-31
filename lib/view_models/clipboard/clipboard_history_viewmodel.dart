@@ -29,6 +29,12 @@ class ClipboardHistoryViewModel extends BaseViewModel {
   /// 预览失败原因（密钥不匹配 / 密文损坏 / 条目已删除等）：item_id → 文案。
   final RxMap<String, String> previewErrors = <String, String>{}.obs;
 
+  /// 正在复制到系统剪切板的条目 ID 集合。
+  final RxSet<String> copying = <String>{}.obs;
+
+  /// 正在把当前系统剪切板同步到节点。
+  final RxBool syncingCurrent = false.obs;
+
   /// 当前节点保留策略（读取失败时保持 null，不阻塞历史列表）。
   final Rxn<ClipboardConfig> config = Rxn<ClipboardConfig>();
 
@@ -48,6 +54,7 @@ class ClipboardHistoryViewModel extends BaseViewModel {
     previews.clear();
     previewErrors.clear();
     loadingPreview.clear();
+    copying.clear();
     super.onClose();
   }
 
@@ -98,6 +105,43 @@ class ClipboardHistoryViewModel extends BaseViewModel {
       previewErrors[id] = ClipboardException.from(error).message;
     } finally {
       loadingPreview.remove(id);
+    }
+  }
+
+  /// 把条目解密后写入系统剪切板（明文只经内存中转，不落盘/不写日志）。
+  ///
+  /// 未预览时先按需解密并保留在内存预览中，避免重复下载。
+  Future<void> copyEntry(ClipboardEntry entry) async {
+    final id = entry.itemId;
+    if (copying.contains(id)) return;
+    copying.add(id);
+    try {
+      final content = previews[id] ?? await service.decryptEntry(entry);
+      previews[id] = content;
+      previewErrors.remove(id);
+      await service.writeDecryptedToSystemClipboard(content);
+    } on ClipboardException catch (error) {
+      previewErrors[id] = error.message;
+      rethrow;
+    } catch (error) {
+      final wrapped = ClipboardException.from(error);
+      previewErrors[id] = wrapped.message;
+      throw wrapped;
+    } finally {
+      copying.remove(id);
+    }
+  }
+
+  /// 前台显式同步当前系统剪切板到当前节点；返回是否实际产生了新条目。
+  Future<bool> syncCurrentClipboard() async {
+    if (syncingCurrent.value) return false;
+    syncingCurrent.value = true;
+    try {
+      final result = await service.syncCurrentClipboard();
+      await load();
+      return result.accepted;
+    } finally {
+      syncingCurrent.value = false;
     }
   }
 

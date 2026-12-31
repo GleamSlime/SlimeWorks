@@ -200,6 +200,15 @@ class _ClipboardHistoryScreenState
                     onTap: viewModel.load,
                   ),
                   AnimatedButton(
+                    label: '同步当前剪切板',
+                    icon: StrokeIcons.cloudSync,
+                    variant: AnimatedButtonVariant.secondary,
+                    loading: viewModel.syncingCurrent.value,
+                    onTap: viewModel.syncingCurrent.value
+                        ? null
+                        : _syncCurrentClipboard,
+                  ),
+                  AnimatedButton(
                     label: '清空历史',
                     icon: StrokeIcons.deleteSweep,
                     variant: AnimatedButtonVariant.dangerTonal,
@@ -406,6 +415,15 @@ class _ClipboardHistoryScreenState
                         : () => viewModel.togglePreview(entry),
                   ),
                   AnimatedButton(
+                    label: '复制',
+                    icon: StrokeIcons.contentCopy,
+                    variant: AnimatedButtonVariant.secondary,
+                    loading: viewModel.copying.contains(entry.itemId),
+                    onTap: viewModel.copying.contains(entry.itemId)
+                        ? null
+                        : () => _copyEntry(entry),
+                  ),
+                  AnimatedButton(
                     label: '删除',
                     icon: StrokeIcons.deleteOutline,
                     variant: AnimatedButtonVariant.dangerTonal,
@@ -521,6 +539,36 @@ class _ClipboardHistoryScreenState
       border: s.warning.containerBorder,
       icon: StrokeIcons.warning,
     );
+  }
+
+  Future<void> _syncCurrentClipboard() async {
+    try {
+      final accepted = await viewModel.syncCurrentClipboard();
+      if (!mounted) return;
+      if (accepted) {
+        AppFeedback.success('当前系统剪切板已同步到节点');
+      } else {
+        AppFeedback.info('当前系统剪切板内容已存在，已按重复条目去重');
+      }
+    } on ClipboardException catch (error) {
+      if (!mounted) return;
+      AppFeedback.error('同步当前剪切板失败', body: error.message);
+    } catch (_) {
+      if (mounted) AppFeedback.error('同步当前剪切板失败');
+    }
+  }
+
+  Future<void> _copyEntry(ClipboardEntry entry) async {
+    try {
+      await viewModel.copyEntry(entry);
+      if (!mounted) return;
+      AppFeedback.success(entry.isImage ? '图片已复制到系统剪切板' : '文本已复制到系统剪切板');
+    } on ClipboardException catch (error) {
+      if (!mounted) return;
+      AppFeedback.error('复制到系统剪切板失败', body: error.message);
+    } catch (_) {
+      if (mounted) AppFeedback.error('复制到系统剪切板失败');
+    }
   }
 
   Future<void> _confirmDelete(ClipboardEntry entry) async {

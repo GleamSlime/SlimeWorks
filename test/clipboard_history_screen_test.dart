@@ -30,6 +30,9 @@ class _FakeClipboardService extends ClipboardService {
   ClipboardException? configError;
   final Set<String> failingPreviewIds = <String>{};
   final List<String> calls = <String>[];
+  final List<ClipboardDecryptedContent> copied = <ClipboardDecryptedContent>[];
+  ClipboardPushResult? syncResult;
+  ClipboardException? syncError;
 
   @override
   Future<ClipboardListResult> listEntries({
@@ -80,6 +83,42 @@ class _FakeClipboardService extends ClipboardService {
       kind: 'text',
       text: '解密后的文本：${entry.itemId}',
     );
+  }
+
+  @override
+  Future<void> writeDecryptedToSystemClipboard(
+    ClipboardDecryptedContent content,
+  ) async {
+    calls.add('copy:${content.kind}');
+    copied.add(content);
+  }
+
+  @override
+  Future<ClipboardPushResult> syncCurrentClipboard() async {
+    calls.add('syncCurrent');
+    final error = syncError;
+    if (error != null) throw error;
+    final result =
+        syncResult ??
+        const ClipboardPushResult(
+          accepted: true,
+          duplicate: false,
+          cursor: 20,
+          itemId: 'synced-item',
+        );
+    if (result.accepted) {
+      entries = <ClipboardEntry>[
+        ...entries,
+        _entry(
+          id: result.itemId,
+          kind: 'text',
+          mime: 'text/plain; charset=utf-8',
+          size: 8,
+          device: 'dev-local',
+        ),
+      ];
+    }
+    return result;
   }
 
   @override
@@ -404,5 +443,60 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('解密预览'), findsOneWidget);
+  });
+
+  testWidgets('历史条目可复制到系统剪切板，预览解密后复用内存内容', (tester) async {
+    final service = _FakeClipboardService()
+      ..entries = [
+        _entry(
+          id: 'item-copy',
+          kind: 'text',
+          mime: 'text/plain; charset=utf-8',
+          size: 8,
+          device: 'dev-iphone',
+        ),
+      ];
+    await pumpScreen(tester, service);
+    await tester.ensureVisible(find.text('复制'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('复制'));
+    await tester.pumpAndSettle();
+    expect(service.calls.where((c) => c == 'copy:text'), hasLength(1));
+    expect(service.copied.single.text, '解密后的文本：item-copy');
+    expect(find.text('解密后的文本：item-copy'), findsOneWidget);
+  });
+
+  testWidgets('同步当前剪切板成功刷新列表，重复时提示去重，失败展示错误', (tester) async {
+    final service = _FakeClipboardService();
+    await pumpScreen(tester, service);
+    await tester.ensureVisible(find.text('同步当前剪切板'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('同步当前剪切板'));
+    await tester.pumpAndSettle();
+    expect(service.calls, contains('syncCurrent'));
+    expect(find.textContaining('可用 1 条'), findsOneWidget);
+
+    service.syncResult = const ClipboardPushResult(
+      accepted: false,
+      duplicate: true,
+      cursor: 21,
+      itemId: 'same',
+    );
+    await tester.ensureVisible(find.text('同步当前剪切板'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('同步当前剪切板'));
+    await tester.pumpAndSettle();
+    expect(service.calls.where((c) => c == 'syncCurrent'), hasLength(2));
+    expect(find.textContaining('可用 1 条'), findsOneWidget);
+
+    service.syncError = const ClipboardException(
+      '系统剪切板没有可同步的文本',
+      kind: ClipboardErrorKind.invalidInput,
+    );
+    await tester.ensureVisible(find.text('同步当前剪切板'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('同步当前剪切板'));
+    await tester.pumpAndSettle();
+    expect(service.calls.where((c) => c == 'syncCurrent'), hasLength(3));
   });
 }

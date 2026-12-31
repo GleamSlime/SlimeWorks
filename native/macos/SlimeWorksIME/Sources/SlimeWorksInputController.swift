@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import InputMethodKit
 
 /// SlimeWorks 拼音的 IMK 输入控制器。
@@ -89,6 +90,16 @@ final class SlimeWorksInputController: IMKInputController {
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
         guard let event = event, let client = sender as? IMKTextInput else { return false }
+        // 系统安全输入（密码框等）启用期间不拦截按键、不保留组合、不显示候选窗，
+        // 避免任何输入进入引擎或候选统计。由系统把按键直接交给安全字段。
+        if IsSecureEventInputEnabled() {
+            if currentOutput.isComposing {
+                cancelComposition(client: client)
+            } else if panelStorage != nil {
+                panelController.hide()
+            }
+            return false
+        }
         switch event.type {
         case .keyDown:
             return handleKeyDown(event, client: client)

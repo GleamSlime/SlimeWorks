@@ -157,6 +157,54 @@ void main() {
     expect(writtenJson, isNot(contains('auth_code')));
   });
 
+  test('共享快照使用本地持久化的剪切板开关与保留策略', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'clipboard_enabled': true,
+      'clipboard_realtime_enabled': false,
+      'clipboard_max_items': 250,
+      'clipboard_retention_days': 14,
+    });
+    final service = ImeService(_FakeNodes());
+    await service.init();
+    final ok = await service.refreshSharedSnapshot();
+    expect(ok, isTrue);
+    final config = ImeSharedConfig.decode(writtenJson!)!;
+    expect(config.clipboardEnabled, isTrue);
+    expect(config.clipboardRealtime, isFalse);
+    expect(config.clipboardMaxItems, 250);
+    expect(config.clipboardRetentionDays, 14);
+  });
+
+  test('节点词库要求更高客户端版本时拒绝下载', () async {
+    final nodes = _FakeNodes();
+    nodes.handler = (action, params) => <String, dynamic>{
+      'supported': true,
+      'ready': true,
+      'version': '9.0.0',
+      'tier': 'full',
+      'sha256': 'c' * 64,
+      'size_bytes': 10,
+      'min_client_version': '99.0.0',
+      'schemas': <String>['luna_pinyin'],
+      'download_path': '/node/ime/dict',
+    };
+    final installer = _FakeInstaller();
+    final service = ImeService(nodes, dictionaryInstaller: installer);
+    await service.init();
+    await expectLater(
+      service.syncDictionary(),
+      throwsA(
+        isA<ImeException>().having(
+          (e) => e.kind,
+          'kind',
+          ImeErrorKind.invalidResponse,
+        ),
+      ),
+    );
+    expect(installer.calls, isEmpty);
+    expect(service.dictionaryError.value, contains('升级应用'));
+  });
+
   test('词库同步使用当前节点地址与授权摘要，安装后刷新共享快照', () async {
     final nodes = _FakeNodes();
     nodes.handler = (action, params) {

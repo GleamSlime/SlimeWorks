@@ -313,7 +313,7 @@ cd native/macos/SlimeWorksIME
    因此「在第三方 App 中切换输入法、marked text 内联显示、光标定位、点击候选上屏、轻按 Shift 切换、菜单项」仅完成代码与离线验证，
    未经真实客户端实测；也**未声称三端真机兼容已验收**。
 2. **Shift 轻按切换**依赖 IMK 把 `flagsChanged` 转发给 `handle(_:client:)`；若某些客户端不转发，可用输入菜单切换中英文。
-   另外未实现 Caps Lock 切换、未处理 secure input 事件（密码框下系统通常会阻止第三方输入法，但本壳没有额外的安全输入检测）。
+   未实现 Caps Lock 切换；secure input 已通过 `IsSecureEventInputEnabled()` 检测——系统安全输入启用期间直接放行按键、取消组合并隐藏候选窗（不做额外实机验证）。
 3. **节点能力未接入**：`node_predict_enabled`、`predict_timeout_ms`、`node_endpoint`、`node_id`、`dict_version` 仅被读取；
    尚未实现节点在线联想（`ime_predict` 异步补充/超时降级）、选词上报、个人词频、节点词库包下载/校验/热替换；当前引擎能力仅限本地 librime 全拼与内置兜底。
 4. **词库极小**：内置 `luna_pinyin` fixture 只有约 100 条单字/词（`nihao`、`shilaimu` 等自测词），是首次离线兜底，不是可用日常词库；

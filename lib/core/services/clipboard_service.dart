@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart'
     show BaseOptions, DioException, DioExceptionType, Options, ResponseType;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/services/clipboard_platform_bridge.dart';
@@ -252,15 +253,32 @@ class ClipboardDecryptedContent {
 ///   实现 NSPasteboard 监听/写入与敏感类型排除）；实际轮询由
 ///   `ClipboardRealtimeCoordinator` 驱动，本服务只负责偏好、加密上传/下载解密与状态。
 class ClipboardService extends GetxService {
-  ClipboardService(this._nodes, {ClipboardPlatformBridge? platformBridge})
-    : platformBridge = platformBridge ?? MethodChannelClipboardBridge();
+  ClipboardService(
+    this._nodes, {
+    ClipboardPlatformBridge? platformBridge,
+    Future<String?> Function()? systemTextReader,
+    bool? realtimeSupportedOverride,
+  }) : platformBridge = platformBridge ?? MethodChannelClipboardBridge(),
+       _systemTextReader = systemTextReader ?? _defaultSystemTextReader,
+       _realtimeSupportedOverride = realtimeSupportedOverride;
 
   final NodeSettingsService _nodes;
+  final Future<String?> Function() _systemTextReader;
+  final bool? _realtimeSupportedOverride;
+
+  static Future<String?> _defaultSystemTextReader() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text;
+    return text == null || text.isEmpty ? null : text;
+  }
 
   /// 系统剪切板原生桥（桌面端实时剪切板使用，测试可注入替身）。
   final ClipboardPlatformBridge platformBridge;
 
   static const String prefsRealtimeEnabled = 'clipboard_realtime_enabled';
+  static const String prefsClipboardEnabled = 'clipboard_enabled';
+  static const String prefsMaxItems = 'clipboard_max_items';
+  static const String prefsRetentionDays = 'clipboard_retention_days';
   static const String defaultBlobPath = '/node/clipboard/blob';
   static const int defaultPageLimit = 200;
   static const int maxListPages = 50;
@@ -285,7 +303,8 @@ class ClipboardService extends GetxService {
   ///
   /// 即使平台支持，原生桥仍需通过 [probeRealtimeBridge] 探测；未实现时
   /// 协调器会保持关闭并给出明确提示，不伪装已生效。
-  bool get realtimeSupported => Platform.isMacOS || Platform.isWindows;
+  bool get realtimeSupported =>
+      _realtimeSupportedOverride ?? (Platform.isMacOS || Platform.isWindows);
 
   /// 最近一次原生桥探测结果（默认 false，探测成功后置 true）。
   final RxBool realtimeBridgeAvailable = false.obs;
@@ -319,6 +338,7 @@ class ClipboardService extends GetxService {
     realtimeEnabled.value = value;
     final prefs = await _preferences;
     await prefs.setBool(prefsRealtimeEnabled, value);
+    await prefs.setBool(prefsClipboardEnabled, value);
   }
 
   // ── 当前节点与密钥 ──
@@ -545,16 +565,120 @@ class ClipboardService extends GetxService {
         'retention_days': ?retentionDays,
       };
       final data = await _call(NodeActions.clipboardSetConfig, params);
+      final ClipboardConfig applied;
       final raw = data['config'];
       if (raw is Map) {
-        return ClipboardConfig.fromJson(
+        applied = ClipboardConfig.fromJson(
           raw.map((key, value) => MapEntry(key.toString(), value)),
         );
+      } else {
+        applied = ClipboardConfig(
+          maxItems: maxItems ?? ClipboardConfig.defaultMaxItems,
+          retentionDays: retentionDays ?? ClipboardConfig.defaultRetentionDays,
+        );
       }
-      return ClipboardConfig(
-        maxItems: maxItems ?? ClipboardConfig.defaultMaxItems,
-        retentionDays: retentionDays ?? ClipboardConfig.defaultRetentionDays,
+      // 持久化一份本地配置供输入法共享快照（ime_config.json）回写使用；
+      // 节点仍是实际保留策略的权威源。
+      final prefs = await _preferences;
+      await prefs.setInt(prefsMaxItems, applied.maxItems);
+      await prefs.setInt(prefsRetentionDays, applied.retentionDays);
+      await prefs.setBool(prefsClipboardEnabled, true);
+      return applied;
+    });
+  }
+
+  /// 把解密后的明文写入本机系统剪切板（仅内存中转，不落盘、不写日志）。
+  Future<void> writeDecryptedToSystemClipboard(
+    ClipboardDecryptedContent content,
+  ) async {
+    if (content.isText) {
+      await Clipboard.setData(ClipboardData(text: content.text!));
+      return;
+    }
+    if (!content.isImage) {
+      throw const ClipboardException(
+        '条目内容为空，无法复制',
+        kind: ClipboardErrorKind.invalidInput,
       );
+    }
+    final bytes = content.bytes!;
+    if (bytes.isEmpty) {
+      throw const ClipboardException(
+        '图片内容为空，无法复制',
+        kind: ClipboardErrorKind.invalidInput,
+      );
+    }
+    final available = realtimeSupported && await platformBridge.probe();
+    if (!available) {
+      throw const ClipboardException(
+        '当前平台暂不支持写入图片到系统剪切板',
+        kind: ClipboardErrorKind.unsupported,
+      );
+    }
+    realtimeBridgeAvailable.value = true;
+    final count = await platformBridge.writeImage(bytes);
+    if (count == null) {
+      throw const ClipboardException(
+        '写入系统剪切板失败，请检查原生桥接',
+        kind: ClipboardErrorKind.unknown,
+      );
+    }
+  }
+
+  /// 前台显式同步当前系统剪切板到节点（iOS 不允许后台监听时的手动入口）。
+  ///
+  /// 桌面端优先通过原生桥读取（支持图片与敏感内容排除），其他平台回退读取
+  /// 系统文本；不读取也不会上传任何被标记为敏感或超过上限的内容。
+  Future<ClipboardPushResult> syncCurrentClipboard() {
+    return _run(() async {
+      if (!hasKey) {
+        throw const ClipboardException(
+          '未配置节点授权码，无法上传剪切板',
+          kind: ClipboardErrorKind.keyMissing,
+        );
+      }
+      final bridgeAvailable = realtimeSupported && await platformBridge.probe();
+      if (bridgeAvailable) {
+        final change = await platformBridge.readChange(-1);
+        if (change.concealed) {
+          throw const ClipboardException(
+            '系统剪切板为敏感内容，已跳过同步',
+            kind: ClipboardErrorKind.invalidInput,
+          );
+        }
+        if (change.tooLarge) {
+          throw const ClipboardException(
+            '系统剪切板内容超过大小上限，已跳过同步',
+            kind: ClipboardErrorKind.tooLarge,
+          );
+        }
+        if (change.kind == 'text' &&
+            change.text != null &&
+            change.text!.isNotEmpty) {
+          final mime = change.mime.isEmpty
+              ? 'text/plain; charset=utf-8'
+              : change.mime;
+          return pushContent(
+            bytes: utf8.encode(change.text!),
+            kind: 'text',
+            mime: mime,
+          );
+        }
+        if (change.kind == 'image' &&
+            change.bytes != null &&
+            change.bytes!.isNotEmpty) {
+          final mime = change.mime.isEmpty ? 'image/png' : change.mime;
+          return pushContent(bytes: change.bytes!, kind: 'image', mime: mime);
+        }
+      }
+      final text = await _systemTextReader();
+      if (text == null || text.isEmpty) {
+        throw const ClipboardException(
+          '系统剪切板没有可同步的文本',
+          kind: ClipboardErrorKind.invalidInput,
+        );
+      }
+      return pushText(text);
     });
   }
 

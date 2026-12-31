@@ -341,7 +341,21 @@ class ImeDictionaryInstaller {
         sizeBytes: size,
         installedAtMs: _clock().millisecondsSinceEpoch,
       );
+      final currentBefore = _readPointer(
+        File(p.join(dir.path, currentFileName)),
+      );
+      final previousBefore = _readPointer(
+        File(p.join(dir.path, previousFileName)),
+      );
       await _switchCurrent(dir, installed);
+      final keepVersions = <String>{
+        installed.version,
+        if (currentBefore != null && currentBefore.version != installed.version)
+          currentBefore.version,
+        if (currentBefore == null || currentBefore.version == installed.version)
+          if (previousBefore != null) previousBefore.version,
+      };
+      await _pruneOldVersions(dir, keepVersions);
       await _cleanupTmp(tmpDir);
       return installed;
     } finally {
@@ -401,6 +415,23 @@ class ImeDictionaryInstaller {
     return previous;
   }
 
+  /// 只保留当前版本与上一版本目录，清理更早版本以限制磁盘占用。
+  Future<void> _pruneOldVersions(Directory dir, Set<String> keep) async {
+    final versionsDir = Directory(p.join(dir.path, 'versions'));
+    if (!versionsDir.existsSync()) return;
+    try {
+      await for (final entity in versionsDir.list()) {
+        if (entity is! Directory) continue;
+        final name = p.basename(entity.path);
+        if (keep.contains(name)) continue;
+        if (validateSegment(name) == null) continue;
+        await entity.delete(recursive: true);
+      }
+    } catch (_) {
+      // 清理失败不影响新版本已生效；下次安装再重试。
+    }
+  }
+
   Future<void> _atomicWriteJson(File target, Map<String, dynamic> json) async {
     final tmp = File('${target.path}.tmp-${_clock().microsecondsSinceEpoch}');
     await tmp.writeAsString(jsonEncode(json), flush: true);
@@ -431,6 +462,32 @@ class ImeDictionaryInstaller {
     final digest = await sha256.bind(file.openRead()).first;
     return digest.toString();
   }
+}
+
+/// 比较客户端版本是否满足节点词库声明的最低版本（`x.y.z` 数字比较，忽略构建号/后缀）。
+bool isClientVersionSupported({
+  required String clientVersion,
+  required String minVersion,
+}) {
+  List<int> parse(String raw) {
+    final core = raw.trim().split('+').first.split('-').first;
+    final parts = core
+        .split('.')
+        .map((part) => int.tryParse(part) ?? 0)
+        .toList();
+    while (parts.length < 3) {
+      parts.add(0);
+    }
+    return parts;
+  }
+
+  final required = parse(minVersion);
+  final current = parse(clientVersion);
+  for (var i = 0; i < 3; i++) {
+    if (current[i] > required[i]) return true;
+    if (current[i] < required[i]) return false;
+  }
+  return true;
 }
 
 /// 词库节点地址拼接：`download_path` 只接受以 `/` 开头的安全路径。

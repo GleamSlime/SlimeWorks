@@ -35,6 +35,16 @@ class ClipboardRealtimeCoordinator {
   String? _lastWrittenHash;
   final Set<String> _seenItemIds = <String>{};
 
+  /// 节点离线/上传失败时暂存的本地剪切板变化，恢复后按顺序补传。
+  ///
+  /// 仅在内存中保存（明文不落盘），上限 20 条，避免离线期间无限占用内存。
+  final List<({String kind, List<int> bytes, String mime})> _pending =
+      <({String kind, List<int> bytes, String mime})>[];
+  static const int _maxPending = 20;
+
+  /// 当前待补传条数（供诊断/测试）。
+  int get pendingCount => _pending.length;
+
   bool get isRunning => _running;
 
   /// 最近一次错误（仅内存展示，不写内容）。
@@ -69,6 +79,12 @@ class ClipboardRealtimeCoordinator {
     _busy = true;
     try {
       await _captureLocal();
+      final flushed = await _flushPending();
+      if (!flushed) {
+        lastError = '节点暂不可用，本地剪切板变化已暂存，恢复后将自动补传';
+        service.realtimeNotice.value = lastError;
+        return;
+      }
       await _applyRemote();
       lastError = null;
       service.realtimeNotice.value = null;
@@ -106,7 +122,29 @@ class ClipboardRealtimeCoordinator {
     }
     final hash = ClipboardCrypto.sha256Hex(bytes);
     if (hash == _lastWrittenHash) return;
-    await service.pushContent(bytes: bytes, kind: kind, mime: mime);
+    if (_pending.length >= _maxPending) {
+      // 超出队列上限时丢弃最旧一条，保留最新变化（仅内存队列，不落盘）。
+      _pending.removeAt(0);
+    }
+    _pending.add((kind: kind, bytes: bytes, mime: mime));
+  }
+
+  /// 按 FIFO 补传待发送变化；遇到失败保留剩余条目并返回 false。
+  Future<bool> _flushPending() async {
+    while (_pending.isNotEmpty) {
+      final item = _pending.first;
+      try {
+        await service.pushContent(
+          bytes: item.bytes,
+          kind: item.kind,
+          mime: item.mime,
+        );
+        _pending.removeAt(0);
+      } catch (_) {
+        return false;
+      }
+    }
+    return true;
   }
 
   Future<void> _applyRemote() async {
