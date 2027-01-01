@@ -29,13 +29,16 @@ class AppUpdateActionButton extends StatelessWidget {
     final label = switch (stage) {
       AppUpdateActionStage.idle => idleLabel,
       AppUpdateActionStage.downloading =>
-        fraction == null ? '下载中……' : '下载中……${(fraction * 100).round()}%',
+        fraction == null ? '' : '${(fraction * 100).round()}%',
       AppUpdateActionStage.installing => '安装中……',
     };
+    // 下载进度只让百分比数字滚动，前缀保持静止。
+    final labelPrefix = downloading ? '下载中……' : null;
 
     return AnimatedButton(
       onTap: onPressed,
       label: label,
+      labelPrefix: labelPrefix,
       height: m.kSpace44,
       padding: EdgeInsets.symmetric(
         horizontal: m.kSpace18,
@@ -49,9 +52,7 @@ class AppUpdateActionButton extends StatelessWidget {
                 key: const ValueKey('app-update-download-fill'),
                 widthFactor: fraction,
                 heightFactor: 1,
-                child: ColoredBox(
-                  color: s.scrim.withValues(alpha: 0.18),
-                ),
+                child: ColoredBox(color: s.scrim.withValues(alpha: 0.18)),
               ),
             )
           : null,

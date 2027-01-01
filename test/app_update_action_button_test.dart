@@ -48,6 +48,48 @@ void main() {
     );
   });
 
+  testWidgets('进度更新时只滚动百分比，下载中前缀保持静止', (tester) async {
+    var progress = 0.1;
+    late StateSetter setHostState;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) {
+              setHostState = setState;
+              return AppUpdateActionButton(
+                idleLabel: '立即更新（自动安装）',
+                stage: AppUpdateActionStage.downloading,
+                progress: progress,
+                onPressed: null,
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('下载中……10%'), findsOneWidget);
+
+    progress = 0.2;
+    setHostState(() {});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+
+    expect(find.text('下载中……'), findsOneWidget);
+    expect(find.text('10%'), findsOneWidget);
+    expect(find.text('20%'), findsOneWidget);
+    expect(find.text('下载中……10%'), findsNothing);
+    expect(
+      find.ancestor(of: find.text('下载中……'), matching: find.byType(Opacity)),
+      findsNothing,
+    );
+
+    await tester.pumpAndSettle();
+    expect(find.text('下载中……20%'), findsOneWidget);
+    expect(find.text('20%'), findsNothing);
+  });
+
   testWidgets('安装阶段显示安装状态并保持禁用', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(

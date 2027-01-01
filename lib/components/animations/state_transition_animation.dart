@@ -8,6 +8,9 @@ import 'package:slime_works/core/index.dart';
 class StateTransitionAnimation extends StatefulWidget {
   final StrokeIcon? icon;
   final String? label;
+
+  /// 标签中保持静止的前缀。前缀不变而仅 [label] 变化时，只让变化的后缀做滚动换字动画。
+  final String? labelPrefix;
   final StrokeIcon? hoverIcon;
   final bool enableScaleAnimation;
   final Duration animationDuration;
@@ -32,6 +35,7 @@ class StateTransitionAnimation extends StatefulWidget {
     super.key,
     this.icon,
     this.label,
+    this.labelPrefix,
     this.hoverIcon,
     this.enableScaleAnimation = true,
     // 默认档取 emphasis：一次「图标+文字」整体换态属于强调级，读秒要沉稳些
@@ -49,10 +53,12 @@ class StateTransitionAnimation extends StatefulWidget {
   });
 
   @override
-  State<StateTransitionAnimation> createState() => _StateTransitionAnimationState();
+  State<StateTransitionAnimation> createState() =>
+      _StateTransitionAnimationState();
 }
 
-class _StateTransitionAnimationState extends State<StateTransitionAnimation> with SingleTickerProviderStateMixin {
+class _StateTransitionAnimationState extends State<StateTransitionAnimation>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
 
   late final Animation<double> _inOpacity;
@@ -71,9 +77,14 @@ class _StateTransitionAnimationState extends State<StateTransitionAnimation> wit
 
   late StrokeIcon? _currentIcon;
   late String _currentLabel;
+  late String _currentPrefix;
 
   StrokeIcon? _prevIcon;
   String? _prevLabel;
+  String _prevPrefix = '';
+
+  /// 当前是否为「仅后缀滚动」动画：前缀、图标保持静止，只替换后缀文本。
+  bool _animatingSuffixOnly = false;
 
   @override
   void initState() {
@@ -81,14 +92,21 @@ class _StateTransitionAnimationState extends State<StateTransitionAnimation> wit
 
     _currentIcon = widget.icon;
     _currentLabel = widget.label ?? '';
+    _currentPrefix = widget.labelPrefix ?? '';
 
-    _controller = AnimationController(duration: widget.animationDuration, vsync: this);
+    _controller = AnimationController(
+      duration: widget.animationDuration,
+      vsync: this,
+    );
     // 退出动画结束后移除旧内容层，避免旧文案长期留在树里与当前文案重复出现。
     _controller.addStatusListener((status) {
-      if (status == AnimationStatus.completed && mounted && _prevLabel != null) {
+      if (status == AnimationStatus.completed &&
+          mounted &&
+          _prevLabel != null) {
         setState(() {
           _prevIcon = null;
           _prevLabel = null;
+          _animatingSuffixOnly = false;
         });
       }
     });
@@ -119,14 +137,32 @@ class _StateTransitionAnimationState extends State<StateTransitionAnimation> wit
       curve: const Interval(0, 0.75, curve: AppMotion.accelerate),
     );
 
-    _inBlur = Tween<double>(begin: AppMotion.blurContent, end: 0).animate(_controller);
-    _outBlur = Tween<double>(begin: 0, end: AppMotion.blurContent).animate(_controller);
+    _inBlur = Tween<double>(
+      begin: AppMotion.blurContent,
+      end: 0,
+    ).animate(_controller);
+    _outBlur = Tween<double>(
+      begin: 0,
+      end: AppMotion.blurContent,
+    ).animate(_controller);
 
     // 缩放动画：使用 cubic-bezier(0.4, 0, 0.2, 1) 曲线
     _scale = TweenSequence<double>([
       TweenSequenceItem(tween: Tween<double>(begin: 1.0, end: 1.0), weight: 55),
-      TweenSequenceItem(tween: Tween<double>(begin: 1.0, end: 1.08).chain(CurveTween(curve: customCurve)), weight: 30),
-      TweenSequenceItem(tween: Tween<double>(begin: 1.08, end: 1.0).chain(CurveTween(curve: customCurve)), weight: 15),
+      TweenSequenceItem(
+        tween: Tween<double>(
+          begin: 1.0,
+          end: 1.08,
+        ).chain(CurveTween(curve: customCurve)),
+        weight: 30,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(
+          begin: 1.08,
+          end: 1.0,
+        ).chain(CurveTween(curve: customCurve)),
+        weight: 15,
+      ),
     ]).animate(_controller);
   }
 
@@ -134,9 +170,24 @@ class _StateTransitionAnimationState extends State<StateTransitionAnimation> wit
   void didUpdateWidget(StateTransitionAnimation oldWidget) {
     super.didUpdateWidget(oldWidget);
 
+    final labelChanged = oldWidget.label != widget.label;
+    final prefixChanged = oldWidget.labelPrefix != widget.labelPrefix;
+    final iconChanged = oldWidget.icon != widget.icon;
+    final hoverChanged = oldWidget.hoverIcon != widget.hoverIcon;
+
     // 检测图标或 label 是否发生变化
-    if (oldWidget.icon != widget.icon || oldWidget.label != widget.label || oldWidget.hoverIcon != widget.hoverIcon) {
-      _triggerAnimation();
+    if (labelChanged || prefixChanged || hoverChanged || iconChanged) {
+      final canAnimateSuffixOnly =
+          labelChanged &&
+          !prefixChanged &&
+          !iconChanged &&
+          !hoverChanged &&
+          (widget.labelPrefix ?? '').isNotEmpty;
+      if (canAnimateSuffixOnly) {
+        _triggerSuffixAnimation();
+      } else {
+        _triggerAnimation();
+      }
     }
   }
 
@@ -145,10 +196,34 @@ class _StateTransitionAnimationState extends State<StateTransitionAnimation> wit
 
     setState(() {
       _hasAnimated = true;
+      _animatingSuffixOnly = false;
       _prevIcon = _currentIcon;
+      _prevPrefix = _currentPrefix;
       _prevLabel = _currentLabel;
 
       _currentIcon = widget.icon;
+      _currentPrefix = widget.labelPrefix ?? '';
+      _currentLabel = widget.label ?? '';
+    });
+
+    _controller
+      ..reset()
+      ..forward();
+  }
+
+  /// 仅后缀变化：前缀保持静止，只让后缀做滚动换字。
+  void _triggerSuffixAnimation() {
+    if (!mounted) return;
+
+    setState(() {
+      _hasAnimated = true;
+      _animatingSuffixOnly = true;
+      _prevIcon = _currentIcon;
+      _prevPrefix = _currentPrefix;
+      _prevLabel = _currentLabel;
+
+      _currentIcon = widget.icon;
+      _currentPrefix = widget.labelPrefix ?? '';
       _currentLabel = widget.label ?? '';
     });
 
@@ -162,10 +237,13 @@ class _StateTransitionAnimationState extends State<StateTransitionAnimation> wit
       setState(() {
         _hovering = true;
         _hasAnimated = true;
+        _animatingSuffixOnly = false;
         _prevIcon = _currentIcon;
+        _prevPrefix = _currentPrefix;
         _prevLabel = _currentLabel;
 
         _currentIcon = widget.hoverIcon!;
+        _currentPrefix = widget.labelPrefix ?? '';
         _currentLabel = widget.label ?? '';
       });
 
@@ -180,10 +258,13 @@ class _StateTransitionAnimationState extends State<StateTransitionAnimation> wit
       setState(() {
         _hovering = false;
         _hasAnimated = true;
+        _animatingSuffixOnly = false;
         _prevIcon = _currentIcon;
+        _prevPrefix = _currentPrefix;
         _prevLabel = _currentLabel;
 
         _currentIcon = widget.icon!;
+        _currentPrefix = widget.labelPrefix ?? '';
         _currentLabel = widget.label ?? '';
       });
 
@@ -199,6 +280,92 @@ class _StateTransitionAnimationState extends State<StateTransitionAnimation> wit
     super.dispose();
   }
 
+  Widget _buildPlainLabel(String prefix, String suffix, TextStyle textStyle) {
+    return Text(
+      '$prefix$suffix',
+      style: textStyle.copyWith(decoration: TextDecoration.none),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+
+  /// 前缀保持静止，只让变化的后缀做上下滚动换字。
+  Widget _buildRollingLabel({
+    required String prefix,
+    required String suffix,
+    required String prevSuffix,
+    required TextStyle textStyle,
+  }) {
+    Widget buildText(String value) {
+      return Text(
+        value,
+        style: textStyle.copyWith(decoration: TextDecoration.none),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (prefix.isNotEmpty) buildText(prefix),
+        Flexible(
+          fit: FlexFit.loose,
+          child: ClipRect(
+            child: Stack(
+              alignment: Alignment.centerLeft,
+              clipBehavior: Clip.hardEdge,
+              children: [
+                // 新后缀自上方滚入
+                AnimatedBuilder(
+                  animation: _controller,
+                  builder: (context, child) {
+                    if (!_hasAnimated) return child!;
+                    return Transform.translate(
+                      offset: Offset(0, _inOffset.value),
+                      child: Opacity(
+                        opacity: _inOpacity.value,
+                        child: ImageFiltered(
+                          imageFilter: ImageFilter.blur(
+                            sigmaX: _inBlur.value,
+                            sigmaY: _inBlur.value,
+                          ),
+                          child: child,
+                        ),
+                      ),
+                    );
+                  },
+                  child: buildText(suffix),
+                ),
+                // 旧后缀向下滚出
+                AnimatedBuilder(
+                  animation: _controller,
+                  builder: (context, child) {
+                    if (!_hasAnimated) return child!;
+                    return Transform.translate(
+                      offset: Offset(0, _outOffset.value),
+                      child: Opacity(
+                        opacity: 1 - _outOpacity.value,
+                        child: ImageFiltered(
+                          imageFilter: ImageFilter.blur(
+                            sigmaX: _outBlur.value,
+                            sigmaY: _outBlur.value,
+                          ),
+                          child: child,
+                        ),
+                      ),
+                    );
+                  },
+                  child: buildText(prevSuffix),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
@@ -206,7 +373,8 @@ class _StateTransitionAnimationState extends State<StateTransitionAnimation> wit
     // 胶囊整体（高/内距/图标/图标与文字的间隔）都走宽度族：它的外框高度是定值，
     // 一旦图标改用随字号缩放的那一族，用户把字号拉到 2.0 就会把这一排顶破。
     final height = widget.height ?? scaleW(40);
-    final padding = widget.padding ?? EdgeInsets.symmetric(horizontal: m.kSpace12);
+    final padding =
+        widget.padding ?? EdgeInsets.symmetric(horizontal: m.kSpace12);
     final decoration =
         widget.decoration ??
         BoxDecoration(
@@ -219,20 +387,45 @@ class _StateTransitionAnimationState extends State<StateTransitionAnimation> wit
         ? widget.textStyle!
         : DefaultTextStyle.of(context).style.merge(
             // 只借角色档的字号/字重/字体族，颜色留给外层那条样式决定
-            AppTextStyles.rowTitle(context).copyWith(color: DefaultTextStyle.of(context).style.color),
+            AppTextStyles.rowTitle(
+              context,
+            ).copyWith(color: DefaultTextStyle.of(context).style.color),
           );
     final iconSize = widget.iconSize ?? scaleW(20);
     final spacing = widget.spacing ?? m.kSpace10;
     final iconColor = widget.iconColor ?? s.textSecondary;
+    final suffixOnly = _animatingSuffixOnly && _prevLabel != null;
+
+    final currentLabelBuilder = _currentPrefix.isEmpty && _currentLabel.isEmpty
+        ? null
+        : (TextStyle style) => suffixOnly
+              ? _buildRollingLabel(
+                  prefix: _currentPrefix,
+                  suffix: _currentLabel,
+                  prevSuffix: _prevLabel!,
+                  textStyle: style,
+                )
+              : _buildPlainLabel(_currentPrefix, _currentLabel, style);
+
+    final prevLabelBuilder =
+        _prevLabel == null || (_prevPrefix.isEmpty && _prevLabel!.isEmpty)
+        ? null
+        : (TextStyle style) =>
+              _buildPlainLabel(_prevPrefix, _prevLabel!, style);
 
     return MouseRegion(
       // cursor: widget.loading == true ? SystemMouseCursors.noDrop : SystemMouseCursors.click,
       onEnter: (_) => _handleHoverEnter(),
       onExit: (_) => _handleHoverExit(),
       child: AnimatedBuilder(
-        animation: widget.enableScaleAnimation ? _scale : kAlwaysCompleteAnimation,
+        animation: widget.enableScaleAnimation
+            ? _scale
+            : kAlwaysCompleteAnimation,
         builder: (context, child) {
-          return Transform.scale(scale: widget.enableScaleAnimation ? _scale.value : 1.0, child: child);
+          return Transform.scale(
+            scale: widget.enableScaleAnimation ? _scale.value : 1.0,
+            child: child,
+          );
         },
         child: Container(
           height: height,
@@ -242,7 +435,8 @@ class _StateTransitionAnimationState extends State<StateTransitionAnimation> wit
             alignment: widget.contentAlignment,
             clipBehavior: Clip.hardEdge,
             children: [
-              if (widget.background != null) Positioned.fill(child: widget.background!),
+              if (widget.background != null)
+                Positioned.fill(child: widget.background!),
               Padding(
                 padding: padding,
                 // 当前内容既作为可见层也承担布局尺寸基准，不再额外渲染隐藏副本，
@@ -254,13 +448,17 @@ class _StateTransitionAnimationState extends State<StateTransitionAnimation> wit
                     AnimatedBuilder(
                       animation: _controller,
                       builder: (context, child) {
-                        if (!_hasAnimated) return child!;
+                        // 仅后缀滚动时前缀必须保持静止，整块内容不做位移/模糊。
+                        if (!_hasAnimated || suffixOnly) return child!;
                         return Transform.translate(
                           offset: Offset(0, _inOffset.value),
                           child: Opacity(
                             opacity: _inOpacity.value,
                             child: ImageFiltered(
-                              imageFilter: ImageFilter.blur(sigmaX: _inBlur.value, sigmaY: _inBlur.value),
+                              imageFilter: ImageFilter.blur(
+                                sigmaX: _inBlur.value,
+                                sigmaY: _inBlur.value,
+                              ),
                               child: child,
                             ),
                           ),
@@ -268,7 +466,7 @@ class _StateTransitionAnimationState extends State<StateTransitionAnimation> wit
                       },
                       child: _Content(
                         icon: _currentIcon,
-                        label: _currentLabel,
+                        labelBuilder: currentLabelBuilder,
                         textStyle: textStyle,
                         iconSize: iconSize,
                         iconColor: iconColor,
@@ -277,8 +475,8 @@ class _StateTransitionAnimationState extends State<StateTransitionAnimation> wit
                       ),
                     ),
 
-                    // 已退出（之前）的内容：只在换脸动画进行中叠加，结束后移除
-                    if (_hasAnimated && _prevLabel != null)
+                    // 已退出（之前）的内容：只在整块换脸动画进行中叠加，结束后移除
+                    if (_hasAnimated && _prevLabel != null && !suffixOnly)
                       Positioned.fill(
                         child: AnimatedBuilder(
                           animation: _controller,
@@ -294,10 +492,13 @@ class _StateTransitionAnimationState extends State<StateTransitionAnimation> wit
                                 child: Opacity(
                                   opacity: 1 - _outOpacity.value,
                                   child: ImageFiltered(
-                                    imageFilter: ImageFilter.blur(sigmaX: _outBlur.value, sigmaY: _outBlur.value),
+                                    imageFilter: ImageFilter.blur(
+                                      sigmaX: _outBlur.value,
+                                      sigmaY: _outBlur.value,
+                                    ),
                                     child: _Content(
                                       icon: _prevIcon,
-                                      label: _prevLabel!,
+                                      labelBuilder: prevLabelBuilder,
                                       textStyle: textStyle,
                                       iconSize: iconSize,
                                       iconColor: iconColor,
@@ -324,7 +525,9 @@ class _StateTransitionAnimationState extends State<StateTransitionAnimation> wit
 
 class _Content extends StatelessWidget {
   final StrokeIcon? icon;
-  final String label;
+
+  /// 无标签时为 null；否则按解析后的文字样式构建标签内容。
+  final Widget Function(TextStyle textStyle)? labelBuilder;
   final TextStyle textStyle;
   final double iconSize;
   final double spacing;
@@ -333,7 +536,7 @@ class _Content extends StatelessWidget {
 
   const _Content({
     required this.icon,
-    required this.label,
+    required this.labelBuilder,
     required this.textStyle,
     required this.iconSize,
     required this.iconColor,
@@ -347,7 +550,9 @@ class _Content extends StatelessWidget {
 
     if (loading == true) {
       // 载入中就是"暂时点不动"，直接用禁用文字角色，不再手压一层 alpha
-      textStyle = textStyle.copyWith(color: AppSemantic.of(context).textDisabled);
+      textStyle = textStyle.copyWith(
+        color: AppSemantic.of(context).textDisabled,
+      );
     }
 
     return Row(
@@ -368,21 +573,15 @@ class _Content extends StatelessWidget {
             height: iconSize,
             child: CircularProgressIndicator(
               strokeWidth: AppTheme.metrics.strokeUltraThin,
-              valueColor: AlwaysStoppedAnimation<Color>(iconColor ?? AppSemantic.of(context).textSecondary),
+              valueColor: AlwaysStoppedAnimation<Color>(
+                iconColor ?? AppSemantic.of(context).textSecondary,
+              ),
             ),
           ),
-        if (label.isNotEmpty) ...[
+        if (labelBuilder != null) ...[
           // 载入态即使没有传入图标，转圈与文字之间同样留出间距
           if (icon != null || loading == true) SizedBox(width: spacing),
-          Flexible(
-            fit: FlexFit.loose,
-            child: Text(
-              label,
-              style: textStyle.copyWith(decoration: TextDecoration.none),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
+          Flexible(fit: FlexFit.loose, child: labelBuilder!(textStyle)),
         ],
       ],
     );

@@ -44,11 +44,20 @@ void main() {
   });
 
   testWidgets('onTap 为 null 时禁用且不响应点击', (tester) async {
-    await pumpHost(tester, const AnimatedButton(key: ValueKey('disabled-btn'), label: '保存'));
+    await pumpHost(
+      tester,
+      const AnimatedButton(key: ValueKey('disabled-btn'), label: '保存'),
+    );
 
-    await tester.tap(find.byKey(const ValueKey('disabled-btn')), warnIfMissed: false);
+    await tester.tap(
+      find.byKey(const ValueKey('disabled-btn')),
+      warnIfMissed: false,
+    );
     final gesture = tester.widget<GestureDetector>(
-      find.descendant(of: find.byKey(const ValueKey('disabled-btn')), matching: find.byType(GestureDetector)),
+      find.descendant(
+        of: find.byKey(const ValueKey('disabled-btn')),
+        matching: find.byType(GestureDetector),
+      ),
     );
     expect(gesture.onTap, isNull);
   });
@@ -67,7 +76,10 @@ void main() {
 
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(find.text('保存'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('loading-btn')), warnIfMissed: false);
+    await tester.tap(
+      find.byKey(const ValueKey('loading-btn')),
+      warnIfMissed: false,
+    );
     expect(taps, 0);
   });
 
@@ -109,16 +121,33 @@ void main() {
         mainAxisSize: MainAxisSize.min,
         children: [
           AnimatedButton(key: primaryKey, onTap: _noop, label: '主'),
-          AnimatedButton(key: secondaryKey, onTap: _noop, label: '次', variant: AnimatedButtonVariant.secondary),
-          AnimatedButton(key: dangerKey, onTap: _noop, label: '危险', variant: AnimatedButtonVariant.danger),
-          AnimatedButton(key: dangerTonalKey, onTap: _noop, label: '危险柔和', variant: AnimatedButtonVariant.dangerTonal),
+          AnimatedButton(
+            key: secondaryKey,
+            onTap: _noop,
+            label: '次',
+            variant: AnimatedButtonVariant.secondary,
+          ),
+          AnimatedButton(
+            key: dangerKey,
+            onTap: _noop,
+            label: '危险',
+            variant: AnimatedButtonVariant.danger,
+          ),
+          AnimatedButton(
+            key: dangerTonalKey,
+            onTap: _noop,
+            label: '危险柔和',
+            variant: AnimatedButtonVariant.dangerTonal,
+          ),
         ],
       ),
     );
 
     BoxDecoration decorationOf(Key key) {
       final container = tester.widget<Container>(
-        find.descendant(of: find.byKey(key), matching: find.byType(Container)).first,
+        find
+            .descendant(of: find.byKey(key), matching: find.byType(Container))
+            .first,
       );
       return container.decoration! as BoxDecoration;
     }
@@ -138,16 +167,103 @@ void main() {
         key: const ValueKey('keep-btn'),
         label: '下载中',
         keepColorsWhenDisabled: true,
-        background: const ColoredBox(key: ValueKey('btn-background'), color: Colors.red),
+        background: const ColoredBox(
+          key: ValueKey('btn-background'),
+          color: Colors.red,
+        ),
       ),
     );
 
     final container = tester.widget<Container>(
-      find.descendant(of: find.byKey(const ValueKey('keep-btn')), matching: find.byType(Container)).first,
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('keep-btn')),
+            matching: find.byType(Container),
+          )
+          .first,
     );
     final decoration = container.decoration! as BoxDecoration;
-    expect(decoration.color, AppTheme.accentPresetObs.value.buttonFor(semantic.isDark));
+    expect(
+      decoration.color,
+      AppTheme.accentPresetObs.value.buttonFor(semantic.isDark),
+    );
     expect(find.byKey(const ValueKey('btn-background')), findsOneWidget);
+  });
+
+  testWidgets('labelPrefix 不变时只让后缀滚动，前缀保持静止', (tester) async {
+    var suffix = '10%';
+    late StateSetter setHostState;
+    await pumpHost(
+      tester,
+      StatefulBuilder(
+        builder: (context, setState) {
+          setHostState = setState;
+          return AnimatedButton(
+            onTap: () {},
+            labelPrefix: '下载中……',
+            label: suffix,
+          );
+        },
+      ),
+    );
+
+    expect(find.text('下载中……10%'), findsOneWidget);
+
+    suffix = '11%';
+    setHostState(() {});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+
+    // 前缀只有一份且不做位移/淡入淡出；新旧后缀同时存在以完成滚动换字。
+    expect(find.text('下载中……'), findsOneWidget);
+    expect(find.text('10%'), findsOneWidget);
+    expect(find.text('11%'), findsOneWidget);
+    expect(find.text('下载中……10%'), findsNothing);
+    expect(
+      find.ancestor(of: find.text('下载中……'), matching: find.byType(Opacity)),
+      findsNothing,
+    );
+    expect(
+      find.ancestor(of: find.text('11%'), matching: find.byType(Opacity)),
+      findsOneWidget,
+    );
+
+    await tester.pumpAndSettle();
+    expect(find.text('下载中……11%'), findsOneWidget);
+    expect(find.text('下载中……10%'), findsNothing);
+    expect(find.text('下载中……'), findsNothing);
+  });
+
+  testWidgets('labelPrefix 变化时仍对整块标签做换字动画', (tester) async {
+    var prefix = '下载中……';
+    var suffix = '10%';
+    late StateSetter setHostState;
+    await pumpHost(
+      tester,
+      StatefulBuilder(
+        builder: (context, setState) {
+          setHostState = setState;
+          return AnimatedButton(
+            onTap: () {},
+            labelPrefix: prefix,
+            label: suffix,
+          );
+        },
+      ),
+    );
+
+    prefix = '';
+    suffix = '安装中……';
+    setHostState(() {});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+
+    expect(find.text('下载中……10%'), findsOneWidget);
+    expect(find.text('安装中……'), findsOneWidget);
+
+    await tester.pumpAndSettle();
+    expect(find.text('安装中……'), findsOneWidget);
+    expect(find.text('下载中……10%'), findsNothing);
   });
 
   testWidgets('标签变化动画结束后只保留新标签文本', (tester) async {

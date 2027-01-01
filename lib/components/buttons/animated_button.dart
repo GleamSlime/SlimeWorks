@@ -27,6 +27,9 @@ class AnimatedButton extends StatelessWidget {
   // All params forwarded to StateTransitionAnimation
   final StrokeIcon? icon;
   final String? label;
+
+  /// 标签中保持静止的前缀。前缀不变而仅 [label] 变化时，只让变化的后缀做滚动换字动画。
+  final String? labelPrefix;
   final StrokeIcon? hoverIcon;
   final bool enableScaleAnimation;
   final Duration animationDuration;
@@ -62,6 +65,7 @@ class AnimatedButton extends StatelessWidget {
     this.onTap,
     this.icon,
     this.label,
+    this.labelPrefix,
     this.hoverIcon,
     this.enableScaleAnimation = true,
     // 默认档跟内层 StateTransitionAnimation 同一条：手写的 400ms 会把内层已经
@@ -121,8 +125,13 @@ class AnimatedButton extends StatelessWidget {
         BoxDecoration(
           color: fill,
           borderRadius: m.radiusControl,
-          border: variant == AnimatedButtonVariant.secondary && backgroundColor == null
-              ? Border.all(color: s.accentContainerBorder, width: m.strokeHairline)
+          border:
+              variant == AnimatedButtonVariant.secondary &&
+                  backgroundColor == null
+              ? Border.all(
+                  color: s.accentContainerBorder,
+                  width: m.strokeHairline,
+                )
               : null,
         );
 
@@ -152,11 +161,17 @@ class AnimatedButton extends StatelessWidget {
           child: StateTransitionAnimation(
             icon: icon,
             label: label,
+            labelPrefix: labelPrefix,
             hoverIcon: hoverIcon,
             enableScaleAnimation: enableScaleAnimation,
             animationDuration: animationDuration,
             height: height ?? m.kSpace44,
-            padding: padding ?? EdgeInsets.symmetric(horizontal: m.kSpace18, vertical: m.kSpace10),
+            padding:
+                padding ??
+                EdgeInsets.symmetric(
+                  horizontal: m.kSpace18,
+                  vertical: m.kSpace10,
+                ),
             decoration: resolvedDecoration,
             textStyle: resolvedTextStyle,
             iconSize: iconSize ?? m.iconSize18,
