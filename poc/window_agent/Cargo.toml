@@ -3,7 +3,7 @@ name = "window-agent-poc"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Stage A PoC: single-window capture + hardware H.264 encode + local playback file"
+description = "Window agent PoC: single-window capture + hardware H.264 encode + local playback / encrypted relay session"
 
 # 独立 PoC crate：不并入主仓库 rust workspace，避免影响 Linux CI。
 [workspace]
@@ -12,6 +12,21 @@ description = "Stage A PoC: single-window capture + hardware H.264 encode + loca
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+ring = "0.17"
+base64 = "0.22"
+tokio = { version = "1", features = [
+  "rt-multi-thread",
+  "macros",
+  "net",
+  "time",
+  "sync",
+  "io-util",
+  "io-std",
+  "process",
+  "signal",
+] }
+tokio-tungstenite = "0.26"
+futures-util = "0.3"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "=0.61.3", features = [
@@ -32,5 +47,6 @@ windows = { version = "=0.61.3", features = [
   "Win32_System_WinRT",
   "Win32_System_WinRT_Direct3D11",
   "Win32_System_WinRT_Graphics_Capture",
+  "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_WindowsAndMessaging",
 ] }

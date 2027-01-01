@@ -1,11 +1,11 @@
-# 阶段 A 真机验证矩阵（Windows / macOS）
+# 真机验证矩阵（阶段 A 捕获/编码 + 阶段 B/C 加密会话与输入注入）
 
 - 适用版本：`window-agent-poc 0.1.0`
-- 验证目标：本机单窗口捕获 + 硬件 H.264 编码 + 本地回放的可播放性、捕获行为边界、编码器行为与统计指标口径
-- 当前状态：
+- 验证目标：阶段 A 本机单窗口捕获 + 硬件 H.264 编码 + 本地回放的可播放性、捕获行为边界、编码器行为与统计指标口径；阶段 B/C 经中继的端到端加密会话、查看器渲染、输入回传注入、QoS 与负例边界（见第 9 节）
+- 当前状态（2027-01-01 更新，明细见 [REPORT-macOS-2027-01-01.md](REPORT-macOS-2027-01-01.md)）：
   - Linux + mock：已在本仓库 CI/开发环境执行（`cargo test`、`cargo check`、mock CLI、ffmpeg 解码回放）
-  - **Windows：代码已编写，本环境未编译、未真机验证**
-  - **macOS：代码已编写，本环境未编译、未真机验证**
+  - **Windows：代码已编写，本环境未编译、未真机验证**（阶段 B/C 的 Windows 注入/流式 helper/查看器未实现）
+  - **macOS 15.6.1 arm64：阶段 A 与阶段 B/C（不含辅助功能真实注入）已真机验证通过**；macOS 12.3–14、Intel Mac、软件回退、弱网降档、多显示器/DRM 等仍未覆盖
 - 记录方式：每项填写「实际结果 / 证据文件 / 状态」，证据建议放本地输出目录（如 `out/win-<场景>.h264` 与对应 `.stats.json`），**不要把大体积 `.h264`/截图提交进仓库**；最终汇总到 [REPORT_TEMPLATE.md](REPORT_TEMPLATE.md)。
 
 状态图例：`PASS` / `FAIL` / `PARTIAL` / `BLOCKED` / `N/A`
@@ -120,3 +120,25 @@
 - 关键指标摘要（硬件编码端到端时延 P50/P95、实际码率偏差、丢帧情况）：
 - 阻断问题与后续 issue：
 - 未验证项说明（例如本 Linux 环境未覆盖的 Windows/macOS 编译与真机项）：
+
+
+## 9. 阶段 B/C 验证矩阵（macOS 已验证；Windows / iOS 未实现）
+
+状态图例同前：`PASS` / `FAIL` / `PARTIAL` / `BLOCKED` / `N/A`。`2027-01-01` 实测记录见 [REPORT-macOS-2027-01-01.md](REPORT-macOS-2027-01-01.md)。
+
+| 编号 | 平台 | 场景 | 操作步骤 | 预期结果 | 实测（macOS 15.6.1） | 状态 |
+|---|---|---|---|---|---|---|
+| B1 | 两平台 | 中继配对与会话生命周期 | 启动 `relay`、`serve --approve`、`watch` | 握手成功、会话建立、任一端结束即释放 | relay 日志 join/leave 且 `active_sessions=0`；`watch` 退出码 0 | PASS（macOS 本机回环） |
+| B2 | 两平台 | 错误配对码/会话不存在/第二个客户端 | 见报告 4.4 | 中继拒绝并返回明确原因，不影响已有会话 | 分别返回 `pair code rejected` / `session not found` / `session already has a client` | PASS |
+| B3 | 两平台 | 端到端加密帧收发 | headless `watch --no-viewer --duration 4` | 收发帧数/字节一致，收到关键帧后正常解码 | 52 帧 / 2 关键帧 / 191,905 字节，两端一致；帧间隔 P50 67.54 ms | PASS |
+| B4 | macOS | 查看器解码渲染 | `watch` 默认模式 + 截屏 | 查看器窗口显示远端窗口实时画面，无解码错误 | `viewer_frames_written=112`，`layer status=1`，按窗口 ID 截屏确认画面 | PASS |
+| B5 | macOS | 输入事件回传 + sanitized 校验 | `--input-script` 6 个事件（move/click/scroll/key+meta/text） | 事件全部加密转发；无辅助功能权限时 dry-run 并告警 | `received=6 forwarded=6 injected=0 dry_run=6`，`input_mode=dry_run`，双方收到 warning | PASS（dry-run 部分） |
+| B6 | macOS | 辅助功能真实输入注入 | 授权后执行 `--input-script` 点击/键盘 | `input_events_injected>0` 且目标窗口实际响应 | 需在「系统设置 → 隐私与安全性 → 辅助功能」授权后验证 | BLOCKED（权限未授予） |
+| B7 | 两平台 | QoS 升档 | 本地回环 15fps/1500kbps 会话 ≥4s | 连续健康发送 + 接收端反馈达标后码率 +10% | t≈4.05s 升到 1650 kbps；8s 会话继续升到 1815 kbps | PASS |
+| B8 | 两平台 | QoS 降档/拥塞恢复 | 限速/丢包/代理延迟制造拥塞 | 连续拥塞 2 次先降码率 -20%，到底后降帧率；恢复需连续健康 | 仅单测覆盖；本地回环无拥塞未实测 | BLOCKED（缺弱网环境） |
+| B9 | 两平台 | 首关键帧前丢帧与按需关键帧 | 中途接入/丢首关键帧 | 丢弃首关键帧前 delta 帧并限频发送 `request_keyframe` | 单测覆盖；端到端观测 `dropped_before_keyframe=0`（本地无丢包） | PARTIAL |
+| B10 | 两平台 | 会话摘要与审计字段 | `serve/watch --report <file>` | 输出完整 AgentSummary / ClientSummary JSON | 报告字段完整（帧数/字节/输入计数/QoS/warnings/close_reason） | PASS（仅本地 JSON，无持久化审计） |
+| B11 | 两平台 | 交互配对确认（非 `--approve`） | `serve` 不带 `--approve`，`watch` 接入 | 被控端提示客户端名称，拒绝时返回 `reject` | 代码路径存在；本轮自动化主要用 `--approve`，交互分支未逐项记录 | PARTIAL |
+| B12 | 两平台 | 中继 TLS/WSS 与鉴权票据 | 跨公网部署 | 密文全程 TLS，配对码不落日志，票据短时有效 | 未实现（PoC 为明文 WS 本机回环） | N/A（未实现） |
+| B13 | Windows | 注入/流式 helper/查看器 | — | 与 macOS 同等能力 | 未实现 | N/A |
+| B14 | iOS | 客户端解码渲染与手势 | — | AVSampleBufferDisplayLayer 或 FlutterTexture 方案 | 未接入 Flutter/iOS 工程 | N/A |

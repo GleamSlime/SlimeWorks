@@ -6,6 +6,8 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SWIFT_DIR="$ROOT_DIR/swift"
 SOURCES=(
   "$SWIFT_DIR/CaptureEngine.swift"
+  "$SWIFT_DIR/InputInjector.swift"
+  "$SWIFT_DIR/Viewer.swift"
   "$SWIFT_DIR/CLI.swift"
   "$SWIFT_DIR/main.swift"
 )
@@ -38,6 +40,9 @@ swiftc -O \
   -framework CoreVideo \
   -framework CoreGraphics \
   -framework AppKit \
+  -framework AVFoundation \
+  -framework QuartzCore \
+  -framework ApplicationServices \
   "${SOURCES[@]}" \
   -o "$OUT"
 chmod +x "$OUT"

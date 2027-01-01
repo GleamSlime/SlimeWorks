@@ -47,8 +47,9 @@ func takeValue(_ args: [String], _ index: inout Int, _ flag: String) throws -> S
     return args[index]
 }
 
-func parseCaptureOptions(_ args: [String]) throws -> CaptureOptions {
+func parseCaptureOptions(_ args: [String], requireOutput: Bool = true) throws -> CaptureOptions {
     var options = CaptureOptions()
+    var durationGiven = false
     var i = 0
     while i < args.count {
         switch args[i] {
@@ -60,10 +61,11 @@ func parseCaptureOptions(_ args: [String]) throws -> CaptureOptions {
             options.windowId = value
         case "--duration":
             let text = try takeValue(args, &i, "--duration")
-            guard let value = Double(text), value > 0, value <= 86400 else {
+            guard let value = Double(text), value >= 0, value <= 86400 else {
                 throw HelperError.message("invalid --duration '\(text)'")
             }
             options.duration = value
+            durationGiven = true
         case "--fps":
             let text = try takeValue(args, &i, "--fps")
             guard let value = Int(text), value >= 1, value <= 120 else {
@@ -78,6 +80,8 @@ func parseCaptureOptions(_ args: [String]) throws -> CaptureOptions {
             options.bitrateKbps = value
         case "--output":
             options.outputPath = try takeValue(args, &i, "--output")
+        case "--stream":
+            options.streamMode = true
         default:
             throw HelperError.message("unknown option for capture: \(args[i])")
         }
@@ -86,8 +90,13 @@ func parseCaptureOptions(_ args: [String]) throws -> CaptureOptions {
     guard options.windowId != 0 else {
         throw HelperError.message("capture requires --window-id")
     }
-    guard !options.outputPath.isEmpty else {
-        throw HelperError.message("capture requires --output <file.h264>")
+    if requireOutput {
+        guard !options.outputPath.isEmpty else {
+            throw HelperError.message("capture requires --output <file.h264>")
+        }
+    }
+    if options.streamMode && !durationGiven {
+        options.duration = 0
     }
     return options
 }
@@ -151,7 +160,10 @@ func printUsage() {
     USAGE:
       window_capture_helper list
       window_capture_helper capture --window-id <id> --duration <secs> --fps <fps> --bitrate <kbps> --output <file.h264>
-      window_capture_helper permission [--request]
+      window_capture_helper stream --window-id <id> --fps <fps> --bitrate <kbps> [--duration <secs>]
+      window_capture_helper view [--title <text>] [--width <px>] [--height <px>]
+      window_capture_helper input --window-id <id> [--dry-run]
+      window_capture_helper permission [--request] [--request-input]
       window_capture_helper --version | --help
     """)
 }
@@ -171,15 +183,26 @@ func runMain() -> Int32 {
             print("window_capture_helper \(helperVersion)")
             return 0
         case "permission":
-            let request = args.dropFirst().contains("--request")
+            let rest = Array(args.dropFirst())
+            let requestScreen = rest.contains("--request")
+            let requestInput = rest.contains("--request-input")
             var granted = screenRecordingGranted()
-            if !granted && request {
+            if !granted && requestScreen {
                 granted = CGRequestScreenCaptureAccess()
+            }
+            var inputGranted = CGPreflightPostEventAccess()
+            if !inputGranted && requestInput {
+                inputGranted = CGRequestPostEventAccess()
             }
             if !granted {
                 writeStderr(permissionHint())
             }
-            try printJSON(["granted": granted, "requested": request])
+            try printJSON([
+                "granted": granted,
+                "requested": requestScreen,
+                "input_granted": inputGranted,
+                "input_requested": requestInput,
+            ])
             return granted ? 0 : permissionExitCode
         case "list":
             try requirePermission()
@@ -193,6 +216,17 @@ func runMain() -> Int32 {
             let summary = try engine.run()
             try printJSON(summary)
             return 0
+        case "stream":
+            try requirePermission()
+            var options = try parseCaptureOptions(Array(args.dropFirst()), requireOutput: false)
+            options.streamMode = true
+            let engine = CaptureEngine(options: options)
+            _ = try engine.run()
+            return 0
+        case "view":
+            return runViewer(Array(args.dropFirst()))
+        case "input":
+            return runInputInjector(Array(args.dropFirst()))
         default:
             throw HelperError.message("unknown command '\(command)'; use --help")
         }
