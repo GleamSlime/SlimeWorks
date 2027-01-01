@@ -7,6 +7,7 @@ import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
 
 /// 空状态
 ///
@@ -153,7 +154,9 @@ class Scrim extends StatelessWidget {
 }
 
 /// 骨架占位块（列表加载时比转圈更稳定：不跳动、保留布局）
-class SkeletonBox extends StatefulWidget {
+///
+/// 占位块与微光统一复用 [AppSkeleton] / [SkeletonLine]（组件库 SkeletonShimmer）。
+class SkeletonBox extends StatelessWidget {
   const SkeletonBox({
     super.key,
     this.width,
@@ -166,41 +169,14 @@ class SkeletonBox extends StatefulWidget {
   final BorderRadius? borderRadius;
 
   @override
-  State<SkeletonBox> createState() => _SkeletonBoxState();
-}
-
-class _SkeletonBoxState extends State<SkeletonBox> with SingleTickerProviderStateMixin {
-  // 骨架屏呼吸取循环档 pulse（1200ms 一次单程，reverse 后一整回合 2.4s）：
-  // 循环动效不能拿一次性过渡时长顶，否则加载中会抖得像在报错。
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: AppMotion.pulse,
-  )..repeat(reverse: true);
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, _) {
-        return Container(
-          width: widget.width,
-          height: widget.height ?? m.kSpace12,
-          decoration: BoxDecoration(
-            // 两端都必须是实心表面色：状态层（surfaceHover）是半透明水洗，
-            // lerp 到端点会连 alpha 一起插值，骨架屏会在最亮的一帧直接消失。
-            color: Color.lerp(s.surfaceSunken, s.surfaceRaised, _controller.value),
-            borderRadius: widget.borderRadius ?? m.radius6,
-          ),
-        );
-      },
+    return AppSkeleton(
+      child: SkeletonLine(
+        width: width,
+        height: height ?? m.kSpace12,
+        radius: borderRadius ?? m.radius6,
+      ),
     );
   }
 }

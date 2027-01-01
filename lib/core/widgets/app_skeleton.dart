@@ -1,3 +1,4 @@
+import 'package:flutter_motion_studio/flutter_motion_studio.dart' as motion;
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
@@ -5,60 +6,46 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 
 /// 列表首屏骨架。所有块按真实卡片结构排布，避免用几个大灰块代替内容。
-class AppSkeleton extends StatefulWidget {
+///
+/// 占位块的微光统一交给组件库的 `SkeletonShimmer`：一条斜向光带扫过占位形状，
+/// 系统开启减少动效时停在静态底色。这里按块套用而不是整页套一层，是因为
+/// 项目骨架树里同时混着真实分区标题、图标和玻璃卡片，整页 `ShaderMask`
+/// 会把这些真实内容也染成骨架色。
+class AppSkeleton extends StatelessWidget {
   const AppSkeleton({super.key, required this.child, this.enabled = true});
 
   final Widget child;
   final bool enabled;
 
-  static Animation<double>? animationOf(BuildContext context) {
+  /// 当前子树是否播放骨架微光（已合并开关与系统减少动效）。
+  static bool shimmerEnabledOf(BuildContext context) {
     return context
-        .dependOnInheritedWidgetOfExactType<_AppSkeletonScope>()
-        ?.animation;
-  }
-
-  @override
-  State<AppSkeleton> createState() => _AppSkeletonState();
-}
-
-class _AppSkeletonState extends State<AppSkeleton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1350),
-  )..repeat();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
+            .dependOnInheritedWidgetOfExactType<_AppSkeletonScope>()
+            ?.enabled ??
+        false;
   }
 
   @override
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final animate = widget.enabled && !reduceMotion;
-    if (animate && !_controller.isAnimating) _controller.repeat();
-    if (!animate && _controller.isAnimating) _controller.stop();
-    // 关闭时仍保留作用域壳，避免待替换骨架/内容的子树被重建而丢失交叉淡入。
     return _AppSkeletonScope(
-      animation: animate ? _controller : null,
-      child: widget.child,
+      enabled: enabled && !reduceMotion,
+      child: child,
     );
   }
 }
 
 class _AppSkeletonScope extends InheritedWidget {
-  const _AppSkeletonScope({required this.animation, required super.child});
+  const _AppSkeletonScope({required this.enabled, required super.child});
 
-  final Animation<double>? animation;
+  final bool enabled;
 
   @override
   bool updateShouldNotify(_AppSkeletonScope oldWidget) =>
-      animation != oldWidget.animation;
+      enabled != oldWidget.enabled;
 }
 
-/// 只绘制骨架色块本身，避免 Shader 盖住同组真实图标、输入框和卡片。
+/// 只绘制骨架色块本身，避免微光盖住同组真实图标、输入框和卡片。
 class _SkeletonBlock extends StatelessWidget {
   const _SkeletonBlock({
     this.width,
@@ -77,7 +64,6 @@ class _SkeletonBlock extends StatelessWidget {
     final s = AppSemantic.of(context);
     final base = s.surfaceSunken;
     final highlight = Color.lerp(base, s.textTertiary, 0.16)!;
-    final animation = AppSkeleton.animationOf(context);
     final block = Container(
       width: width,
       height: height,
@@ -87,36 +73,19 @@ class _SkeletonBlock extends StatelessWidget {
         shape: shape,
       ),
     );
-    if (animation == null) return block;
-    return AnimatedBuilder(
-      animation: animation,
-      child: block,
-      builder: (context, child) {
-        return ShaderMask(
-          blendMode: BlendMode.srcIn,
-          shaderCallback: (bounds) {
-            final travel = bounds.width * 1.8;
-            final dx = -bounds.width + travel * animation.value;
-            return LinearGradient(
-              colors: [base, highlight, base],
-              stops: const [0.32, 0.5, 0.68],
-              transform: _SkeletonSlide(dx),
-            ).createShader(Offset.zero & bounds.size);
-          },
-          child: child,
-        );
-      },
+    if (!AppSkeleton.shimmerEnabledOf(context)) return block;
+    // 组件库的微光按透明度轮廓着色，骨架块保持不透明即可；关闭语义播报，
+    // 避免每个占位块各自 liveRegion 重复念“Loading”。
+    return ExcludeSemantics(
+      child: motion.SkeletonShimmer(
+        loading: true,
+        baseColor: base,
+        highlightColor: highlight,
+        skeleton: block,
+        child: const SizedBox.shrink(),
+      ),
     );
   }
-}
-
-class _SkeletonSlide extends GradientTransform {
-  const _SkeletonSlide(this.dx);
-  final double dx;
-
-  @override
-  Matrix4? transform(Rect bounds, {TextDirection? textDirection}) =>
-      Matrix4.translationValues(dx, 0, 0);
 }
 
 /// 骨架与内容之间的交叉淡入淡出。

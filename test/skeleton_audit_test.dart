@@ -1,8 +1,11 @@
+import 'package:flutter_motion_studio/flutter_motion_studio.dart'
+    show SkeletonShimmer;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/app_skeleton.dart';
+import 'package:slime_works/core/widgets/empty_state.dart';
 import 'package:slime_works/pages/game_library/library/game_library_states.dart';
 import 'package:slime_works/pages/location/widgets/location_skeleton.dart';
 import 'package:slime_works/pages/mijia/mijia_stats_skeleton.dart';
@@ -195,6 +198,42 @@ void main() {
       height: 800,
     );
     expect(find.byKey(const ValueKey('mijia-stats-skeleton')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('骨架微光使用组件库 SkeletonShimmer，减少动效时退回静态占位', (tester) async {
+    await pumpSkeleton(
+      tester,
+      const ListSkeleton(itemCount: 2),
+      width: 500,
+      height: 400,
+    );
+    expect(find.byType(SkeletonShimmer), findsWidgets);
+    expect(find.byType(SkeletonLine), findsWidgets);
+    expect(tester.takeException(), isNull);
+
+    await pumpSkeleton(
+      tester,
+      const MediaQuery(
+        data: MediaQueryData(disableAnimations: true),
+        child: ListSkeleton(itemCount: 2),
+      ),
+      width: 500,
+      height: 400,
+    );
+    expect(find.byType(SkeletonShimmer), findsNothing);
+    expect(find.byType(SkeletonLine), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('旧 SkeletonBox 同样走组件库 SkeletonShimmer', (tester) async {
+    await pumpSkeleton(
+      tester,
+      const SkeletonBox(width: 80, height: 12),
+      width: 300,
+      height: 200,
+    );
+    expect(find.byType(SkeletonShimmer), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
