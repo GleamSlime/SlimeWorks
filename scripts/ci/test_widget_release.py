@@ -426,7 +426,7 @@ class IosKeyboardExtensionTest(unittest.TestCase):
                             "NSExtensionPrincipalClass": "SlimeWorksKeyboard.KeyboardViewController",
                             "NSExtensionAttributes": {
                                 "PrimaryLanguage": "zh-Hans",
-                                "RequestsOpenAccess": False,
+                                "RequestsOpenAccess": True,
                             },
                         },
                     }

@@ -15,6 +15,7 @@ final class KeyboardView: UIView {
 
     private(set) var panel: KeyboardPanel = .letters
     private(set) var isShifted = false
+    private(set) var isEnglishMode = false
     private(set) var palette: KeyboardPalette?
     private var isDarkTheme = false
 
@@ -149,6 +150,17 @@ final class KeyboardView: UIView {
         setNeedsLayout()
     }
 
+    /// 中英文模式切换：更新「中/英」键高亮与无障碍描述。
+    func setEnglishMode(_ active: Bool) {
+        guard isEnglishMode != active else { return }
+        isEnglishMode = active
+        for view in keyViews.values {
+            if case .toggleLanguage = view.spec.action {
+                view.setLanguageActive(active)
+            }
+        }
+    }
+
     // MARK: - 吉祥物 / 动画
 
     /// 状态机与动画入口：按键按下瞬间由键帽触发（手指按下即反应，不等抬手）。
@@ -162,7 +174,7 @@ final class KeyboardView: UIView {
             mascotView.handle(.backspace(target: normalized, nowMs: now))
         case .returnKey:
             mascotView.handle(.submit(nowMs: now))
-        case .shift, .globe, .switchToNumbers, .switchToLetters, .switchToEmoji:
+        case .shift, .globe, .switchToNumbers, .switchToLetters, .switchToSymbols, .switchToEmoji, .toggleLanguage:
             // 面板/修饰键不驱动吉祥物，但仍有键帽按压反馈
             return
         default:
@@ -253,8 +265,15 @@ final class KeyboardView: UIView {
     }
 
     private func layoutKeys(metrics: KeyboardLayoutMetrics, mascotVisible: Bool) {
-        let rows = KeyboardLayoutCalculator.rows(panel: panel, shifted: isShifted, needsGlobe: needsGlobe, returnLabel: returnLabel)
-        let output = KeyboardLayoutCalculator.layout(rows: rows, in: bounds.size, mascotVisible: mascotVisible, compactHeight: compactHeight)
+        let output = KeyboardLayoutCalculator.layoutForPanel(
+            panel,
+            shifted: isShifted,
+            needsGlobe: needsGlobe,
+            returnLabel: returnLabel,
+            in: bounds.size,
+            mascotVisible: mascotVisible,
+            compactHeight: compactHeight
+        )
         keyAreaRectInKeyboard = keyArea.frame
         keyCenterCache.removeAll(keepingCapacity: true)
         var activeIds = Set<String>()
@@ -266,6 +285,7 @@ final class KeyboardView: UIView {
             let view: KeyCapView
             if let existing = keyViews[item.spec.id] {
                 view = existing
+                view.updateSpec(item.spec)
             } else {
                 view = makeKeyView(spec: item.spec)
                 keyViews[item.spec.id] = view
@@ -288,6 +308,11 @@ final class KeyboardView: UIView {
         view.onPressBegan = { [weak self] spec in self?.handlePressBegan(spec) }
         view.onTap = { [weak self] spec in self?.onKeyAction?(spec) }
         view.onRepeat = { [weak self] spec in self?.onKeyAction?(spec) }
+        view.onSecondaryAction = { [weak self] spec, action in
+            // 上划已在按下瞬间触发过吉祥物反应，这里只派发次要语义动作。
+            let derived = KeySpec(id: spec.id, action: action, label: spec.secondaryLabel ?? "")
+            self?.onKeyAction?(derived)
+        }
         return view
     }
 
@@ -299,6 +324,8 @@ final class KeyboardView: UIView {
             view.setShiftActive(isShifted)
         case .letter(let ch):
             view.setLetterLabel(isShifted ? ch.uppercased() : ch.lowercased())
+        case .toggleLanguage:
+            view.setLanguageActive(isEnglishMode)
         default:
             break
         }
@@ -326,6 +353,13 @@ final class KeyboardView: UIView {
         guard let view = keyViews[keyId] else { return }
         handlePressBegan(view.spec)
         onKeyAction?(view.spec)
+    }
+
+    /// 诊断/冒烟测试钩子（供 Harness 使用）：模拟在指定键帽上划输入次符号，走与真实上划相同的次键位回调。
+    @discardableResult
+    func simulateSwipeUpForDiagnostics(keyId: String) -> Bool {
+        guard let view = keyViews[keyId] else { return false }
+        return view.simulateSwipeUpForDiagnostics()
     }
 
     // MARK: - 浮层与提示

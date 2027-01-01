@@ -17,6 +17,7 @@ final class KeyboardViewController: UIInputViewController {
     private var mascotEnabled = true
     private var isReduceMotion = false
     private var hasFullAccessFlag = false
+    private var isEnglishMode = false
     private var dictTag = "builtin"
     private var displayedCandidates: [Candidate] = []
     private var contextText: String = ""
@@ -201,13 +202,22 @@ final class KeyboardViewController: UIInputViewController {
     private func handleKey(_ spec: KeySpec) {
         switch spec.action {
         case .letter(let ch):
+            if isEnglishMode {
+                // 英文模式：字母直接上屏，不进入拼音组合串；Shift 单次生效。
+                let text = keyboardView.isShifted ? ch.uppercased() : ch.lowercased()
+                if keyboardView.isShifted { keyboardView.setShifted(false) }
+                insertDirect(text)
+                return
+            }
             let text = keyboardView.isShifted ? ch.uppercased() : ch.lowercased()
             if engine.appendLetter(text) {
                 if keyboardView.isShifted { keyboardView.setShifted(false) }
                 refreshCandidateBar()
             }
         case .number(let digit):
-            if engine.appendDigit(digit) { refreshCandidateBar() }
+            // 数字小键盘直接上屏；若仍有拼音组合串先提交首候选。
+            commitCompositionIfNeeded()
+            insertDirect(digit)
         case .symbol(let symbol):
             commitCompositionIfNeeded()
             insertDirect(symbol)
@@ -226,11 +236,26 @@ final class KeyboardViewController: UIInputViewController {
             keyboardView.setPanel(.numbers)
         case .switchToLetters:
             keyboardView.setPanel(.letters)
+        case .switchToSymbols:
+            keyboardView.setPanel(.symbols)
         case .switchToEmoji:
             keyboardView.setPanel(keyboardView.panel == .emoji ? .letters : .emoji)
+        case .toggleLanguage:
+            toggleLanguageMode()
         case .globe:
             advanceToNextInputMode()
         }
+    }
+
+    /// 中英文切换：切到英文前先提交当前拼音组合串；切回中文后恢复拼音输入。
+    private func toggleLanguageMode() {
+        if !isEnglishMode {
+            commitCompositionIfNeeded()
+        }
+        isEnglishMode.toggle()
+        keyboardView.setEnglishMode(isEnglishMode)
+        keyboardView.showToast(isEnglishMode ? "英文模式" : "中文模式")
+        refreshCandidateBar()
     }
 
     private func handleBackspace() {
@@ -343,6 +368,9 @@ final class KeyboardViewController: UIInputViewController {
         if !hasFullAccessFlag {
             return ("未开启「允许完全访问」· 仅本地输入（点此查看引导）", true)
         }
+        if isEnglishMode {
+            return ("英文模式 · 点击「中/英」切回中文", false)
+        }
         if dictTag == "builtin" {
             return ("内置离线词库 · 输入拼音开始", false)
         }
@@ -397,7 +425,7 @@ final class KeyboardViewController: UIInputViewController {
         case .layout:
             presentMessage(KeyboardSheetBuilder.message(
                 title: "布局",
-                message: "当前布局：标准 QWERTY 全拼（竖屏 / 横屏自适应，含 Emoji 与数字符号面板）。\n\n九宫格、双拼、滑动选词为 P1，尚未接入。"
+                message: "当前布局：标准 QWERTY 全拼（竖屏 / 横屏自适应）；字母键上划输入数字与符号，空格右侧为「中/英」切换；含符号、数字小键盘与 Emoji 面板。\n\n九宫格、双拼、滑动选词为 P1，尚未接入。"
             ))
         case .clipboard:
             showClipboardSheet()

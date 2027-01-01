@@ -830,8 +830,8 @@ def _check_info(
                     "键盘扩展 PrimaryLanguage 应为 zh-Hans："
                     f"{attrs.get('PrimaryLanguage')!r}"
                 )
-            if attrs.get("RequestsOpenAccess") is not False:
-                fail("键盘扩展 RequestsOpenAccess 应为 false（不强制完全访问）")
+            if attrs.get("RequestsOpenAccess") is not True:
+                fail("键盘扩展 RequestsOpenAccess 应为 true（申请允许完全访问，由用户在系统设置开启）")
             principal = extension_info.get("NSExtensionPrincipalClass")
             if not isinstance(principal, str) or not principal.endswith(
                 ".KeyboardViewController"

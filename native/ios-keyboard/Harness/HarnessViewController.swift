@@ -14,6 +14,7 @@ final class HarnessViewController: UIViewController {
     private var committed = ""
     private var displayed: [Candidate] = []
     private var demoStarted = false
+    private var isEnglishMode = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -84,6 +85,22 @@ final class HarnessViewController: UIViewController {
                 self?.keyboardView.simulatePressForDiagnostics(keyId: "key_emoji")
             }
         }
+        if args.contains("symbols") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.keyboardView.simulatePressForDiagnostics(keyId: "key_symbols")
+            }
+        }
+        if args.contains("english") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.keyboardView.simulatePressForDiagnostics(keyId: "key_language")
+            }
+        }
+        if args.contains("swipeup") {
+            // 模拟在 q 键上划输入次符号「1」，验证上划回调到键位动作链路
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.keyboardView.simulateSwipeUpForDiagnostics(keyId: "letter_q")
+            }
+        }
         if args.contains("demo") {
             let keys = ["letter_n", "letter_i", "letter_h", "letter_a", "letter_o"]
             for (index, keyId) in keys.enumerated() {
@@ -129,13 +146,20 @@ final class HarnessViewController: UIViewController {
     private func handleKey(_ spec: KeySpec) {
         switch spec.action {
         case .letter(let ch):
+            if isEnglishMode {
+                let text = keyboardView.isShifted ? ch.uppercased() : ch.lowercased()
+                if keyboardView.isShifted { keyboardView.setShifted(false) }
+                insertDirect(text)
+                return
+            }
             let text = keyboardView.isShifted ? ch.uppercased() : ch.lowercased()
             if engine.appendLetter(text) {
                 if keyboardView.isShifted { keyboardView.setShifted(false) }
                 refresh()
             }
         case .number(let digit):
-            if engine.appendDigit(digit) { refresh() }
+            commitCompositionIfNeeded()
+            insertDirect(digit)
         case .symbol(let symbol):
             commitCompositionIfNeeded()
             insertDirect(symbol)
@@ -161,8 +185,16 @@ final class HarnessViewController: UIViewController {
             keyboardView.setPanel(.numbers)
         case .switchToLetters:
             keyboardView.setPanel(.letters)
+        case .switchToSymbols:
+            keyboardView.setPanel(.symbols)
         case .switchToEmoji:
             keyboardView.setPanel(keyboardView.panel == .emoji ? .letters : .emoji)
+        case .toggleLanguage:
+            if !isEnglishMode { commitCompositionIfNeeded() }
+            isEnglishMode.toggle()
+            keyboardView.setEnglishMode(isEnglishMode)
+            keyboardView.showToast(isEnglishMode ? "英文模式" : "中文模式")
+            refresh()
         case .globe:
             keyboardView.showToast("地球键：扩展内调用 advanceToNextInputMode()")
         }
@@ -229,7 +261,7 @@ final class HarnessViewController: UIViewController {
             state.candidates = predictions
             state.isPrediction = !predictions.isEmpty
             if predictions.isEmpty {
-                state.placeholder = "内置离线词库 · 输入拼音开始"
+                state.placeholder = isEnglishMode ? "英文模式 · 点击「中/英」切回中文" : "内置离线词库 · 输入拼音开始"
                 state.placeholderIsHint = false
             }
         } else {

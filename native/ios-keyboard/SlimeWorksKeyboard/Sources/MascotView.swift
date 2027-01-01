@@ -11,15 +11,19 @@ enum MascotInput {
 
 /// 黑猫吉祥物视图：位于候选栏上方的独立条带内，纯 Core Animation 矢量自绘（无位图资源）。
 ///
-/// 状态驱动（`MascotStateMachine`）：idle 待机眨眼/轻扫视、typing 流汗+眼睛跟随最近按键、
-/// backspace 眯眼流汗、submit 眯眼开心；`mascot_enabled=false` 时条带高度为 0 整体隐藏；
-/// `reduceMotion`（系统减弱动效或共享配置）或内存告警后降级为静态图标（不跑定时器、不做动画）。
+/// 状态驱动（`MascotStateMachine`）：idle 待机眨眼/轻扫视/呼吸起伏、typing 流汗+眼睛跟随最近按键+头部微倾、
+/// backspace 眯眼流汗+头部微倾、submit 眯眼开心；底部有两只搭着的小猫爪（右爪即长臂锚点）；
+/// `mascot_enabled=false` 时条带高度为 0 整体隐藏；`reduceMotion` 或内存告警后降级为静态图标
+/// （不跑定时器、不做动画、不变形）。
 final class MascotView: UIView {
     private var machine = MascotStateMachine()
     private let catLayer = CALayer()
     private let earsLayer = CAShapeLayer()
     private let faceLayer = CAShapeLayer()
     private let innerEarLayer = CAShapeLayer()
+    private let pawRestLayer = CAShapeLayer()
+    private let pawPadLayer = CAShapeLayer()
+    private let mouthLayer = CAShapeLayer()
     private let sweatLayer = CAShapeLayer()
     private let leftEye = CAShapeLayer()
     private let rightEye = CAShapeLayer()
@@ -31,6 +35,7 @@ final class MascotView: UIView {
 
     private var timer: Timer?
     private var idlePhase: CGFloat = 0
+    private var tiltCurrent: CGFloat = 0
     private var palette: KeyboardPalette?
     private var isDarkTheme = false
     private var reduceMotion = false
@@ -43,6 +48,7 @@ final class MascotView: UIView {
     private let furDark = UIColor(hex: "#3A3A3C") ?? UIColor.darkGray
     private let pupilColor = UIColor(hex: "#0B0B0D") ?? UIColor.black
     private let sweatColor = UIColor(hex: "#5AC8FA") ?? UIColor.systemTeal
+    private let mouthPink = UIColor(hex: "#FF8FA3") ?? UIColor.systemPink
 
     /// 系统时间注入点；测试可替换（当前仅用于时间戳）。
     var nowProvider: () -> Int = { PinyinEngine.nowMs() }
@@ -53,15 +59,21 @@ final class MascotView: UIView {
         isUserInteractionEnabled = false
         isAccessibilityElement = false
         layer.addSublayer(catLayer)
-        for sub in [earsLayer, faceLayer, innerEarLayer, sweatLayer, leftEye, rightEye, leftPupil, rightPupil, leftGlint, rightGlint, noseLayer] as [CALayer] {
+        let sublayers: [CALayer] = [
+            earsLayer, faceLayer, innerEarLayer, pawRestLayer, pawPadLayer, mouthLayer,
+            leftEye, rightEye, leftPupil, rightPupil, leftGlint, rightGlint, noseLayer, sweatLayer,
+        ]
+        for sub in sublayers {
             sub.actions = Self.staticActions()
             catLayer.addSublayer(sub)
         }
         catLayer.actions = Self.staticActions()
-        // 顺序：耳朵/脸打底，眼睛与瞳孔在其上，鼻子、汗珠最上层。
         sweatLayer.isHidden = true
         leftPupil.isHidden = true
         rightPupil.isHidden = true
+        leftGlint.isHidden = true
+        rightGlint.isHidden = true
+        mouthLayer.opacity = 0
     }
 
     required init?(coder: NSCoder) {
@@ -75,7 +87,8 @@ final class MascotView: UIView {
     private static func staticActions() -> [String: any CAAction] {
         ["position": NSNull(), "bounds": NSNull(), "path": NSNull(), "opacity": NSNull(),
          "transform": NSNull(), "hidden": NSNull(), "fillColor": NSNull(), "strokeColor": NSNull(),
-         "sublayers": NSNull(), "contents": NSNull(), "onOrderIn": NSNull(), "onOrderOut": NSNull()]
+         "sublayers": NSNull(), "contents": NSNull(), "onOrderIn": NSNull(), "onOrderOut": NSNull(),
+         "anchorPoint": NSNull()]
     }
 
     // MARK: - 外观配置
@@ -84,25 +97,26 @@ final class MascotView: UIView {
         self.palette = palette
         self.isDarkTheme = isDark
         let fur = isDark ? furDark : furLight
-        for layer in [earsLayer, faceLayer, leftPupil, rightPupil] {
+        for layer in [earsLayer, faceLayer, pawRestLayer, leftPupil, rightPupil] {
             layer.fillColor = fur.cgColor
         }
         leftPupil.fillColor = pupilColor.cgColor
         rightPupil.fillColor = pupilColor.cgColor
         innerEarLayer.fillColor = palette.accent.withAlphaComponent(0.55).cgColor
+        pawPadLayer.fillColor = mouthPink.withAlphaComponent(0.85).cgColor
         leftEye.fillColor = palette.accent.cgColor
         rightEye.fillColor = palette.accent.cgColor
         for glint in [leftGlint, rightGlint] {
             glint.fillColor = UIColor.white.withAlphaComponent(0.92).cgColor
         }
-        noseLayer.fillColor = (UIColor(hex: "#FF8FA3") ?? UIColor.systemPink).cgColor
+        noseLayer.fillColor = mouthPink.cgColor
         sweatLayer.fillColor = sweatColor.cgColor
         // 深色主题下黑猫与背景对比不足，加一圈浅色描边保证轮廓可辨。
         let stroke = isDark ? palette.textSecondary.withAlphaComponent(0.55).cgColor : UIColor.clear.cgColor
-        faceLayer.strokeColor = stroke
-        faceLayer.lineWidth = isDark ? 0.8 : 0
-        earsLayer.strokeColor = stroke
-        earsLayer.lineWidth = isDark ? 0.8 : 0
+        for layer in [faceLayer, earsLayer, pawRestLayer] {
+            layer.strokeColor = stroke
+            layer.lineWidth = isDark ? 0.8 : 0
+        }
         refreshVisuals()
     }
 
@@ -122,25 +136,27 @@ final class MascotView: UIView {
         refreshVisuals()
     }
 
-    /// 减弱动效 / 关闭动画：不跑定时器、无流汗动画、眼睛静止平视。
+    /// 减弱动效 / 关闭动画：不跑定时器、无流汗与变形，眼睛静止平视。
     func setReduceMotion(_ reduced: Bool) {
         reduceMotion = reduced
         if reduced {
             stopAnimations()
             machine.handleClear()
             removeSweatAnimation()
+            tiltCurrent = 0
         } else {
             startAnimations()
         }
         refreshVisuals()
     }
 
-    /// 内存告警降级：停止定时器与所有动画，冻结为静态图标（无流汗、无注视跟随）。
+    /// 内存告警降级：停止定时器与所有动画，冻结为静态图标（无流汗、无注视跟随、无变形）。
     func degradeToStatic() {
         isStaticMode = true
         stopAnimations()
         machine.handleClear()
         removeSweatAnimation()
+        tiltCurrent = 0
         refreshVisuals()
     }
 
@@ -167,17 +183,18 @@ final class MascotView: UIView {
     private func step() {
         let now = nowProvider()
         let changed = machine.tick(nowMs: now)
-        if machine.state == .idle { idlePhase += 0.085 }
+        if machine.state == .idle { idlePhase += 0.07 }
         updatePupils()
+        applyCatTransform()
         if changed { refreshVisuals() }
     }
 
-    /// 猫肩锚点（右肩），供 `MascotAnimator` 绘制手臂起点。
+    /// 猫肩/猫爪锚点：右前爪位置，供 `MascotAnimator` 绘制手臂起点。
     func shoulderAnchor(in view: UIView) -> CGPoint {
         guard catRect.width > 0 else {
             return convert(CGPoint(x: bounds.maxX - 8, y: bounds.maxY - 2), to: view)
         }
-        let point = CGPoint(x: catRect.maxX - catRect.width * 0.16, y: catRect.maxY - catRect.height * 0.10)
+        let point = CGPoint(x: catRect.minX + catRect.width * 0.68, y: catRect.minY + catRect.height * 0.94)
         return convert(point, to: view)
     }
 
@@ -188,7 +205,10 @@ final class MascotView: UIView {
         guard bounds.width > 0, bounds.height > 0 else { return }
         let side = min(bounds.height - 3, 28)
         catRect = CGRect(x: bounds.width - side - 14, y: (bounds.height - side) / 2, width: side, height: side)
-        catLayer.frame = bounds
+        catLayer.bounds = bounds
+        // 以猫头中心为锚点，便于做轻微倾斜/呼吸缩放而不漂移。
+        catLayer.anchorPoint = CGPoint(x: catRect.midX / bounds.width, y: catRect.midY / bounds.height)
+        catLayer.position = CGPoint(x: catRect.midX, y: catRect.midY)
         rebuildPaths()
         refreshVisuals()
     }
@@ -231,6 +251,19 @@ final class MascotView: UIView {
         faceLayer.path = UIBezierPath(ovalIn: ur(0.06, 0.24, 0.88, 0.72)).cgPath
         faceLayer.frame = bounds
 
+        // 两只搭在身前的小猫爪（右爪为伸臂锚点）+ 粉色肉垫
+        let paws = UIBezierPath()
+        paws.append(UIBezierPath(ovalIn: ur(0.24, 0.85, 0.18, 0.135)))
+        paws.append(UIBezierPath(ovalIn: ur(0.58, 0.85, 0.18, 0.135)))
+        pawRestLayer.path = paws.cgPath
+        pawRestLayer.frame = bounds
+
+        let pads = UIBezierPath()
+        pads.append(UIBezierPath(ovalIn: ur(0.295, 0.895, 0.05, 0.045)))
+        pads.append(UIBezierPath(ovalIn: ur(0.635, 0.895, 0.05, 0.045)))
+        pawPadLayer.path = pads.cgPath
+        pawPadLayer.frame = bounds
+
         // 眼睛
         let leftFrame = ur(0.24, 0.45, 0.19, 0.20)
         let rightFrame = ur(0.57, 0.45, 0.19, 0.20)
@@ -259,6 +292,13 @@ final class MascotView: UIView {
         nose.close()
         noseLayer.path = nose.cgPath
         noseLayer.frame = bounds
+
+        mouthLayer.frame = bounds
+        mouthLayer.lineCap = .round
+        mouthLayer.lineJoin = .round
+        mouthLayer.fillColor = UIColor.clear.cgColor
+        mouthLayer.strokeColor = mouthPink.cgColor
+        mouthLayer.lineWidth = max(1.0, catRect.width * 0.045)
 
         // 汗珠：右上角水滴（圆 + 上方尖角）
         let drop = UIBezierPath(ovalIn: ur(0.82, 0.20, 0.10, 0.12))
@@ -306,7 +346,70 @@ final class MascotView: UIView {
         } else {
             removeSweatAnimation()
         }
+        updateMouth(state: state, staticPose: staticPose)
         updatePupils()
+        applyCatTransform()
+    }
+
+    /// 嘴型：待机「ω」、输入/退格张小嘴、发送微笑。
+    private func updateMouth(state: MascotState, staticPose: Bool) {
+        mouthLayer.opacity = 1
+        mouthLayer.fillColor = UIColor.clear.cgColor
+        mouthLayer.strokeColor = mouthPink.cgColor
+        mouthLayer.lineWidth = max(1.0, catRect.width * 0.045)
+        let path = UIBezierPath()
+        if staticPose {
+            path.move(to: u(0.45, 0.765))
+            path.addQuadCurve(to: u(0.50, 0.765), controlPoint: u(0.475, 0.805))
+            path.addQuadCurve(to: u(0.55, 0.765), controlPoint: u(0.525, 0.805))
+            mouthLayer.path = path.cgPath
+            return
+        }
+        switch state {
+        case .typing:
+            mouthLayer.fillColor = mouthPink.cgColor
+            mouthLayer.strokeColor = UIColor.clear.cgColor
+            mouthLayer.path = UIBezierPath(ovalIn: ur(0.465, 0.735, 0.07, 0.09)).cgPath
+        case .backspace:
+            mouthLayer.fillColor = mouthPink.cgColor
+            mouthLayer.strokeColor = UIColor.clear.cgColor
+            mouthLayer.path = UIBezierPath(ovalIn: ur(0.455, 0.73, 0.09, 0.105)).cgPath
+        case .submit:
+            path.move(to: u(0.42, 0.745))
+            path.addQuadCurve(to: u(0.58, 0.745), controlPoint: u(0.50, 0.82))
+            mouthLayer.path = path.cgPath
+        case .idle:
+            path.move(to: u(0.45, 0.765))
+            path.addQuadCurve(to: u(0.50, 0.765), controlPoint: u(0.475, 0.805))
+            path.addQuadCurve(to: u(0.55, 0.765), controlPoint: u(0.525, 0.805))
+            mouthLayer.path = path.cgPath
+        }
+    }
+
+    private func applyCatTransform() {
+        guard catRect.width > 0 else { return }
+        let staticPose = isStaticMode || reduceMotion
+        if staticPose {
+            tiltCurrent = 0
+            catLayer.setAffineTransform(.identity)
+            return
+        }
+        let state = machine.state
+        var targetTilt: CGFloat = 0
+        if state == .typing || state == .backspace, let target = machine.eyeTarget {
+            targetTilt = max(-1, min(1, (target.x - 0.5) * 2)) * 0.075
+        } else if state == .submit {
+            targetTilt = 0.04
+        }
+        tiltCurrent += (targetTilt - tiltCurrent) * 0.22
+        let breathing: CGFloat
+        if state == .idle {
+            breathing = 1.0 + sin(idlePhase * 0.55) * 0.014
+        } else {
+            breathing = 0.985
+        }
+        let transform = CGAffineTransform(rotationAngle: tiltCurrent).scaledBy(x: 1.0, y: breathing)
+        catLayer.setAffineTransform(transform)
     }
 
     private func updatePupils() {

@@ -3,9 +3,9 @@
 对应 PRD：`docs/PRD/2026-12-31-跨平台中文输入法与统一联想键盘-prd.md`（M2 的 iOS Keyboard Extension 部分）。
 
 > **状态声明**：本目录是**独立可构建**的 Keyboard Extension 源码工程（UIKit + Core Animation 自绘，无第三方依赖）。
-> 已完成：模拟器 SDK 的 `xcodebuild` 编译链接通过（Debug / `CODE_SIGNING_ALLOWED=NO`）；全部 Swift 源码 `swiftc -typecheck` 零警告；纯逻辑单测 681 项断言通过；用同工程的 Harness App 在 **iPhone 16 / iOS 18.6 模拟器**里渲染真实 `KeyboardView` 并截图冒烟（见 §3.5 与 `Screenshots/`）。
+> 已完成：模拟器 SDK 的 `xcodebuild` 编译链接通过（Debug / `CODE_SIGNING_ALLOWED=NO`）；全部 Swift 源码 `swiftc -typecheck` 零警告；纯逻辑单测 858 项断言通过；用同工程的 Harness App 在 **iPhone 16 / iOS 18.6 模拟器**里渲染真实 `KeyboardView` 并截图冒烟（13 张，见 §3.5 与 `Screenshots/`）。
 > **嵌入状态**：已作为 `SlimeWorksKeyboard` target 加入 `ios/Runner.xcodeproj`（源码/配置相对引用本目录），由 Runner target 依赖并嵌入 `Runner.app/PlugIns/SlimeWorksKeyboard.appex`；模拟器 SDK 的 Runner 工程扩展 target 编译通过（`xcodebuild -project ios/Runner.xcodeproj -scheme SlimeWorksKeyboard ...`），Xcode 工程产物 Info.plist 展开为 `SlimeWorksKeyboard.KeyboardViewController` / `com.apple.keyboard-service`。
-> **未完成/未验证**：尚未在真机/模拟器系统设置里启用该键盘并实测打字上屏（`UIInputViewController` 生命周期、`textDocumentProxy` 上屏、Full Access、真机内存峰值均未实测）；未接入 `librime` iOS 静态库；未接入节点在线联想、选词上报、真实剪切板解密/系统剪贴板复制；详见 §10。**不得视为已验收。**
+> **真机状态**：iPhone 13 Pro Max（iOS 27.2.1）安装发布构建 699 后，已在系统设置「添加新键盘…」加入并切换显示，扩展进程正常拉起并接收触摸（见 §4.2）。**未完成/未验证**：尚未实测中文候选上屏（`textDocumentProxy` 插入、`returnKeyType`/`documentContextBeforeInput`、长按连发、横竖屏、VoiceOver）、Full Access 开关、真机内存峰值、签名后的 App Group 真实读取；未接入 `librime` iOS 静态库；未接入节点在线联想、选词上报、真实剪切板解密/系统剪贴板复制；详见 §10。**不得视为已验收。**
 
 ---
 
@@ -14,16 +14,16 @@
 | PRD / 任务要求 | 实现位置 | 说明 |
 |---|---|---|
 | `UIInputViewController` 扩展壳、横竖屏/安全区/地球键/听写避让 | `Sources/KeyboardViewController.swift` | 内容约束到 `view.safeAreaLayoutGuide`；高度 = 推荐内容高 + 上下安全区（优先级 999）；`needsInputModeSwitchKey` 为真时底行显示地球键（`advanceToNextInputMode()`）；听写由系统提供，扩展不绘制，底部安全区已避让 |
-| Info.plist：`com.apple.keyboard-service`、显示名「SlimeWorks 拼音」、`PrimaryLanguage=zh-Hans`、`RequestsOpenAccess=false` | `SlimeWorksKeyboard/Info.plist` | bundle id `com.gleamslime.works.ime.ios.keyboard`；见 §3 构建产物 Info.plist 回读 |
+| Info.plist：`com.apple.keyboard-service`、显示名「SlimeWorks 拼音」、`PrimaryLanguage=zh-Hans`、`RequestsOpenAccess=true` | `SlimeWorksKeyboard/Info.plist` | bundle id `com.gleamslime.works.ime.ios.keyboard`；`RequestsOpenAccess=true` 用于申请「允许完全访问」：系统设置「键盘」列表中该键盘出现箭头入口，用户点入后可打开开关；见 §3 构建产物 Info.plist 回读 |
 | `.xcodeproj` 独立可构建（ruby xcodeproj gem 生成） | `scripts/gen_xcodeproj.rb` → `SlimeWorksKeyboard.xcodeproj/` | 无 CocoaPods；`build.sh` 封装 `xcodebuild` 与 `swiftc -typecheck`；另含可选 `SlimeWorksKeyboardHarness` 冒烟 App target（不属于 `.appex`） |
 | 主题 Token 从 `native/shared/themes/*.json` 读取（构建时拷贝） | `Sources/Theme.swift`、`Sources/Theme+UIKit.swift` | 工程 Resources 阶段直接引用 `../shared/themes/slime_works.json`、`black_cat_pink.json`，产物中位于 `.appex/` 根；JSON 缺失/损坏回退内置 `slime_works` 色板 |
-| QWERTY 字母布局、Shift、退格长按重复、空格、强调色回车、`123`、Emoji、地球键 | `Sources/KeyboardLayout.swift`、`KeyCapView.swift`、`KeyboardView.swift` | 面板：字母 / 数字符号 / Emoji；键帽圆角/轻阴影/按压缩放/变色；Shift 单次生效 |
+| QWERTY 字母布局、Shift、退格长按重复、空格、强调色回车、`123`、Emoji、地球键 | `Sources/KeyboardLayout.swift`、`KeyCapView.swift`、`KeyboardView.swift` | 面板：字母 / 符号 / 数字小键盘 / Emoji；键帽圆角/轻阴影/按压缩放/变色；Shift 单次生效；**字母键上划输入数字与符号**（键顶小字提示，上划高亮并输入次字符）；**空格右侧「中/英」切换键**（英文直输、中文走拼音） |
 | 工具栏 11 个图标入口 | `Sources/ToolbarView.swift` | 设置、键盘、表情、文字样式、颜文字、对话、主题、贴纸、吉祥物、布局、剪切板；SF Symbols 缺失时回退单字 |
 | 候选栏：拼音串 + 横向候选 + 首候选胶囊高亮 + 混合 Emoji/数字 + `×N` 徽标 + 展开更多 | `Sources/CandidateBarView.swift`、`ClipboardPanelView.swift` | 候选胶囊复用池（上限 24）；首个候选主题色胶囊；`×N` 为个人词频累计次数；展开为底部浮层列表（最多 60 行）；无候选显示占位或 Full Access 引导 |
 | 本地拼音引擎（`nihao→你好`、`shilaimu→史莱姆`、`nh→泥壕`、模糊前缀、中英混输、数字/Emoji 候选、词频覆盖） | `Sources/PinyinEngine.swift` | 纯 Foundation，可 macOS 单测；内置约 310 条词库；详见 §5 |
 | 联想同步接口 `predictCandidates(preedit:context:)` | `Sources/PinyinEngine.swift` | 纯本地同步实现（下一词词表 + 个人词频 `context_prev` + 缓存上限 24）；**未实现真实 HTTP/加密/节点请求**，`node_predict` 仅预留枚举 |
 | 皮肤解析（`skin_id` → 主题，缺失回退） | `Sources/Theme.swift` | `ThemeCatalog.normalizedSkinId` / `load` / `nextSkinId` |
-| 黑猫吉祥物状态机与动画 | `Sources/MascotStateMachine.swift`、`MascotView.swift`、`MascotAnimator.swift` | 状态：idle / typing / backspace / submit；眼睛跟随最近按键；按压瞬间从猫肩锚点到键帽中心做贝塞尔描边手臂 + 沿路径 5 个爪印粒子（8 个图层复用池）；支持 `mascot_enabled=false`、`reduce_motion`、系统减弱动效、内存告警降级静态 |
+| 黑猫吉祥物状态机与动画 | `Sources/MascotStateMachine.swift`、`MascotView.swift`、`MascotAnimator.swift` | 状态：idle / typing / backspace / submit；眼睛跟随最近按键；猫身带前爪/粉色肉垫/嘴型变化/朝向倾斜/待机呼吸；按压瞬间从右前爪锚点到键帽中心画粗手臂（accent 描边 + 白色内芯）+ 末端猫爪沿曲线移动并落键下压弹跳 + 落点波纹 + 沿路径 6 个左右交替爪印粒子（4 固定层 + 8 粒子复用池）；支持 `mascot_enabled=false`、`reduce_motion`、系统减弱动效、内存告警降级静态 |
 | 内存治理 | 全部 UIKit 文件 | `didReceiveMemoryWarning` 释放粒子池/非当前皮肤/预测缓存/浮层行控件/提示定时器，吉祥物降级静态；`viewWillDisappear` 停止定时器与动画；候选胶囊、键帽、浮层行均有复用池与上限 |
 | 剪切板工具栏入口 | `Sources/ClipboardPanelView.swift`、`OverlaySheetView.swift`、`KeyboardViewController.swift` | 读取共享容器只读缓存 `ime_clipboard_cache.json`；文本条目点击 `insertText`；图片/仅密文条目提示需在主应用复制；空态「请先在 SlimeWorks 主应用同步剪切板」；未开 Full Access 给出引导行；不崩溃 |
 | 共享配置 `App Group group.com.gleamslime.works.widgets` 内 `ime_config.json`（`skin_id`、`mascot_enabled`、`reduce_motion`、`dict_version`、`dict_tier`、`node_predict_enabled` 等）只读 | `Sources/SharedContracts.swift`、`SharedConfigStore.swift` | 字段与 `lib/core/services/ime/ime_shared_contract.dart` 对齐；解析失败/缺失回退默认；键盘不写共享容器 |
@@ -42,7 +42,7 @@ native/ios-keyboard/
 ├── Harness/                       # 可选可视化冒烟 App（不属于 .appex）：AppDelegate / HarnessViewController / Info.plist
 ├── Screenshots/                   # Harness 在 iPhone 16 / iOS 18.6 模拟器的真实截图（见 §3.5）
 ├── SlimeWorksKeyboard/
-│   ├── Info.plist                 # NSExtension 声明（RequestsOpenAccess=false）
+│   ├── Info.plist                 # NSExtension 声明（RequestsOpenAccess=true）
 │   ├── SlimeWorksKeyboard.entitlements  # App Group + Keychain 组（复用小组件/共享凭据组）
 │   ├── Resources/lite_dict.sample.txt   # lite 词库格式示例（不参与运行时加载）
 │   └── Sources/
@@ -63,7 +63,7 @@ native/ios-keyboard/
 │       ├── MascotView.swift
 │       └── MascotAnimator.swift
 └── Tests/
-    ├── main.swift                 # 纯逻辑单测（命令行断言，681 项）
+    ├── main.swift                 # 纯逻辑单测（命令行断言，858 项）
     └── run_tests.sh               # macOS swiftc 编译并运行
 ```
 
@@ -115,8 +115,9 @@ slime_works.json
 "NSExtension" => {
   "NSExtensionAttributes" => {
     "IsASCIICapable" => false
+    "PrefersRightToLeft" => false
     "PrimaryLanguage" => "zh-Hans"
-    "RequestsOpenAccess" => false
+    "RequestsOpenAccess" => true
   }
   "NSExtensionPointIdentifier" => "com.apple.keyboard-service"
   "NSExtensionPrincipalClass" => "SlimeWorksKeyboard.KeyboardViewController"
@@ -157,7 +158,7 @@ bash native/ios-keyboard/Tests/run_tests.sh
 ── MascotStateMachine
 ── KeyboardLayout 几何
 
-全部通过：681 项断言
+全部通过：858 项断言
 ```
 
 测试覆盖要点：
@@ -170,7 +171,7 @@ bash native/ios-keyboard/Tests/run_tests.sh
 - 主题：两份共享 JSON 逐字段校验、内置兜底与 `slime_works.json` 完全一致、未知皮肤回退、缺失目录回退、非法颜色/JSON 返回 nil、8 位 hex alpha。
 - 共享契约：`ime_config.json` 合法/缺字段/schema 不兼容/类型异常钳制；个人词频与剪切板缓存解析（过滤无效项、密文与图片不可插入）；相对时间。
 - 吉祥物状态机：idle/typing/backspace/submit 迁移、900ms 超时回待机、`submitHoldMs` 后复位并清空注视、清空立即复位、眨眼周期与按键打断、归一化坐标钳制。
-- 键盘几何：推荐高度（竖屏含吉祥物 304 / 无吉祥物 276 / 横屏 220）、三面板行结构、键帽不越界不重叠、高度不足时压缩行高（38 → 下限 22）、零尺寸安全。
+- 键盘几何：推荐高度（竖屏含吉祥物 304 / 无吉祥物 276 / 横屏 220）、字母/符号/数字小键盘/Emoji 四面板行结构、键帽不越界不重叠、高度不足时压缩行高（38 → 下限 22）、零尺寸安全；**字母键上划次标签与次动作**（q→1、p→0、a→~ … l→?、z→( … m→'）、底行「中/英」紧邻空格右侧且其后仅回车；**数字小键盘** 21 键三列几何（左列 5 个运算符 + − * / = 平分总高、中间 4×3 网格 1-9/返回/0/.、右列 ⌫/↵/@/发送，列内同宽对齐、不越界、左列键高小于行高、数字键宽明显大于左列）；**符号面板**三行各 10 键（含中文标点）与底行返回/123/空格/退格/回车。
 
 > 说明：单测只覆盖纯逻辑文件（无 UIKit 依赖）；UIKit 层另由 §3.2 编译与 §3.5 的模拟器可视化冒烟验证，**未做 UI 自动化/XCTest 快照测试**。
 
@@ -187,25 +188,27 @@ xcrun simctl launch booted com.gleamslime.works.ime.ios.keyboard.harness demo se
 xcrun simctl io booted screenshot build/screenshots/05_select_nh_freq.png
 ```
 
-启动参数：`black_cat_pink`（皮肤）、`dark`（深色）、`demo`（依次模拟按 n/i/h/a/o）、`select`（demo 后选首候选并再按 n/h）、`sheet`（展开候选浮层）、`clipboard`（剪切板浮层）、`numbers` / `emoji`（切数字符号 / Emoji 面板）。
+启动参数：`black_cat_pink`（皮肤）、`dark`（深色）、`demo`（依次模拟按 n/i/h/a/o）、`select`（demo 后选首候选并再按 n/h）、`sheet`（展开候选浮层）、`clipboard`（剪切板浮层）、`numbers` / `symbols` / `emoji`（切数字小键盘 / 符号 / Emoji 面板）、`english`（按「中/英」切英文模式）、`swipeup`（在 `q` 键上划输入 `1`，经 `KeyCapView.onSecondaryAction` 回调链路）。
 
 真实截图（已存 `Screenshots/`，均为 1179×2556 模拟器原图）：
 
 | 文件 | 内容 / 验证点 |
 |---|---|
-| `01_initial.png` | 首次渲染：工具栏 11 个图标、黑猫条带、候选占位「内置离线词库 · 输入拼音开始」、QWERTY 键帽。**暴露缺陷：底行 123/😊/空格/回车 无文字**（`KeyCapView` 未写入 `titleLabel.text`） |
-| `02_initial_fixed.png` | 修复后：`123`、`😊`、`空格`、主题绿强调的 `换行` 正常显示；键帽圆角/阴影/功能键浅灰符合主题 |
-| `03_demo_nihao.png` | 模拟输入 `nihao`：左侧拼音串；候选 `你好`（首候选绿色胶囊高亮）、`👋`、`泥壕`、`拟好` 混排；右侧展开 `⌄`；黑猫进入输入态并**从猫肩到 `o` 键中心画出绿色手臂描边曲线 + 沿路径爪印粒子** |
-| `04_demo_after.png` | 动画结束：手臂/粒子消失，恢复 idle 待机 |
-| `05_select_nh_freq.png` | 选「你好」上屏（上方预览「你好」）后再输入 `nh`：`你好 ×1` 词频徽标 + 首候选胶囊，`泥壕` 次之——**词频覆盖排序与 `×N` 徽标在真实渲染中生效** |
-| `06_cat_pink_light_demo.png` | `black_cat_pink` 亮色：粉色首候选胶囊 + 粉色强调回车键 + 粉色手臂/爪印粒子 |
-| `07_cat_pink_dark_demo.png` | `black_cat_pink` 深色：深色键帽/候选栏/工具栏，黑猫带浅描边仍可辨，粉色粒子 |
-| `08_sheet.png` | 「全部候选（4）」底部浮层：候选 + 来源「本地词库」、👋 注释「你好」、脚注 |
-| `09_clipboard_empty.png` | 剪切板浮层空态 + 未开 Full Access 引导 + 未开启同步提示 + 「请先在 SlimeWorks 主应用同步剪切板」 |
-| `10_numbers.png` | `123` 数字符号面板：数字行、两行符号（含中文标点）、退格、`ABC`/空格/换行 |
-| `11_emoji.png` | Emoji 面板：3×6 网格 + `ABC`/空格/退格/换行 |
+| `01_initial.png` | 首次渲染（改造后）：工具栏 11 个图标、带前爪与粉色肉垫的黑猫、候选占位、QWERTY 键帽；**字母键顶部上划小字提示**（q-p 为 1-0、a-l 为 ~ ! @ # % “ & * ?、z-m 为 ( ) - _ : ; '）；底行 `符`/`123`/`😊`/`空格`/`中/英`/`换行`，**「中/英」紧邻空格右侧** |
+| `02_demo_nihao.png` | 模拟输入 `nihao` 的按键瞬间：拼音串 + 候选 `你好`/`👋`/`泥壕`/`拟好`；黑猫带嘴型与倾斜，**从右前爪到 `o` 键的粗手臂（主题绿描边 + 白色内芯）+ 末端猫爪落点波纹 + 沿路径 6 个左右交替爪印** |
+| `03_demo_after.png` | 动画结束：手臂/爪印消失，恢复 idle 待机（前爪搭在条带底部） |
+| `04_select_nh_freq.png` | 选「你好」上屏后再输入 `nh`：`你好 ×1` 词频徽标 + 首候选胶囊，`泥壕` 次之——词频覆盖排序与 `×N` 徽标生效 |
+| `05_cat_pink_light_demo.png` | `black_cat_pink` 亮色：粉色首候选胶囊 + 粉色强调回车键 + 粉色手臂/猫爪/爪印 |
+| `06_cat_pink_dark_demo.png` | `black_cat_pink` 深色：深色键帽/候选栏/工具栏，黑猫带浅描边仍可辨，粉色手臂/爪印 |
+| `07_sheet.png` | 「全部候选（4）」底部浮层：候选 + 来源「本地词库」、👋 注释「你好」、脚注 |
+| `08_clipboard_empty.png` | 剪切板浮层空态 + 未开 Full Access 引导 + 未开启同步提示 + 「请先在 SlimeWorks 主应用同步剪切板」 |
+| `09_numbers.png` | `123` 数字小键盘（参考布局）：左列 `+` `−` `*` `/` `=` 5 键平分总高；中间 4×3 网格 `1-9` / `返回` `0` `.`；右列 `⌫`、`↵`、`@`、强调色 `换行`（发送） |
+| `10_emoji.png` | Emoji 面板：3×6 网格 + `ABC`/空格/退格/换行 |
+| `11_symbols.png` | `符` 符号面板：三行各 10 键（中文标点 ，。？！：；、…~" / 括号引号 【】《》“”‘’ / 运算符 -_+=/@#%&*）+ 底行 `返回`/`123`/空格/退格/`换行` |
+| `12_english.png` | 按「中/英」切英文模式：键帽显示 `英/中` 且「英」高亮为主题绿、Toast「英文模式」、候选栏占位「英文模式 · 点击「中/英」切回中文」 |
+| `13_swipeup_q_1.png` | 在 `q` 键上划：通过上划回调输入次字符 `1`，上方已上屏文本预览显示 `1`（验证上划从 `KeyCapView` 到键位动作的完整链路） |
 
-> 冒烟覆盖的是 `KeyboardView` 及其回调路径（真实 `UIKit` 渲染、`Core Animation` 手臂/粒子、主题、浮层）；**不覆盖** `.appex` 被系统作为键盘调起、`textDocumentProxy`、安全区真实 inset、Full Access 与签名后的 App Group 读取，也**未覆盖**横屏运行时（横屏仅单测几何）。
+> 冒烟覆盖的是 `KeyboardView` 及其回调路径（真实 `UIKit` 渲染、`Core Animation` 手臂/粒子、主题、浮层）；**不覆盖** `.appex` 被系统作为键盘调起、`textDocumentProxy`、安全区真实 inset、带签名设备上的 Full Access 箭头/开关显示与签名后的 App Group 读取，也**未覆盖**横屏运行时（横屏仅单测几何）。
 
 ---
 
@@ -215,7 +218,7 @@ xcrun simctl io booted screenshot build/screenshots/05_select_nh_freq.png
 
 - `ios/Runner.xcodeproj` 新增 `SlimeWorksKeyboard` app extension target（bundle id `com.gleamslime.works.ime.ios.keyboard`，最低 iOS 15.0，`APPLICATION_EXTENSION_API_ONLY=YES`，`SWIFT_VERSION=5.0`），仍以 `native/ios-keyboard/SlimeWorksKeyboard/` 为单一源码来源，未复制维护第二份源码。
 - Runner target 通过 `PBXTargetDependency` 依赖该 target，并在现有 `Embed App Extensions` 阶段嵌入 `SlimeWorksKeyboard.appex`（`RemoveHeadersOnCopy`，安装后位于 `Runner.app/PlugIns/SlimeWorksKeyboard.appex`）。
-- 扩展 target 的 `Info.plist` 使用本目录 `SlimeWorksKeyboard/Info.plist`（`NSExtensionPointIdentifier=com.apple.keyboard-service`、`PrimaryLanguage=zh-Hans`、`RequestsOpenAccess=false`、显示名「SlimeWorks 拼音」），`NSExtensionPrincipalClass=$(PRODUCT_MODULE_NAME).KeyboardViewController` 在目标 `PRODUCT_MODULE_NAME=SlimeWorksKeyboard` 下展开为 `SlimeWorksKeyboard.KeyboardViewController`。
+- 扩展 target 的 `Info.plist` 使用本目录 `SlimeWorksKeyboard/Info.plist`（`NSExtensionPointIdentifier=com.apple.keyboard-service`、`PrimaryLanguage=zh-Hans`、`RequestsOpenAccess=true`（申请完全访问，系统键盘列表显示箭头入口，由用户开启）、显示名「SlimeWorks 拼音」），`NSExtensionPrincipalClass=$(PRODUCT_MODULE_NAME).KeyboardViewController` 在目标 `PRODUCT_MODULE_NAME=SlimeWorksKeyboard` 下展开为 `SlimeWorksKeyboard.KeyboardViewController`。
 - Entitlements 使用 `SlimeWorksKeyboard/SlimeWorksKeyboard.entitlements`：App Group `group.com.gleamslime.works.widgets` 与 Keychain 组 `$(AppIdentifierPrefix)com.gleamslime.works.shared`（与 Runner / Widget 一致，不新增 App Group）；主题 JSON 从 `native/shared/themes/` 加入扩展 Copy Bundle Resources。
 - `Keyboard.xcconfig` 仅 `#include "../../../ios/Flutter/Generated.xcconfig"`，让扩展复用主工程的 `FLUTTER_BUILD_NAME`/`FLUTTER_BUILD_NUMBER` 作为版本号。
 - 扩展无需链接任何 pod，`ios/Podfile` 未改动。
@@ -223,8 +226,10 @@ xcrun simctl io booted screenshot build/screenshots/05_select_nh_freq.png
 ### 4.2 设备上启用键盘
 
 1. 用包含该扩展的签名包安装（Xcode Run / Ad Hoc / TestFlight / App Store；确认包内存在 `Runner.app/PlugIns/SlimeWorksKeyboard.appex`）。
-2. 打开「设置 → 通用 → 键盘 → 键盘 → 添加新键盘…」，选择「SlimeWorks 拼音」（首次安装后系统才会扫描到该扩展；若之前装过不含扩展的包，请删除旧 App 重装或重启设备）。
-3. 按需打开「允许完全访问」；在输入框长按/连点地球键切换到 SlimeWorks 拼音。
+2. 打开「设置 → 通用 → 键盘 → 键盘 → 添加新键盘…」，**点一下**「SlimeWorks 拼音」把它加入键盘列表（首次安装后系统才会扫描到该扩展，且仅出现在「添加新键盘…」候选里，未点选加入前不会出现在地球键切换列表；若之前装过不含扩展的包，请删除旧 App 重装或重启设备）。
+3. 在「设置 → 通用 → 键盘 → 键盘」列表中点该键盘右侧箭头进入详情，按需打开「允许完全访问」（`RequestsOpenAccess=true` 系统才会显示此箭头；是否显示与开关状态需在真机安装后确认，见 §10）；在输入框长按/连点地球键切换到 SlimeWorks 拼音。iOS 没有「设为默认系统键盘」的开关，第三方键盘只能加入列表后通过地球键切换。
+
+**真机实测（2026-01-02）**：iPhone 13 Pro Max（iOS 27.2.1）安装发布构建 699（`Runner.app/PlugIns/SlimeWorksKeyboard.appex`）后，在「添加新键盘…」点选加入，随后在 QQ 输入框切到该键盘。设备日志显示 `QQ` 请求扩展 `com.gleamslime.works.ime.ios.keyboard` 后，系统拉起 `SlimeWorksKeyboard` 进程（`Runner.app/PlugIns/SlimeWorksKeyboard.appex/SlimeWorksKeyboard`，arm64，签名与 App Group / Keychain entitlements 正常），并持续接收 `InputUI` 下发的触摸事件，键盘可正常显示与操作。中文候选上屏、`textDocumentProxy` 插入、内存峰值等仍未单独验证。
 
 ### 4.3 签名要求
 
@@ -305,8 +310,10 @@ App Group：`group.com.gleamslime.works.widgets`（`ImeSharedConfig.appGroupIden
 
 - **视图层级**：`view`（主题背景色，铺满含底部安全区）→ `KeyboardView`（约束到 `safeAreaLayoutGuide`）：`toolbarView` / `mascotView` / `candidateBar` / `keyArea`（键帽）+ 顶层 `effectLayer`（手臂/爪印粒子）+ `toastLabel` + 按需 `OverlaySheetView`。仅外层用 Auto Layout，内部手动 frame（避免每键约束重建）。
 - **高度**：竖屏 工具栏 36 + 吉祥物 28（可关）+ 候选栏 44 + 键区 4×42 + 间距 = **304**（不含安全区）；关闭吉祥物 276；横屏（垂直 SizeClass 紧凑）工具栏 30 + 候选 36 + 键区 4×34 = **220**，隐藏吉祥物条。控制器请求高度 = 上述 + `safeAreaInsets.top + bottom`（优先级 999）；系统给到的高度更小时，`KeyboardLayoutCalculator.layout` 按可用高度压缩行高（下限 22pt）并垂直居中。
-- **键帽**：`KeyCapView` 为 `UIView` + `UILabel`/`UIImageView`；圆角/阴影/背景来自主题；按下 `transform 0.95`、阴影消失、背景变 `key_pressed`（强调键变 accent 0.82）；退格按下即删一次，0.42s 后每 0.085s 连发；滑出键帽取消。SF Symbols：`shift`/`shift.fill`、`delete.left`、`globe`，缺失时回退文字 `⇧`/`⌫`/`🌐`。
-- **面板**：字母（`qwertyuiop` / `asdfghjkl` / Shift+`zxcvbnm`+退格 / `123`、`😊`、[地球]、空格、回车）；数字符号（数字行把数字写入组合串；两行符号直接上屏；`ABC` 返回）；Emoji（3×6 网格 + `ABC`/空格/退格/回车）。切换面板时释放旧面板键帽视图（数量上限约 32 个键帽视图）。
+- **键帽**：`KeyCapView` 为 `UIView` + `UILabel`（主文字 + 上划提示小字）/`UIImageView`；圆角/阴影/背景来自主题；按下 `transform 0.95`、阴影消失、背景变 `key_pressed`（强调键变 accent 0.82）；退格按下即删一次，0.42s 后每 0.085s 连发；滑出键帽取消（已上划时不取消）。SF Symbols：`shift`/`shift.fill`、`delete.left`、`globe`、`return`（数字面板 `↵`），缺失时回退文字。
+- **上划输入**：字母键 `KeySpec.secondaryLabel/secondaryAction` 携带次字符与动作，键帽顶部绘制次要标签（`text_secondary` 色，主文字略收窄下移）；在键帽内竖直上划超过 `max(8, 0.26×键高)` 且竖向位移 ≥ 横向 0.75 倍时进入上划态（次标签变 `accent` 放大 1.12、主文字 alpha 0.35），松手派发次动作（数字/符号直接上屏并提交当前拼音），不上屏主字母。
+- **中英文切换**：「中/英」位于空格右侧、回车左侧；点击切换 `isEnglishMode`（当前激活字以 `accent` 粗体高亮，另一字与 `/` 为次要色），切到英文前先提交未上屏拼音；英文模式下字母直接上屏（受 Shift 影响大小写）不进拼音，数字/符号/空格/回车语义不变；状态占位显示「英文模式 · 点击「中/英」切回中文」并 Toast 提示。
+- **面板**：字母（`qwertyuiop` / `asdfghjkl` / Shift+`zxcvbnm`+退格 / `符`、`123`、`😊`、[地球]、空格、`中/英`、回车）；符号（三行各 10 键：中文标点/括号引号/运算符，直接上屏；底行 `返回`/`123`/[地球]/空格/退格/回车）；数字小键盘（`numberPadColumns`：左列 `+` `−` `*` `/` `=` 5 键平分 4 行网格总高；中间 4×3 网格 `1-9` / `返回` `0` `.`；右列 `⌫`、`↵`（回车图标）、`@`、强调色发送键（按 `returnKeyType` 显示文案）；数字与符号直接上屏）；Emoji（3×6 网格 + `ABC`/空格/退格/回车）。切换面板时释放旧面板键帽视图（数量上限约 32 个键帽视图），复用的键帽通过 `updateSpec` 更新语义与显示。
 - **候选栏**：左侧拼音串（`byTruncatingHead`，宽度 ≤ 32%）；横向 `UIScrollView` 内 24 个复用胶囊（首候选主题胶囊 + 加粗；`×N` 小号上标；Emoji 候选字号 +3）；候选数 ≥ 3 时右侧出现 `⌄` 展开浮层（全部候选 + 注释/来源/已选次数，最多 60 行）；无拼音无候选时显示一行占位（未开 Full Access 为可点击引导，否则为词库状态提示）。
 - **回车键**：按 `textDocumentProxy.returnKeyType` 显示「发送 / 前往 / 搜索 / 完成 / 下一项 / 换行」；强调色背景 = 主题 `accent`（slime_works 绿 / 黑猫粉）。正在组合时按回车/空格先提交首候选；无组合时回车插入 `\n`。
 - **工具栏**：设置（状态说明浮层）、键盘（切回字母）、表情（切 Emoji 面板）、文字样式（说明浮层）、颜文字（10 条可点击上屏）、对话（未接入说明浮层）、主题（会话内切换皮肤 + Toast）、贴纸（未接入说明）、吉祥物（会话内开关 + 重算高度）、布局（说明浮层）、剪切板（历史浮层）。未接入项只给出明确说明，不伪装可用。
@@ -321,11 +328,13 @@ App Group：`group.com.gleamslime.works.widgets`（`ImeSharedConfig.appGroupIden
   - `submit` → `submit`（停止流汗、眯眼）；保持 520ms 后回 `idle` 且清空 `eyeTarget`。
   - `clear` → 立即 `idle`、清空 `eyeTarget`（退格清空组合串、外部清空时调用）。
   - 待机：每 3200ms 眨眼 140ms；按键打断眨眼。
-- **黑猫绘制**（`MascotView`，纯 `CAShapeLayer`，无位图）：耳朵/脸/内耳/鼻子/眼白（主题 `accent`）/瞳孔（深色，随 `eyeTarget` 在眼内偏移，待机缓慢左右扫视）/高光/汗珠（`#5AC8FA`，流汗时 0.9s 透明度 + 位移循环）。条带高度 28，猫头直径 26，位于条带右侧；`shoulderAnchor(in:)` 返回右肩点。
-- **手臂与粒子**（`MascotAnimator`，挂在 `KeyboardView.effectLayer`）：
-  - 按键按下瞬间由 `KeyCapView.onPressBegan` 触发（不等抬手）：更新状态机，并从猫肩到键帽中心（`keyCenterCache` 换算到 `KeyboardView` 坐标）生成三次贝塞尔曲线（控制点向上拱起）；`strokeEnd 0→1` 0.14s，保持 0.06s，淡出 0.18s；线宽 3.2，圆角端点，主题 `accent` + 柔和阴影。
-  - 沿路径取 `t = 0.22 … 0.94` 的 5 个点生成爪印粒子（掌垫 + 4 趾的 `CAShapeLayer` 路径），误差 0.04s 依次出现，0.46s 内缩放 0.45→1.35 并淡出。
-  - **图层上限**：1 个手臂层 + 8 个粒子层（复用池、轮转覆盖），触发多少次都不新增图层。
+- **黑猫绘制**（`MascotView`，纯 `CAShapeLayer`，无位图）：耳朵/脸/内耳/前爪（两只搭在条带底部的黑色小爪 + 粉色肉垫）/嘴型（idle 微笑弧线、typing 小张嘴、backspace 大张嘴、submit 大笑）/鼻子/眼白（主题 `accent`）/瞳孔（随 `eyeTarget` 在眼内偏移，待机缓慢左右扫视）/高光/汗珠（`#5AC8FA`，流汗时 0.9s 透明度 + 位移循环）。条带高度 28，猫头直径 26，位于条带右侧；`catLayer` 用 `anchorPoint` 围绕猫心做朝向倾斜（typing/backspace 按最近按键方向 ±0.075 rad，逐帧平滑）与待机呼吸缩放（±1.4%）；`shoulderAnchor(in:)` 返回右前爪位置（相对猫包围盒 `(0.68, 0.94)`）。
+- **手臂与猫爪**（`MascotAnimator`，挂在 `KeyboardView.effectLayer`）：
+  - 固定 4 个专属层：`armLayer`（主题 `accent` 描边，线宽 5，圆头圆角）+ `armCoreLayer`（白色 0.75 内芯，线宽 1.8）+ `pawLayer`（末端 13×13 猫爪，accent 填充 + 白色描边 + 阴影）+ `impactLayer`（落点 22×22 波纹圆环）。
+  - 按键按下瞬间由 `KeyCapView.onPressBegan` 触发（不等抬手）：从猫右前爪锚点到键帽中心（`keyCenterCache` 换算到 `KeyboardView` 坐标）生成三次贝塞尔曲线（`lift = clamp(16…72, 0.20|dx| + 0.30|dy|)`，控制点先略上拱再落到键帽）；手臂 `strokeEnd 0→1` 0.16s（easeOut）→ 保持 0.12s → 0.20s 淡出，内芯同步。
+  - 末端猫爪 `pawLayer` 沿同一路径移动（`CAKeyframeAnimation.path`，0.16s），按曲线切线旋转朝向，落点缩放序列 `0.35→1.0→1.18→0.86→1.0→0.72` 做下压弹跳；落键瞬间 `impactLayer` 圆环从 0.25 扩到 1.5 倍并淡出（0.30s）。
+  - 沿曲线 `t = 0.18 … 0.94` 布置 6 个爪印粒子（掌垫 + 4 趾，左右交替偏移 ±4pt、按切线旋转、随手臂前进依次出现），0.62s 内淡入 → 停留 → 缩小消散。
+  - **图层上限**：4 个固定层 + 8 个爪印粒子层（复用池、轮转覆盖），触发多少次都不新增图层。
   - `mascot_enabled=false`：`MascotView` 隐藏、条带高度为 0、`handlePressBegan` 直接返回，无任何吉祥物动画。
   - `reduce_motion`（共享配置）或 `UIAccessibility.isReduceMotionEnabled`：`MascotAnimator.isReducedMotion=true` 不生成手臂/粒子；`MascotView` 停止定时器、固定平视睁眼、不流汗。
   - `setMascotEnabled`/`setReduceMotion` 由控制器在启动与会话内开关时调用。
@@ -350,19 +359,20 @@ App Group：`group.com.gleamslime.works.widgets`（`ImeSharedConfig.appGroupIden
 7. Emoji 面板为 18 个常用 Emoji 的简化网格，非完整 Emoji 键盘；颜文字为 10 条内置列表。
 8. 双拼、九宫格、滑动选词、光标移动、手写、听写、贴纸、AI 对话均未实现（PRD 列为 P1/P2 或非目标）。
 9. 未提供宿主 App target；仅构建 `.appex`。
+10. 上划符号仅覆盖 26 个字母键（符号/数字面板本身无上划）；英文模式仅直输字母，无英文联想/纠错；数字面板 `↵` 与强调回车键都执行回车动作。
 
 **未执行的验证（风险）**
-1. **`.appex` 未作为系统键盘实际运行**：已用 Harness 在 iPhone 16 / iOS 18.6 模拟器渲染真实 `KeyboardView` 并截图（§3.5），但 `.appex` 包本身未安装到模拟器/真机、未在系统设置里启用、未通过真实触摸事件驱动。因此以下均**未实测**：`UIInputViewController` 生命周期与高度约束被系统接受的情况、安全区真实 inset（刘海/灵动岛/横屏左右安全区）、地球键 `advanceToNextInputMode()`、`textDocumentProxy.insertText/deleteBackward` 上屏与 `returnKeyType`/`documentContextBeforeInput`、长按连发（Timers）、横竖屏旋转（横屏仅单测几何）、真实触摸下的按压反馈与 `touchesMoved` 取消、VoiceOver。
+1. **`.appex` 真机运行已部分验证**：iPhone 13 Pro Max（iOS 27.2.1）安装发布构建 699 后，扩展进程从 `Runner.app/PlugIns/SlimeWorksKeyboard.appex` 正常拉起、键盘显示并接收系统触摸事件（§4.2），但以下仍**未实测**：`UIInputViewController` 生命周期与高度约束被系统接受的情况、安全区真实 inset（刘海/灵动岛/横屏左右安全区）、地球键 `advanceToNextInputMode()`、`textDocumentProxy.insertText/deleteBackward` 中文候选上屏与 `returnKeyType`/`documentContextBeforeInput`、长按连发（Timers）、横竖屏旋转（横屏仅单测几何）、真实触摸下的按压反馈与 `touchesMoved` 取消、VoiceOver；模拟器侧仍仅有 Harness 渲染 `KeyboardView` 截图（§3.5）。
 2. **未做真实 App Group 读取验证**：`CODE_SIGNING_ALLOWED=NO` 模拟器构建无签名/entitlement 生效，`containerURL` 预计返回 nil 并走默认配置路径；带 Team 签名的真机/模拟器读取 `ime_config.json`、lite 词库、个人词频、剪切板缓存未实测。剪切板浮层仅验证了空态（Harness 传入 `snapshot: nil`），带数据的文本插入/图片提示/密文提示未做运行时验证。
-3. **未做 Full Access 开关切换实测**（`hasFullAccess` 的运行时行为、提示文案展示）。
+3. **Full Access 申请已配置但真机开关未实测**：`Info.plist` 的 `RequestsOpenAccess=true`（`scripts/ci/widget_release.py` 已校验），系统「键盘」列表应出现箭头入口并可打开「允许完全访问」；但尚未在真机复核箭头是否显示、`hasFullAccess` 是否随开关变化。
 4. **未做内存红线实测**（PRD 目标峰值 ≤ 55 MB、`didReceiveMemoryWarning` 实际触发路径）；仅静态保证图层/缓存/队列有上限，未用 Instruments 测量。
 5. 未做无障碍（VoiceOver 朗读键名/候选徽标）与动态字体实测；键帽已设置 `accessibilityLabel`。
-6. 未做真机签名、SideStore/自签安装与 iOS 16 真机兼容性验证（当前仅用 Xcode 27 / iOS Simulator 27.0 SDK 编译，部署目标 16.0）。
-7. 未与 Runner 主工程做联合构建验证（本工程独立构建通过；嵌入步骤见 §4，未执行）。
+6. 真机 Ad Hoc 签名安装已在发布构建 699 验证通过；SideStore/自签安装与 iOS 16 真机兼容性未验证（当前仅用 Xcode 27 / iOS Simulator 27.0 SDK 编译，部署目标 16.0）。
+7. 已与 Runner 主工程联合构建并随发布包嵌入（构建 699，见 §4）；独立 xcodeproj 构建仍保留。
 
 ---
 
-## 11. 变更文件清单（全部为新增，未修改任何既有文件）
+## 11. 文件清单
 
 ```
 native/ios-keyboard/README.md
@@ -372,7 +382,7 @@ native/ios-keyboard/scripts/gen_xcodeproj.rb
 native/ios-keyboard/Harness/AppDelegate.swift
 native/ios-keyboard/Harness/HarnessViewController.swift
 native/ios-keyboard/Harness/Info.plist
-native/ios-keyboard/Screenshots/01_initial.png … 11_emoji.png（11 张模拟器截图）
+native/ios-keyboard/Screenshots/01_initial.png … 13_swipeup_q_1.png（13 张模拟器截图）
 native/ios-keyboard/SlimeWorksKeyboard.xcodeproj/project.pbxproj
 native/ios-keyboard/SlimeWorksKeyboard.xcodeproj/xcshareddata/xcschemes/SlimeWorksKeyboard.xcscheme
 native/ios-keyboard/SlimeWorksKeyboard.xcodeproj/xcshareddata/xcschemes/SlimeWorksKeyboardHarness.xcscheme
