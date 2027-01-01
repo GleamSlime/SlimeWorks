@@ -54,6 +54,7 @@ const Set<String> kRemoteUnsupportedPathPrefixes = {
   '/motion-lab',
   '/interaction-lab',
   '/surface-lab',
+  '/motion-studio-lab',
   // 这两个此前「恰好」点不到（唯一入口挂在已隐藏的 /tools 下），但那是巧合：
   // 任何人加一条直达链接/深链，用户就能进到一个**只读写本机**的页面。
   // 无头节点模式下这两块都没有节点侧实现，显式登记，别靠入口位置碰巧挡住。
@@ -67,7 +68,7 @@ bool remoteUnsupportedPath(String location) => kRemoteUnsupportedPathPrefixes.an
   (base) => location == base || location.startsWith('$base/'),
 );
 
-/// 开发用页面：动效/交互/表面三个实验室、两个 demo 页和风格总览。
+/// 开发用页面：动效/交互/表面/组件库四个实验室、两个 demo 页和风格总览。
 ///
 /// 它们的定位是"内部验收看的东西"，不是给用户用的功能入口，因此生产构建
 /// （release）里既不进侧栏，也不接受深链直达；debug/profile 构建保持原样。
@@ -75,6 +76,7 @@ const Set<String> kDevOnlyPathPrefixes = {
   '/motion-lab',
   '/interaction-lab',
   '/surface-lab',
+  '/motion-studio-lab',
   '/gooey-demo',
   '/viewmodel-demo',
   '/style-showcase',
@@ -179,6 +181,7 @@ List<SidebarGroup> buildSidebarGroupsFromRoutes({
     const MotionLabRoute(),
     const InteractionLabRoute(),
     const SurfaceLabRoute(),
+    const MotionStudioLabRoute(),
   ];
 
   bool visible(AppRouteData route) => RouteAccessPolicy.canShow(

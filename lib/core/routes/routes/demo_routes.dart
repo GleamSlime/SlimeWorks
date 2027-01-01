@@ -114,3 +114,27 @@ class SurfaceLabRoute extends AppRouteData with $SurfaceLabRoute {
     return AppRoutes.buildPage(context, state, const SurfaceLabScreen());
   }
 }
+
+@TypedGoRoute<MotionStudioLabRoute>(path: '/motion-studio-lab')
+class MotionStudioLabRoute extends AppRouteData with $MotionStudioLabRoute {
+  const MotionStudioLabRoute();
+
+  @override
+  String get title => '组件库实验室';
+
+  @override
+  String get sidebarLabel => title;
+
+  @override
+  StrokeIcon get sidebarIcon => StrokeIcons.playCircleOutline;
+
+  @override
+  String? get sidebarGroupId => 'lab';
+
+  static const Permission routePermission = Permission.accessDemo;
+
+  @override
+  Page<void> buildPage(BuildContext context, GoRouterState state) {
+    return AppRoutes.buildPage(context, state, const MotionStudioLabScreen());
+  }
+}

@@ -13,6 +13,7 @@ import 'package:slime_works/pages/debug_lab/widgets/task_lab_section.dart';
 import 'package:slime_works/pages/general_lab/general_lab_screen.dart';
 import 'package:slime_works/pages/interaction_lab/interaction_lab_screen.dart';
 import 'package:slime_works/pages/motion_lab/motion_lab_screen.dart';
+import 'package:slime_works/pages/motion_studio_lab/motion_studio_lab_screen.dart';
 import 'package:slime_works/pages/surface_lab/surface_lab_screen.dart';
 
 /// 隐藏的自测实验室：人工验证全局反馈、弹窗、任务坞与状态页公共能力。
@@ -37,6 +38,7 @@ class _DebugLabScreenState extends State<DebugLabScreen>
     '动效实验室',
     '交互实验室',
     '表面实验室',
+    '组件库实验室',
     '通用实验室',
   ];
 
@@ -106,6 +108,7 @@ class _DebugLabScreenState extends State<DebugLabScreen>
           const MotionLabScreen(),
           const InteractionLabScreen(),
           const SurfaceLabScreen(),
+          const MotionStudioLabScreen(),
           const GeneralLabScreen(),
         ],
       ),

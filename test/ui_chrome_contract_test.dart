@@ -10,6 +10,7 @@ const Set<String> _allowedWithoutChrome = <String>{
   'lib/pages/interaction_lab/interaction_lab_screen.dart',
   'lib/pages/motion_lab/motion_lab_screen.dart',
   'lib/pages/surface_lab/surface_lab_screen.dart',
+  'lib/pages/motion_studio_lab/motion_studio_lab_screen.dart',
   'lib/pages/music_player/components/immersive_player_screen.dart',
   'lib/pages/style_showcase_screen.dart',
 };

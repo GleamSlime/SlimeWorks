@@ -632,6 +632,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.0.12"
+  flutter_motion_studio:
+    dependency: "direct main"
+    description:
+      name: flutter_motion_studio
+      sha256: da184154b36407356756900b2dace6ab43a87a6602843c156f077b68f81b2618
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.5.0"
   flutter_patcher:
     dependency: "direct main"
     description:

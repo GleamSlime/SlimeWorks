@@ -425,8 +425,8 @@ void main() {
   });
 
   group('开发用页面只在非生产构建可见', () {
-    test('六个开发页面在非 release 构建可进入、release 拦回概览', () {
-      expect(kDevOnlyPathPrefixes.length, 6);
+    test('七个开发页面在非 release 构建可进入、release 拦回概览', () {
+      expect(kDevOnlyPathPrefixes.length, 7);
       for (final path in kDevOnlyPathPrefixes) {
         expect(
           RouteAccessPolicy.redirectPath(

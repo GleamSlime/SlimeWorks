@@ -36,6 +36,8 @@ dependencies:
   # 3.50 起 SDK 内置 material/cupertino 弃用，迁移到独立演进的设计包
   material_ui: ^1.11.0
   cupertino_ui: ^1.1.6
+  # 动效组件库（206 个动画组件，仅用于实验室页的组件展示）
+  flutter_motion_studio: ^0.5.0
 
   # 卡片上下文菜单使用 CupertinoIcons 的细笔画 iOS 图标，字体必须随应用打包。
   cupertino_icons: ^1.0.8

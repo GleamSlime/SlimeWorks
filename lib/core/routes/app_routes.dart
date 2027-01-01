@@ -32,6 +32,7 @@ import 'package:slime_works/pages/demo/viewmodel_demo_page.dart';
 import 'package:slime_works/pages/motion_lab/motion_lab_screen.dart';
 import 'package:slime_works/pages/interaction_lab/interaction_lab_screen.dart';
 import 'package:slime_works/pages/surface_lab/surface_lab_screen.dart';
+import 'package:slime_works/pages/motion_studio_lab/motion_studio_lab_screen.dart';
 import 'package:slime_works/pages/novel_library/novel_library_page.dart';
 import 'package:slime_works/pages/novel_reader/novel_reader_page.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
@@ -235,6 +236,7 @@ final GlobalKey<NavigatorState> shellNavigatorKey = GlobalKey<NavigatorState>();
     TypedGoRoute<MotionLabRoute>(path: '/motion-lab'),
     TypedGoRoute<InteractionLabRoute>(path: '/interaction-lab'),
     TypedGoRoute<SurfaceLabRoute>(path: '/surface-lab'),
+    TypedGoRoute<MotionStudioLabRoute>(path: '/motion-studio-lab'),
     TypedGoRoute<LanChatRoute>(path: '/lan-chat'),
     TypedGoRoute<MangaComicDetailRoute>(path: '/manga/comic/:comicId'),
     TypedGoRoute<MangaSearchRoute>(path: '/manga/search'),
@@ -328,6 +330,7 @@ class AppRoutes {
     const MotionLabRoute(),
     const InteractionLabRoute(),
     const SurfaceLabRoute(),
+    const MotionStudioLabRoute(),
     const MangaComicDetailRoute(comicId: ''),
     const MangaSearchRoute(),
     const MangaReaderRoute(comicId: '', epsOrder: 0),

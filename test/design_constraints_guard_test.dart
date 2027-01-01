@@ -8,6 +8,8 @@ const List<String> _filledButtonAllowPrefixes = <String>[
   'lib/core/theme/',
   // 实验室/展示页用于演示材质控件。
   'lib/pages/debug_lab/',
+  // 组件库实验室直接复刻 flutter_motion_studio 官方演示代码，按原样展示。
+  'lib/pages/motion_studio_lab/',
 ];
 
 const Set<String> _filledButtonAllowedFiles = <String>{
@@ -24,6 +26,7 @@ const List<String> _layoutLiteralExcludePrefixes = <String>[
   'lib/pages/surface_lab/',
   'lib/pages/motion_lab/',
   'lib/pages/interaction_lab/',
+  'lib/pages/motion_studio_lab/',
   'lib/pages/demo/',
   'lib/pages/backup/',
 ];
