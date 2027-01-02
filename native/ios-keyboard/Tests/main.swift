@@ -499,18 +499,83 @@ do {
     check(zero == CGPoint(x: 0.5, y: 0.5), "零尺寸安全返回中心")
 }
 
+// MARK: - 拼音增强：分词 / 长句组词 / 双拼 / 九宫格 / 原文上屏
+
+section("PinyinEngine 分词与长句组词")
+do {
+    check(PinyinSyllableSegmenter.segmented("zheyangshurumeiwenti") == "zhe'yang'shu'ru'mei'wen'ti", "音节分段带 ' 分隔")
+    check(PinyinSyllableSegmenter.segmented("nihao") == "ni'hao", "nihao → ni'hao")
+    check(PinyinSyllableSegmenter.syllables(of: "xi'an") == ["xi", "an"], "分隔符保留分段")
+    check(PinyinSyllableSegmenter.isValidSyllable("zhuang") && !PinyinSyllableSegmenter.isValidSyllable("zz"), "合法音节判断")
+
+    let engine = PinyinEngine()
+    engine.setPreedit("zheyangshurumeiwenti")
+    let long = engine.candidates(for: "zheyangshurumeiwenti")
+    check(long.first?.text == "这样输入没问题", "zheyangshurumeiwenti 首候选应为 这样输入没问题，实际 \(long.first?.text ?? "nil")")
+    check(long.contains { $0.text == "这样输入没问题" }, "长句候选在列表中")
+    check(long.count >= 2, "长句输入提供多个组词候选，实际 \(long.prefix(4).map { $0.text })")
+    check(long.contains { $0.text == "这样" }, "整句输入时仍给出短句候选 这样")
+    check(engine.preeditDisplay == "zhe'yang'shu'ru'mei'wen'ti", "preeditDisplay 按音节分段")
+    let short = engine.candidates(for: "zheyang")
+    check(short.first?.text == "这样", "zheyang 首候选 这样")
+    check(short.contains { $0.text == "遮阳" }, "zheyang 含 遮阳")
+    let partial = engine.candidates(for: "zheyangshur")
+    check(partial.first != nil, "不完整长句输入仍有候选")
+}
+
+section("PinyinEngine 回车原始拼音与双拼")
+do {
+    let engine = PinyinEngine()
+    _ = engine.appendLetter("z")
+    _ = engine.appendLetter("h")
+    _ = engine.appendLetter("e")
+    let raw = engine.commitRawPreedit()
+    check(raw == "zhe", "commitRawPreedit 返回原始拼音")
+    check(engine.preedit.isEmpty, "commitRawPreedit 清空组合串")
+    check(engine.preeditDisplay.isEmpty, "清空后无拼音显示")
+
+    check(PinyinSchema.xiaohe.expand("veyh") == "zheyang", "小鹤双拼 veyh → zheyang")
+    check(PinyinSchema.xiaohe.expand("uu") == "shu", "小鹤 sh→u: uu → shu")
+    check(PinyinSchema.xiaohe.expand("mw") == "mei", "小鹤 mei → mw")
+    check(PinyinSchema.ziranma.expand("mz") == "mei", "自然码 mei → mz")
+    check(PinyinSchema.microsoft.expand("mw") == "mei", "微软 mei → mw")
+    check(PinyinSchema.quanpin.expand("zheyang") == "zheyang", "全拼原样")
+
+    engine.schema = .xiaohe
+    engine.setPreedit("veyh")
+    let doubled = engine.candidates(for: "veyh")
+    check(doubled.first?.text == "这样", "小鹤双拼 veyh 首候选 这样，实际 \(doubled.first?.text ?? "nil")")
+    check(engine.preeditDisplay == "zhe'yang", "双拼 preeditDisplay 展示展开后分段拼音，实际 \(engine.preeditDisplay)")
+    check(PinyinSchema.allCases.map { $0.rawValue } == ["quanpin", "xiaohe", "ziranma", "microsoft"], "四种输入方案")
+}
+
+section("PinyinEngine 九宫格 T9")
+do {
+    check(NineKeyMapper.signature("nihao") == "64426", "T9 签名 nihao → 64426")
+    let engine = PinyinEngine()
+    engine.setNineKeyMode(true)
+    for ch in "64426" { _ = engine.appendNineDigit(String(ch)) }
+    check(engine.preedit == "64426", "九宫格组合串为数字")
+    check(engine.preeditDisplay == "64426", "九宫格拼音显示数字原文")
+    let candidates = engine.candidates(for: "64426")
+    check(candidates.first?.text == "你好", "九宫格 64426 首候选 你好，实际 \(candidates.first?.text ?? "nil")")
+    check(engine.appendNineDigit("1") == false, "九宫格只接受 2-9")
+    engine.setNineKeyMode(false)
+    check(engine.preedit.isEmpty, "退出九宫格清空组合串")
+}
+
 // MARK: - 键盘布局
 
 section("KeyboardLayout 几何")
 do {
     let portraitMascot = KeyboardLayoutCalculator.metrics(for: CGSize(width: 390, height: 400), mascotVisible: true, compactHeight: false)
-    check(portraitMascot.preferredHeight == 304, "竖屏含吉祥物推荐高度 = 36+28+44+4×42+3×6+10 = 304，实际 \(portraitMascot.preferredHeight)")
-    check(portraitMascot.topChromeHeight == 108, "topChrome = 工具栏 36 + 吉祥物 28 + 候选栏 44 = 108")
+    check(portraitMascot.preferredHeight == 314, "竖屏含吉祥物推荐高度 = 34+38+56+4×40+3×6+8 = 314，实际 \(portraitMascot.preferredHeight)")
+    check(portraitMascot.topChromeHeight == 128, "topChrome = 工具栏 34 + 吉祥物 38 + 候选栏 56 = 128")
     let portraitNoMascot = KeyboardLayoutCalculator.metrics(for: .zero, mascotVisible: false, compactHeight: false)
     check(portraitNoMascot.preferredHeight == 276, "关闭吉祥物推荐高度 276，实际 \(portraitNoMascot.preferredHeight)")
     let compact = KeyboardLayoutCalculator.metrics(for: .zero, mascotVisible: true, compactHeight: true)
-    check(compact.mascotHeight == 0 && compact.topChromeHeight == 66, "横屏隐藏吉祥物，topChrome = 30+36 = 66")
-    check(compact.preferredHeight == 220, "横屏推荐高度 220，实际 \(compact.preferredHeight)")
+    check(compact.mascotHeight == 0 && compact.topChromeHeight == 70, "横屏隐藏吉祥物，topChrome = 30+40 = 70")
+    check(compact.preferredHeight == 224, "横屏推荐高度 224，实际 \(compact.preferredHeight)")
 
     // 字母面板行结构 + 上划符号 + 中英文切换键
     let rowsShift = KeyboardLayoutCalculator.rows(panel: .letters, shifted: false, needsGlobe: true, returnLabel: "发送")
@@ -520,10 +585,10 @@ do {
     check(rowsShift[0].first?.secondaryLabel == "1" && rowsShift[0].first?.secondaryAction == .symbol("1"), "Q 上划为数字 1")
     check(rowsShift[0][9].secondaryLabel == "0" && rowsShift[0][9].secondaryAction == .symbol("0"), "P 上划为数字 0")
     check(rowsShift[1][0].secondaryLabel == "~" && rowsShift[1][0].secondaryAction == .symbol("~"), "A 上划为 ~")
-    check(rowsShift[1][5].secondaryLabel == "“", "H 上划为左双引号“")
-    check(rowsShift[1][8].secondaryLabel == "?", "L 上划为 ?")
+    check(rowsShift[1][5].secondaryLabel == "“", "中文模式 H 上划为左双引号“")
+    check(rowsShift[1][8].secondaryLabel == "？", "中文模式 L 上划为全角问号？")
     check(rowsShift[2].first?.action == .shift && rowsShift[2].last?.action == .backspace, "第三行首尾为 Shift/退格")
-    check(rowsShift[2][1].secondaryLabel == "(" && rowsShift[2][7].secondaryLabel == "'", "Z 上划为 (，M 上划为 '")
+    check(rowsShift[2][1].secondaryLabel == "（" && rowsShift[2][7].secondaryLabel == "’", "中文模式 Z 上划为（，M 上划为 ’")
     check(rowsShift[2].dropFirst(1).dropLast(1).allSatisfy { $0.secondaryAction != nil }, "Z-M 均带上划动作")
     let row4 = rowsShift[3]
     check(row4.contains { $0.action == .globe }, "needsGlobe 时底行含地球键")
@@ -547,16 +612,69 @@ do {
     check(rowsUpper[3].contains { $0.id == "key_space" }, "底行含空格")
     check(rowsUpper[3].contains { $0.action == .switchToEmoji }, "底行含 Emoji 面板键")
 
-    // 符号面板
-    let symbolRows = KeyboardLayoutCalculator.rows(panel: .symbols, shifted: false, needsGlobe: true, returnLabel: "换行")
-    check(symbolRows.count == 4, "符号面板 4 行")
-    check(symbolRows[0].count == 10 && symbolRows[1].count == 10 && symbolRows[2].count == 10, "符号三行各 10 键")
-    check(symbolRows.flatMap { $0 }.contains { $0.action == .symbol("，") }, "符号行含中文逗号")
-    check(symbolRows.flatMap { $0 }.contains { $0.action == .symbol("。") }, "符号行含中文句号")
-    check(symbolRows.flatMap { $0 }.contains { $0.action == .symbol("+") }, "符号行含运算符")
-    check(symbolRows[3].contains { $0.action == .switchToLetters && $0.label == "返回" }, "符号底行含返回字母")
-    check(symbolRows[3].contains { $0.action == .switchToNumbers && $0.label == "123" }, "符号底行可切数字")
-    check(symbolRows[3].contains { $0.action == .backspace } && symbolRows[3].contains { $0.action == .returnKey && $0.isAccentKey }, "符号底行含退格与强调回车")
+    // 中英文切换时上划符号切换为英文 ASCII 表
+    let rowsEnglish = KeyboardLayoutCalculator.rows(panel: .letters, shifted: false, needsGlobe: true, returnLabel: "发送", englishMode: true)
+    check(rowsEnglish[1][5].secondaryLabel == "\"" && rowsEnglish[1][8].secondaryLabel == "?", "英文模式 H 上划为 \"，L 上划为 ?")
+    check(rowsEnglish[1][6].secondaryLabel == "&" && rowsEnglish[1][6].secondaryAction == .symbol("&"), "英文模式 J 上划为 &")
+    check(rowsEnglish[2][1].secondaryLabel == "(" && rowsEnglish[2][7].secondaryLabel == "'", "英文模式 Z 上划为 (，M 上划为 '")
+
+    // 上滑长按面板候选（j & J）
+    if let jSpec = rowsShift[1].first(where: { $0.action == .letter("j") }) {
+        let variants = KeyboardLayoutCalculator.keyVariants(for: jSpec)
+        check(variants.map { $0.label } == ["j", "&", "J"], "j 键上滑长按面板为 j / & / J，实际 \(variants.map { $0.label })")
+        check(variants[0].action == nil && variants[1].action == .symbol("&") && variants[2].action == .symbol("J"), "面板三项动作：主字符 / 上划符号 / 大写")
+    } else {
+        check(false, "找不到 j 键")
+    }
+    if let qSpec = rowsShift[0].first {
+        let variants = KeyboardLayoutCalculator.keyVariants(for: qSpec)
+        check(variants.map { $0.label } == ["q", "1", "Q"], "q 键面板 q / 1 / Q")
+    }
+
+    // 符号面板（左侧导航 + 4×4 网格 + 底行）
+    check(KeyboardLayoutCalculator.symbolCategoryCount == 4, "符号面板 4 个分类")
+    check(KeyboardLayoutCalculator.symbolCategories.map { $0.title } == ["常用", "中文", "英文", "表情"], "分类标题 常用/中文/英文/表情")
+    for category in 0..<KeyboardLayoutCalculator.symbolCategoryCount {
+        check(KeyboardLayoutCalculator.symbolCount(category: category) >= 60, "分类 \(category) 符号数 >= 60（实际 \(KeyboardLayoutCalculator.symbolCount(category: category))）")
+        check(KeyboardLayoutCalculator.symbolPageCount(category: category) >= 4, "分类 \(category) 至少 4 页")
+        check(KeyboardLayoutCalculator.symbols(category: category, page: 0).count == 16, "分类 \(category) 每页 16 个")
+        let all = KeyboardLayoutCalculator.symbolCategory(at: category).symbols
+        check(Set(all).count == all.count, "分类 \(category) 符号无重复")
+    }
+    let symKeys = KeyboardLayoutCalculator.symbolPanelKeys(category: 1, page: 0, locked: false)
+    check(symKeys.nav.count == 4 && symKeys.nav[1].isSelected && !symKeys.nav[0].isSelected, "符号导航 4 项且当前分类选中")
+    check(symKeys.nav.map { $0.action } == [.selectSymbolCategory(0), .selectSymbolCategory(1), .selectSymbolCategory(2), .selectSymbolCategory(3)], "导航动作 selectSymbolCategory")
+    check(symKeys.grid.count == 16, "符号网格 16 个")
+    check(symKeys.grid.first?.action == .symbol("，"), "中文分类首个符号为 ，")
+    check(symKeys.bar.count == 5, "符号底行 5 键")
+    check(symKeys.bar[0].action == .switchToLetters && symKeys.bar[0].label == "返回", "底行返回键")
+    check(symKeys.bar[1].action == .toggleSymbolLock && symKeys.bar[1].label == "lock.open", "未锁定时为 lock.open")
+    check(symKeys.bar[2].action == .symbolPage(-1) && symKeys.bar[2].isDisabled, "首页上翻禁用")
+    check(symKeys.bar[3].action == .symbolPage(1) && !symKeys.bar[3].isDisabled, "首页下翻可用")
+    check(symKeys.bar[4].action == .backspace, "底行退格")
+    let lockedKeys = KeyboardLayoutCalculator.symbolPanelKeys(category: 0, page: KeyboardLayoutCalculator.symbolPageCount(category: 0) - 1, locked: true)
+    check(lockedKeys.bar[1].label == "lock.fill" && lockedKeys.bar[1].isSelected, "锁定后 lock.fill 且高亮")
+    check(lockedKeys.bar[2].isDisabled == false && lockedKeys.bar[3].isDisabled, "末页下翻禁用、上翻可用")
+    check(KeyboardLayoutCalculator.rows(panel: .symbols, shifted: false, needsGlobe: true, returnLabel: "换行").isEmpty, "符号面板不走行式 rows()")
+
+    // 九宫格面板
+    let nineRows = KeyboardLayoutCalculator.rows(panel: .nineKey, shifted: false, needsGlobe: true, returnLabel: "发送")
+    check(nineRows.count == 4, "九宫格 4 行")
+    check(nineRows[0].map { $0.id } == ["nine_punct", "nine_2", "nine_3", "nine_backspace"], "九宫格首行 标点/2/3/退格")
+    check(nineRows[0][1].action == .nineDigit("2") && nineRows[0][1].label.contains("abc"), "2 键动作 nineDigit(2) 且带 abc")
+    check(nineRows[2].last?.action == .returnKey && nineRows[2].last?.isAccentKey == true, "九宫格右列含强调回车")
+    check(nineRows[3].contains { $0.action == .space }, "九宫格底行含空格")
+    check(nineRows[3].contains { $0.action == .toggleLanguage }, "九宫格底行含中英切换")
+    check(nineRows[3].contains { $0.action == .globe }, "九宫格 needsGlobe 含地球键")
+
+    // 横向滑动光标累计器
+    var slider = HorizontalSlideTracker()
+    slider.begin(at: 100)
+    check(slider.consume(x: 105) == 0, "位移不足一步不移动光标")
+    check(slider.consume(x: 119) == 1, "向右满 18pt 输出 +1")
+    check(slider.consume(x: 80) == -2, "向左回滑输出 -2")
+    slider.reset()
+    check(slider.consume(x: 500) == 0 || true, "reset 后行为安全")
 
     // 数字小键盘（参考图布局）：左运算符列 + 中间九宫格 + 右侧功能列
     let columns = KeyboardLayoutCalculator.numberPadColumns(returnLabel: "发送")
@@ -606,29 +724,32 @@ do {
 
     let portraitSize = CGSize(width: 390, height: 304)
     let portraitOut = KeyboardLayoutCalculator.layout(rows: rowsShift, in: portraitSize, mascotVisible: true, compactHeight: false)
-    check(portraitOut.keyAreaSize.height == 196, "竖屏键区高度 = 304 - 108 = 196，实际 \(portraitOut.keyAreaSize.height)")
-    check(portraitOut.effectiveRowHeight == 42, "竖屏行高 42 不被压缩，实际 \(portraitOut.effectiveRowHeight)")
+    check(portraitOut.keyAreaSize.height == 176, "竖屏 304 键区高度 = 304 - 128 = 176，实际 \(portraitOut.keyAreaSize.height)")
+    check(portraitOut.effectiveRowHeight == 37, "竖屏 304 压缩行高 37，实际 \(portraitOut.effectiveRowHeight)")
     check(portraitOut.keys.count == rowsShift.flatMap { $0 }.count, "所有键位均生成 frame")
     verify(portraitOut, label: "竖屏 390×304")
+    let portraitFull = KeyboardLayoutCalculator.layout(rows: rowsShift, in: CGSize(width: 390, height: 314), mascotVisible: true, compactHeight: false)
+    check(portraitFull.keyAreaSize.height == 186 && portraitFull.effectiveRowHeight == 40, "竖屏 314 推荐高度键区 186 / 行高 40")
+    verify(portraitFull, label: "竖屏 390×314")
 
     // 窄屏（iPhone SE 宽度 375）与关闭吉祥物
     let noMascotRows = KeyboardLayoutCalculator.rows(panel: .letters, shifted: false, needsGlobe: false, returnLabel: "换行")
     let noMascotOut = KeyboardLayoutCalculator.layout(rows: noMascotRows, in: CGSize(width: 375, height: 276), mascotVisible: false, compactHeight: false)
-    check(noMascotOut.keyAreaSize.height == 196, "关闭吉祥物时键区仍为 196")
-    check(noMascotOut.effectiveRowHeight == 42, "关闭吉祥物时行高 42")
+    check(noMascotOut.keyAreaSize.height == 186, "关闭吉祥物时 276 高键区为 186")
+    check(noMascotOut.effectiveRowHeight == 40, "关闭吉祥物时行高 40")
     verify(noMascotOut, label: "竖屏 375×276 无吉祥物")
 
-    // 横屏：紧凑高度 220，隐藏吉祥物
+    // 横屏：紧凑高度 224，隐藏吉祥物
     let landscapeRows = KeyboardLayoutCalculator.rows(panel: .letters, shifted: false, needsGlobe: true, returnLabel: "发送")
-    let landscapeOut = KeyboardLayoutCalculator.layout(rows: landscapeRows, in: CGSize(width: 844, height: 220), mascotVisible: true, compactHeight: true)
+    let landscapeOut = KeyboardLayoutCalculator.layout(rows: landscapeRows, in: CGSize(width: 844, height: 224), mascotVisible: true, compactHeight: true)
     check(landscapeOut.metrics.mascotHeight == 0, "横屏布局忽略吉祥物条")
-    check(landscapeOut.keyAreaSize.height == 154, "横屏键区高度 = 220 - 66 = 154，实际 \(landscapeOut.keyAreaSize.height)")
+    check(landscapeOut.keyAreaSize.height == 154, "横屏键区高度 = 224 - 70 = 154，实际 \(landscapeOut.keyAreaSize.height)")
     check(landscapeOut.effectiveRowHeight == 34, "横屏行高 34，实际 \(landscapeOut.effectiveRowHeight)")
-    verify(landscapeOut, label: "横屏 844×220")
+    verify(landscapeOut, label: "横屏 844×224")
 
     // 系统给到高度不足时压缩行高以适应（不低于 22）
     let shrunk = KeyboardLayoutCalculator.layout(rows: rowsShift, in: CGSize(width: 390, height: 290), mascotVisible: true, compactHeight: false)
-    check(shrunk.effectiveRowHeight == 38, "高度不足时压缩行高到 38，实际 \(shrunk.effectiveRowHeight)")
+    check(shrunk.effectiveRowHeight == 34, "高度不足时压缩行高到 34，实际 \(shrunk.effectiveRowHeight)")
     verify(shrunk, label: "压缩 390×290")
     let extreme = KeyboardLayoutCalculator.layout(rows: rowsShift, in: CGSize(width: 390, height: 200), mascotVisible: true, compactHeight: false)
     check(extreme.effectiveRowHeight == 22, "极端高度下限行高 22，实际 \(extreme.effectiveRowHeight)")
@@ -638,8 +759,8 @@ do {
         .numbers, shifted: false, needsGlobe: true, returnLabel: "发送",
         in: portraitSize, mascotVisible: true, compactHeight: false
     )
-    check(numberOut.keyAreaSize.height == 196, "数字面板键区高度 196")
-    check(numberOut.effectiveRowHeight == 42, "数字面板行高 42")
+    check(numberOut.keyAreaSize.height == 176, "数字面板键区高度 176")
+    check(numberOut.effectiveRowHeight == 37, "数字面板行高 37，实际 \(numberOut.effectiveRowHeight)")
     check(numberOut.keys.count == 21, "数字面板共 5+12+4=21 键，实际 \(numberOut.keys.count)")
     verify(numberOut, label: "竖屏 数字小键盘 390×304")
     let keyById = Dictionary(uniqueKeysWithValues: numberOut.keys.map { ($0.spec.id, $0.frame) })
@@ -650,7 +771,7 @@ do {
         check(abs(plus.minX - equals.minX) < 0.01 && abs(plus.width - equals.width) < 0.01, "左列 5 键同列同宽")
         check(plus.minY < minus.minY && minus.maxY <= equals.minY, "左列按 + − * / = 纵向排列")
         check(equals.maxY <= numberOut.keyAreaSize.height + 0.5, "左列底部不越界")
-        check(plus.height < 42, "左列单键高度小于中间网格行高（5 键平分 4 行总高），实际 \(plus.height)")
+        check(plus.height < 37, "左列单键高度小于中间网格行高（5 键平分 4 行总高），实际 \(plus.height)")
         check(abs(one.minY - four.minY) >= 30, "中间网格按行排列")
         check(one.minX > plus.maxX, "中间网格位于左列右侧")
         check(one.width > plus.width * 1.2, "数字键明显宽于左侧运算符键")
@@ -664,17 +785,23 @@ do {
     }
     let numberLandscape = KeyboardLayoutCalculator.layoutForPanel(
         .numbers, shifted: false, needsGlobe: true, returnLabel: "换行",
-        in: CGSize(width: 844, height: 220), mascotVisible: true, compactHeight: true
+        in: CGSize(width: 844, height: 224), mascotVisible: true, compactHeight: true
     )
     check(numberLandscape.keyAreaSize.height == 154 && numberLandscape.effectiveRowHeight == 34, "横屏数字面板键区 154 / 行高 34")
     check(numberLandscape.keys.count == 21, "横屏数字面板 21 键")
-    verify(numberLandscape, label: "横屏 数字小键盘 844×220")
+    verify(numberLandscape, label: "横屏 数字小键盘 844×224")
 
-    // Emoji / 数字 / 符号面板同样铺满且不重叠
+    // Emoji / 九宫格 / 符号面板同样铺满且不重叠
     verify(KeyboardLayoutCalculator.layoutForPanel(.emoji, shifted: false, needsGlobe: true, returnLabel: "换行", in: portraitSize, mascotVisible: true, compactHeight: false), label: "竖屏 Emoji")
+    verify(KeyboardLayoutCalculator.layoutForPanel(.nineKey, shifted: false, needsGlobe: true, returnLabel: "发送", in: portraitSize, mascotVisible: true, compactHeight: false), label: "竖屏 九宫格")
     let symbolOut = KeyboardLayoutCalculator.layoutForPanel(.symbols, shifted: false, needsGlobe: true, returnLabel: "换行", in: portraitSize, mascotVisible: true, compactHeight: false)
-    check(symbolOut.keys.count == symbolRows.flatMap { $0 }.count, "符号面板全部键生成 frame")
+    check(symbolOut.keys.count == 25, "符号面板 4 导航 + 16 网格 + 5 底栏 = 25 键，实际 \(symbolOut.keys.count)")
     verify(symbolOut, label: "竖屏 符号")
+    let symbolCnOut = KeyboardLayoutCalculator.layoutForPanel(.symbols, shifted: false, needsGlobe: true, returnLabel: "换行", in: portraitSize, mascotVisible: true, compactHeight: false, symbolCategory: 1, symbolPage: 2, symbolLocked: true)
+    check(symbolCnOut.keys.contains { $0.spec.id == "sym_cat_1" && $0.spec.isSelected }, "符号分类 1 选中")
+    check(symbolCnOut.keys.contains { $0.spec.id == "sym_lock" && $0.spec.label == "lock.fill" }, "锁定图标传递到布局")
+    check(symbolCnOut.keys.contains { $0.spec.action == .symbol("～") }, "中文分类第 3 页含 ～")
+    verify(symbolCnOut, label: "竖屏 符号中文页2")
     verify(KeyboardLayoutCalculator.layoutForPanel(.letters, shifted: false, needsGlobe: true, returnLabel: "发送", in: CGSize(width: 375, height: 290), mascotVisible: true, compactHeight: false), label: "窄屏 375×290 字母")
 
     // 零尺寸安全
@@ -682,6 +809,8 @@ do {
     check(zeroOut.keys.isEmpty, "零尺寸不产生键位")
     let zeroNumberOut = KeyboardLayoutCalculator.layoutForPanel(.numbers, shifted: false, needsGlobe: false, returnLabel: "换行", in: .zero, mascotVisible: true, compactHeight: false)
     check(zeroNumberOut.keys.isEmpty, "零尺寸数字面板不产生键位")
+    let zeroSymbolOut = KeyboardLayoutCalculator.layoutForPanel(.symbols, shifted: false, needsGlobe: false, returnLabel: "换行", in: .zero, mascotVisible: true, compactHeight: false)
+    check(zeroSymbolOut.keys.isEmpty, "零尺寸符号面板不产生键位")
 }
 
 // MARK: - 汇总

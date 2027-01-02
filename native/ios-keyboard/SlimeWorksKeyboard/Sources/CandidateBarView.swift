@@ -86,8 +86,8 @@ final class CandidateChip: UIControl {
     }
 }
 
-/// 候选栏：左侧拼音串 + 横向候选列表 + 展开更多按钮；无候选时显示一行占位/引导。
-/// 使用手动 frame 布局与候选胶囊复用池，避免每次按键重建视图。
+/// 候选栏：双行布局——上行显示带 `'` 分段的拼音（组合串在候选文字上方），下行横向候选列表 + 展开更多按钮；
+/// 无候选时显示一行占位/引导。使用手动 frame 布局与候选胶囊复用池，避免每次按键重建视图。
 final class CandidateBarView: UIView {
     /// 候选栏内最多展示的候选胶囊数；其余通过「展开更多」查看。
     static let barCandidateLimit = 24
@@ -111,7 +111,7 @@ final class CandidateBarView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
-        preeditLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        preeditLabel.font = .systemFont(ofSize: 12.5, weight: .semibold)
         preeditLabel.lineBreakMode = .byTruncatingHead
         preeditLabel.textAlignment = .left
         addSubview(preeditLabel)
@@ -233,35 +233,38 @@ final class CandidateBarView: UIView {
         }
 
         let padding: CGFloat = 10
-        var x = padding
-        if let text = preeditLabel.text, !text.isEmpty {
+        // 双行布局：有组合串时上行显示分段拼音，下行显示候选；无组合串时候选/占位占满整栏。
+        let hasPreedit = !(preeditLabel.text ?? "").isEmpty
+        let preeditHeight: CGFloat = hasPreedit ? max(16, floor(height * 0.36)) : 0
+        if hasPreedit, let text = preeditLabel.text {
             preeditLabel.isHidden = false
-            let fit = preeditLabel.sizeThatFits(CGSize(width: width, height: height))
-            let preeditWidth = min(ceil(fit.width) + 2, width * 0.32)
-            preeditLabel.frame = CGRect(x: x, y: 0, width: preeditWidth, height: height)
-            x += preeditWidth + 6
+            let fit = preeditLabel.sizeThatFits(CGSize(width: width, height: preeditHeight))
+            let preeditWidth = min(ceil(fit.width) + 2, width - padding * 2)
+            preeditLabel.frame = CGRect(x: padding, y: 2, width: preeditWidth, height: preeditHeight - 2)
+            _ = text
         } else {
             preeditLabel.isHidden = true
+            preeditLabel.frame = .zero
         }
+        let rowTop = preeditHeight
+        let rowHeight = max(0, height - rowTop)
 
         let showExpand = !expandButton.isHidden
         let expandWidth: CGFloat = showExpand ? 30 : 2
         if showExpand {
-            expandButton.frame = CGRect(x: width - expandWidth - 2, y: 4, width: expandWidth, height: height - 8)
+            expandButton.frame = CGRect(x: width - expandWidth - 2, y: rowTop + 4, width: expandWidth, height: max(0, rowHeight - 8))
         }
-        let scrollX = x
-        let scrollWidth = max(0, width - x - expandWidth - 4)
-        scrollView.frame = CGRect(x: scrollX, y: 0, width: scrollWidth, height: height)
+        scrollView.frame = CGRect(x: padding, y: rowTop, width: max(0, width - padding - expandWidth - 4), height: rowHeight)
 
         var cursor: CGFloat = 0
-        let chipHeight = max(0, height - 8)
+        let chipHeight = max(0, rowHeight - 8)
         for chip in chips where !chip.isHidden {
             let size = chip.sizeThatFits(CGSize(width: 260, height: chipHeight))
             let chipWidth = max(28, min(ceil(size.width), 260))
             chip.frame = CGRect(x: cursor, y: 4, width: chipWidth, height: chipHeight)
             cursor += chipWidth + 2
         }
-        scrollView.contentSize = CGSize(width: cursor + 6, height: height)
+        scrollView.contentSize = CGSize(width: cursor + 6, height: rowHeight)
     }
 
     @objc private func handleExpand() {

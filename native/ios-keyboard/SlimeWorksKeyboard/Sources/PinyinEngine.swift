@@ -43,6 +43,252 @@ struct SelectionEvent: Equatable {
     let tsMs: Int
 }
 
+/// 输入方案：全拼（默认）与双拼（小鹤 / 自然码 / 微软）；九宫格由 `PinyinEngine.setNineKeyMode` 单独控制。
+enum PinyinSchema: String, CaseIterable, Equatable {
+    case quanpin
+    case xiaohe
+    case ziranma
+    case microsoft
+
+    var displayName: String {
+        switch self {
+        case .quanpin: return "全拼"
+        case .xiaohe: return "小鹤双拼"
+        case .ziranma: return "自然码双拼"
+        case .microsoft: return "微软双拼"
+        }
+    }
+
+    /// 双拼韵母键位表（每个键位给出候选韵母，按声母合法性选择）。
+    private var finalTable: [Character: [String]] {
+        switch self {
+        case .quanpin:
+            return [:]
+        case .xiaohe:
+            return [
+                "q": ["iu"], "w": ["ei"], "e": ["e"], "r": ["uan", "er"], "t": ["ue", "ve"],
+                "y": ["un"], "u": ["u"], "i": ["i"], "o": ["o", "uo"], "p": ["ie"],
+                "a": ["a"], "s": ["ong", "iong"], "d": ["iang", "uang"], "f": ["en"], "g": ["eng"],
+                "h": ["ang"], "j": ["an"], "k": ["ao"], "l": ["ai"],
+                "z": ["ou"], "x": ["ia", "ua"], "c": ["uai", "ing"], "v": ["ui", "v"], "b": ["in"],
+                "n": ["iao"], "m": ["ian"],
+            ]
+        case .ziranma:
+            return [
+                "q": ["iu"], "w": ["ia", "ua"], "e": ["e"], "r": ["uan", "er"], "t": ["ue", "ve"],
+                "y": ["uai", "ing"], "u": ["u"], "i": ["i"], "o": ["o", "uo"], "p": ["un"],
+                "a": ["a"], "s": ["ong", "iong"], "d": ["iang", "uang"], "f": ["en"], "g": ["eng"],
+                "h": ["ang"], "j": ["an"], "k": ["ao"], "l": ["ai"],
+                "z": ["ei"], "x": ["ie"], "c": ["iao"], "v": ["ui", "v"], "b": ["ou"],
+                "n": ["in"], "m": ["ian"],
+            ]
+        case .microsoft:
+            return [
+                "q": ["iu"], "w": ["ei"], "e": ["e"], "r": ["uan", "er"], "t": ["ue", "ve"],
+                "y": ["un"], "u": ["u"], "i": ["i"], "o": ["o", "uo"], "p": ["ie"],
+                "a": ["a"], "s": ["ong", "iong"], "d": ["iang", "uang"], "f": ["en"], "g": ["eng"],
+                "h": ["ang"], "j": ["an"], "k": ["ao"], "l": ["ai"],
+                "z": ["ou"], "x": ["ia", "ua"], "c": ["uai", "ing"], "v": ["ui", "v"], "b": ["in"],
+                "n": ["iao"], "m": ["ian"],
+            ]
+        }
+    }
+
+    /// 双拼声母键：zh/ch/sh 折叠到 v/i/u。
+    private func initial(for key: Character) -> String? {
+        switch key {
+        case "v": return "zh"
+        case "i": return "ch"
+        case "u": return "sh"
+        default:
+            return key.isLetter ? String(key) : nil
+        }
+    }
+
+    /// 把双拼按键串按两键一音节展开为全拼；无法识别的片段原样保留。
+    func expand(_ rawKeystrokes: String) -> String {
+        let keys = Array(rawKeystrokes.lowercased())
+        guard self != .quanpin else { return String(keys) }
+        var result = ""
+        var index = 0
+        while index + 1 < keys.count {
+            let first = keys[index]
+            let second = keys[index + 1]
+            if let expanded = expandPair(first, second) {
+                result += expanded
+                index += 2
+            } else {
+                result.append(first)
+                index += 1
+            }
+        }
+        if index < keys.count {
+            result.append(keys[index])
+        }
+        return result
+    }
+
+    private func expandPair(_ first: Character, _ second: Character) -> String? {
+        guard let finals = finalTable[second] else { return nil }
+        let isZeroInitial = ["a", "o", "e"].contains(first)
+        if isZeroInitial {
+            // 零声母：首键重复作声母，如 小鹤 `ai` → `ad` → 展开为 `ai`。
+            for final in finals {
+                let candidate = final.hasPrefix(String(first)) ? final : String(first) + final
+                if PinyinSyllableSegmenter.isValidSyllable(candidate) { return candidate }
+            }
+            return finals.first.map { final in final.hasPrefix(String(first)) ? final : String(first) + final }
+        }
+        guard let initial = self.initial(for: first) else { return nil }
+        for final in finals {
+            var candidates = [initial + final]
+            if ["j", "q", "x", "y"].contains(initial) && final.hasPrefix("v") {
+                candidates.insert(initial + "u" + final.dropFirst(), at: 0)
+            }
+            for candidate in candidates where PinyinSyllableSegmenter.isValidSyllable(candidate) {
+                return candidate
+            }
+        }
+        return initial
+    }
+}
+
+/// 全拼音节切分：用于候选区顶部拼音分段展示（如 `zhe'yang'shu'ru'mei'wen'ti`）与长句组词。
+enum PinyinSyllableSegmenter {
+    /// 现代汉语拼音全部合法音节（不含声调，ü 记作 v；声母 j/q/x/y 后的 ü 记作 u）。
+    static let validSyllables: Set<String> = [
+        "a", "o", "e", "ai", "ei", "ao", "ou", "an", "en", "ang", "eng", "er",
+        "yi", "ya", "yo", "ye", "yao", "you", "yan", "yin", "yang", "ying", "yong",
+        "wu", "wa", "wo", "wai", "wei", "wan", "wen", "wang", "weng",
+        "yu", "yue", "yuan", "yun",
+        "ba", "bo", "bai", "bei", "bao", "ban", "ben", "bang", "beng", "bi", "bie", "biao", "bian", "bin", "bing", "bu",
+        "pa", "po", "pai", "pei", "pao", "pou", "pan", "pen", "pang", "peng", "pi", "pie", "piao", "pian", "pin", "ping", "pu",
+        "ma", "mo", "me", "mai", "mei", "mao", "mou", "man", "men", "mang", "meng", "mi", "mie", "miao", "miu", "mian", "min", "ming", "mu",
+        "fa", "fo", "fei", "fou", "fan", "fen", "fang", "feng", "fu",
+        "da", "de", "dai", "dei", "dao", "dou", "dan", "den", "dang", "deng", "di", "die", "diao", "diu", "dian", "ding", "dong", "du", "duo", "dui", "duan", "dun",
+        "ta", "te", "tai", "tao", "tou", "tan", "tang", "teng", "ti", "tie", "tiao", "tian", "ting", "tong", "tu", "tuo", "tui", "tuan", "tun",
+        "na", "ne", "nai", "nei", "nao", "nou", "nan", "nen", "nang", "neng", "ni", "nie", "niao", "niu", "nian", "nin", "niang", "ning", "nong", "nu", "nuo", "nuan", "nun", "nv", "nve", "nü", "nüe",
+        "la", "le", "lai", "lei", "lao", "lou", "lan", "lang", "leng", "li", "lia", "lie", "liao", "liu", "lian", "lin", "liang", "ling", "long", "lu", "luo", "luan", "lun", "lv", "lve", "lü", "lüe",
+        "ga", "ge", "gai", "gei", "gao", "gou", "gan", "gen", "gang", "geng", "gong", "gu", "gua", "guo", "guai", "gui", "guan", "gun", "guang",
+        "ka", "ke", "kai", "kei", "kao", "kou", "kan", "ken", "kang", "keng", "kong", "ku", "kua", "kuo", "kuai", "kui", "kuan", "kun", "kuang",
+        "ha", "he", "hai", "hei", "hao", "hou", "han", "hen", "hang", "heng", "hong", "hu", "hua", "huo", "huai", "hui", "huan", "hun", "huang",
+        "ji", "jia", "jie", "jiao", "jiu", "jian", "jin", "jiang", "jing", "jiong", "ju", "jue", "juan", "jun",
+        "qi", "qia", "qie", "qiao", "qiu", "qian", "qin", "qiang", "qing", "qiong", "qu", "que", "quan", "qun",
+        "xi", "xia", "xie", "xiao", "xiu", "xian", "xin", "xiang", "xing", "xiong", "xu", "xue", "xuan", "xun",
+        "zha", "zhe", "zhai", "zhei", "zhao", "zhou", "zhan", "zhen", "zhang", "zheng", "zhong", "zhu", "zhua", "zhuo", "zhuai", "zhui", "zhuan", "zhun", "zhuang",
+        "cha", "che", "chai", "chao", "chou", "chan", "chen", "chang", "cheng", "chong", "chu", "chua", "chuo", "chuai", "chui", "chuan", "chun", "chuang",
+        "sha", "she", "shai", "shei", "shao", "shou", "shan", "shen", "shang", "sheng", "shu", "shua", "shuo", "shuai", "shui", "shuan", "shun", "shuang",
+        "re", "ri", "rao", "rou", "ran", "ren", "rang", "reng", "rong", "ru", "rua", "ruo", "rui", "ruan", "run",
+        "za", "ze", "zai", "zei", "zao", "zou", "zan", "zen", "zang", "zeng", "zong", "zu", "zuo", "zui", "zuan", "zun",
+        "ca", "ce", "cai", "cao", "cou", "can", "cen", "cang", "ceng", "cong", "cu", "cuo", "cui", "cuan", "cun",
+        "sa", "se", "sai", "sao", "sou", "san", "sen", "sang", "seng", "song", "su", "suo", "sui", "suan", "sun",
+    ]
+
+    static func isValidSyllable(_ syllable: String) -> Bool {
+        validSyllables.contains(syllable)
+    }
+
+    /// 把连续小写字母切成音节序列；无法切分的片段保持原样输出。
+    static func syllables(of input: String) -> [String] {
+        let chars = Array(input.lowercased())
+        guard !chars.isEmpty else { return [] }
+        let n = chars.count
+        // 仅允许字母；非字母片段直接原样分段。
+        var pieces: [String] = []
+        var i = 0
+        while i < n {
+            if chars[i] == "'" {
+                // 分隔符本身不进入音节序列，避免出现空段 / 双引号。
+                i += 1
+                continue
+            }
+            if !(chars[i].isASCII && chars[i].isLetter) {
+                var j = i
+                while j < n, !(chars[j].isASCII && chars[j].isLetter), chars[j] != "'" { j += 1 }
+                pieces.append(String(chars[i..<j]))
+                i = j
+                continue
+            }
+            var j = i
+            while j < n, chars[j].isASCII, chars[j].isLetter { j += 1 }
+            pieces.append(contentsOf: segmentLetterRun(String(chars[i..<j])))
+            i = j
+        }
+        return pieces
+    }
+
+    /// 单次字母串的音节切分：优先完整覆盖、较长音节优先；不完整尾部保留为一段。
+    static func segmentLetterRun(_ run: String) -> [String] {
+        let chars = Array(run)
+        let n = chars.count
+        guard n > 0 else { return [] }
+        // dp[i]：前缀 0..<i 的最佳切分（得分、切分段数、片段）；不可达为 nil。
+        var dp: [(score: Int, pieces: [String])?] = Array(repeating: nil, count: n + 1)
+        dp[0] = (0, [])
+        var i = 0
+        while i < n {
+            guard let current = dp[i] else { i += 1; continue }
+            var matched = false
+            let maxLen = min(6, n - i)
+            if maxLen >= 1 {
+                for len in stride(from: maxLen, through: 1, by: -1) {
+                    let piece = String(chars[i..<(i + len)])
+                    if isValidSyllable(piece) {
+                        let score = current.score + len * 10 + len // 长音节优先
+                        let next = i + len
+                        if dp[next] == nil || (dp[next]!.score < score) {
+                            dp[next] = (score, current.pieces + [piece])
+                        }
+                        matched = true
+                    }
+                }
+            }
+            _ = matched
+            i += 1
+        }
+        if let full = dp[n] { return full.pieces }
+        // 无法完整切分：保留从最远可达位置起的剩余字符作为最后一段。
+        var best = 0
+        for pos in stride(from: n - 1, through: 0, by: -1) where dp[pos] != nil {
+            best = pos
+            break
+        }
+        var pieces = dp[best]?.pieces ?? []
+        if best < n { pieces.append(String(chars[best..<n])) }
+        return pieces
+    }
+
+    /// 候选区顶部展示用：音节间以 `'` 分隔（如 `zhe'yang'shu'ru'mei'wen'ti`）。
+    static func segmented(_ input: String) -> String {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        return syllables(of: trimmed).joined(separator: "'")
+    }
+}
+
+/// 九宫格 T9 映射：2 abc / 3 def / 4 ghi / 5 jkl / 6 mno / 7 pqrs / 8 tuv / 9 wxyz。
+enum NineKeyMapper {
+    static let digitByLetter: [Character: Character] = {
+        var map: [Character: Character] = [:]
+        let groups: [(Character, String)] = [
+            ("2", "abc"), ("3", "def"), ("4", "ghi"), ("5", "jkl"),
+            ("6", "mno"), ("7", "pqrs"), ("8", "tuv"), ("9", "wxyz"),
+        ]
+        for (digit, letters) in groups {
+            for ch in letters { map[ch] = digit }
+        }
+        return map
+    }()
+
+    static func signature(_ pinyin: String) -> String {
+        var out = ""
+        for ch in pinyin.lowercased() where ch.isASCII && ch.isLetter {
+            if let digit = digitByLetter[ch] { out.append(digit) }
+        }
+        return out
+    }
+}
+
 // MARK: - 词典条目
 
 /// 词典条目：`pinyin` 为无空格小写全拼（音节间以空格分隔输入），`initials` 为简拼首字母串。
@@ -183,6 +429,7 @@ final class PinyinEngine {
     private(set) var entries: [DictEntry] = []
     let personal: PersonalFrequencyStore
     private var predictCache: [String: [Candidate]] = [:]
+    private var pinyinIndex: [String: [DictEntry]] = [:]
     private var dictionaryVersionTag: String = "builtin"
 
     init(personal: PersonalFrequencyStore = PersonalFrequencyStore()) {
@@ -191,6 +438,58 @@ final class PinyinEngine {
     }
 
     // MARK: 输入状态
+
+    /// 输入方案（全拼 / 双拼）；切换时保留当前组合串并重新展开。
+    var schema: PinyinSchema = .quanpin {
+        didSet {
+            guard schema != oldValue else { return }
+            invalidatePredictCache()
+        }
+    }
+
+    /// 是否处于九宫格 T9 输入模式（组合串存储数字 2-9）。
+    private(set) var isNineKeyMode = false
+
+    func setNineKeyMode(_ enabled: Bool) {
+        guard isNineKeyMode != enabled else { return }
+        isNineKeyMode = enabled
+        preedit = ""
+        invalidatePredictCache()
+    }
+
+    /// 追加九宫格数字键（2-9）。非数字或超长返回 false。
+    @discardableResult
+    func appendNineDigit(_ digit: String) -> Bool {
+        guard digit.count == 1, let ch = digit.first, ch.isASCII, ch.isNumber, ("2"..."9").contains(ch) else { return false }
+        guard preedit.count < Self.maxPreeditLength else { return false }
+        preedit.append(ch)
+        return true
+    }
+
+    /// 把组合串按当前方案展开为全拼（全拼原样返回；双拼按两键一音节展开）。
+    func fullPinyin(for input: String) -> String {
+        let raw = input.lowercased()
+        guard schema != .quanpin else { return raw }
+        guard raw.allSatisfy({ $0.isASCII && $0.isLetter }) else { return raw }
+        // 组合串含分隔符 `'` 时逐段展开。
+        return raw.split(separator: "'").map { schema.expand(String($0)) }.joined()
+    }
+
+    /// 候选区顶部展示的拼音：全拼/双拼按音节用 `'` 分段；九宫格显示数字原文。
+    var preeditDisplay: String {
+        guard !preedit.isEmpty else { return "" }
+        if isNineKeyMode { return preedit }
+        return PinyinSyllableSegmenter.segmented(fullPinyin(for: preedit))
+    }
+
+    /// 上屏原始拼音（回车 / 插入符号前）：返回用户键入的原始组合串并清空组合串，不自动选首候选。
+    @discardableResult
+    func commitRawPreedit() -> String {
+        let raw = preedit
+        if !raw.isEmpty { preedit = "" }
+        invalidatePredictCache()
+        return raw
+    }
 
     /// 追加字母（自动转小写）。超出长度上限或非 a-z 返回 false。
     @discardableResult
@@ -270,6 +569,9 @@ final class PinyinEngine {
             }
         }
         entries = unique
+        var index: [String: [DictEntry]] = [:]
+        for entry in unique { index[entry.pinyin, default: []].append(entry) }
+        pinyinIndex = index
         invalidatePredictCache()
     }
 
@@ -375,6 +677,7 @@ final class PinyinEngine {
         let others = lower.filter { !($0.isASCII && ($0.isLetter || $0.isNumber)) && $0 != "'" }
 
         if letters.isEmpty && others.isEmpty && !digits.isEmpty {
+            if isNineKeyMode { return nineKeyCandidates(digits) }
             return digitCandidates(digits)
         }
         if !others.isEmpty {
@@ -386,27 +689,35 @@ final class PinyinEngine {
         return letterCandidates(letters)
     }
 
-    /// 纯字母：全拼精确 > 模糊前缀 > 简拼 > Emoji 混排 > 英文兜底。
+    /// 纯字母：全拼精确 > 模糊前缀 > 简拼 > 长句组词 > Emoji 混排 > 英文兜底。
+    /// 双拼方案下先展开为全拼再查询；九宫格走 `nineKeyCandidates`。
     private func letterCandidates(_ letters: String) -> [RawCandidate] {
         guard !letters.isEmpty else { return [] }
+        let search = fullPinyin(for: letters)
         var raw: [RawCandidate] = []
         var maxChineseBase: Double = 0
         for entry in entries {
-            if entry.pinyin == letters {
+            if entry.pinyin == search {
                 raw.append(RawCandidate(text: entry.word, comment: nil, source: .localDict, kind: .chinese, base: entry.weight))
                 if entry.weight > maxChineseBase { maxChineseBase = entry.weight }
-            } else if entry.pinyin.hasPrefix(letters) {
+            } else if entry.pinyin.hasPrefix(search) {
                 // 模糊前缀：前缀越接近完整音节、权重越高
-                let ratio = Double(letters.count) / Double(max(entry.pinyin.count, 1))
+                let ratio = Double(search.count) / Double(max(entry.pinyin.count, 1))
                 let base = entry.weight * (0.45 + 0.25 * ratio)
                 raw.append(RawCandidate(text: entry.word, comment: nil, source: .localDict, kind: .chinese, base: base))
                 if base > maxChineseBase { maxChineseBase = base }
             }
             // 简拼：如 nh → 你好 / 泥壕；仅长度 ≥2 时启用，避免与单字母前缀重复
-            if letters.count >= 2 && entry.initials == letters && entry.pinyin != letters {
+            if search.count >= 2 && entry.initials == search && entry.pinyin != search {
                 raw.append(RawCandidate(text: entry.word, comment: "简拼", source: .localDict, kind: .chinese, base: entry.shortWeight))
                 if entry.shortWeight > maxChineseBase { maxChineseBase = entry.shortWeight }
             }
+        }
+        // 长句组词：整串音节切分后按词典做动态规划组词（如 zheyangshurumeiwenti → 这样输入没问题）。
+        let phraseRaw = phraseCandidates(search: search)
+        for item in phraseRaw {
+            raw.append(item)
+            if item.base > maxChineseBase { maxChineseBase = item.base }
         }
         // Emoji 混排：取权重靠前的中文候选映射 Emoji（最多 4 个）
         if maxChineseBase > 0 {
@@ -435,6 +746,85 @@ final class PinyinEngine {
             // 中英混输：拼音与英文同形（如 he / me / ok）时保留英文原文候选
             raw.append(RawCandidate(text: letters, comment: "英文", source: .localDict, kind: .english, base: max(60, maxChineseBase * 0.3)))
         }
+        return raw
+    }
+
+    /// 长句组词：把完整音节串按词典最优路径拼接为整句候选；同时给出前几个音节的短句候选。
+    private func phraseCandidates(search: String) -> [RawCandidate] {
+        let syllables = PinyinSyllableSegmenter.segmentLetterRun(search)
+        guard syllables.count >= 2, syllables.allSatisfy({ PinyinSyllableSegmenter.isValidSyllable($0) }) else { return [] }
+        let n = syllables.count
+        var prefixes: [String] = [""]
+        prefixes.reserveCapacity(n + 1)
+        for syllable in syllables { prefixes.append(prefixes[prefixes.count - 1] + syllable) }
+        // beams[i]：覆盖前 i 个音节的最优若干路径（按得分降序，去重文本）。
+        var beams: [[(text: String, base: Double, words: Int)]] = Array(repeating: [], count: n + 1)
+        beams[0] = [("", 0, 0)]
+        for i in 0..<n where !beams[i].isEmpty {
+            let upper = min(n, i + 8)
+            for j in (i + 1)...upper {
+                let start = prefixes[i].count
+                let end = prefixes[j].count
+                let key = String(prefixes[j][prefixes[j].index(prefixes[j].startIndex, offsetBy: start)..<prefixes[j].index(prefixes[j].startIndex, offsetBy: end)])
+                guard let matches = pinyinIndex[key], !matches.isEmpty else { continue }
+                let top = matches.sorted { $0.weight > $1.weight }.prefix(2)
+                for entry in top {
+                    // 多字词优先：整词跨度越长，组词权重加成越高，避免被逐字拆分反超。
+                    let spanLength = j - i
+                    let wordBonus = entry.word.count >= 2 ? (1.0 + 1.10 * Double(spanLength - 1)) : 1.0
+                    let spanWeight = entry.weight * wordBonus
+                    for path in beams[i] {
+                        let text = path.text + entry.word
+                        let base = path.base + spanWeight
+                        if let existing = beams[j].firstIndex(where: { $0.text == text }) {
+                            if beams[j][existing].base < base { beams[j][existing] = (text, base, path.words + 1) }
+                        } else {
+                            beams[j].append((text, base, path.words + 1))
+                        }
+                    }
+                }
+                beams[j].sort { $0.base > $1.base }
+                if beams[j].count > 4 { beams[j] = Array(beams[j].prefix(4)) }
+            }
+        }
+        var result: [RawCandidate] = []
+        for path in beams[n].prefix(3) where path.words >= 1 {
+            result.append(RawCandidate(
+                text: path.text, comment: "组词", source: .localDict, kind: .chinese,
+                base: path.base * 0.6
+            ))
+        }
+        // 前缀短句候选（如输入整句时仍给出「这样」），从最短前缀开始补充，按句长递减。
+        if n >= 3 {
+            var added = 0
+            for k in 2..<n {
+                guard let path = beams[k].first else { continue }
+                if result.contains(where: { $0.text == path.text }) { continue }
+                result.append(RawCandidate(
+                    text: path.text, comment: "组词", source: .localDict, kind: .chinese,
+                    base: path.base * 0.42 - Double(n - k) * 10
+                ))
+                added += 1
+                if added >= 3 { break }
+            }
+        }
+        return result
+    }
+
+    /// 九宫格 T9：把 2-9 数字串按拼音签名前缀匹配词典，权重高者优先。
+    private func nineKeyCandidates(_ digits: String) -> [RawCandidate] {
+        var raw: [RawCandidate] = []
+        for entry in entries {
+            let signature = NineKeyMapper.signature(entry.pinyin)
+            guard !signature.isEmpty, signature.hasPrefix(digits) else { continue }
+            if signature == digits {
+                raw.append(RawCandidate(text: entry.word, comment: nil, source: .localDict, kind: .chinese, base: entry.weight))
+            } else {
+                let ratio = Double(digits.count) / Double(max(signature.count, 1))
+                raw.append(RawCandidate(text: entry.word, comment: nil, source: .localDict, kind: .chinese, base: entry.weight * (0.35 + 0.3 * ratio)))
+            }
+        }
+        raw.append(RawCandidate(text: digits, comment: "数字", source: .localDict, kind: .number, base: 120))
         return raw
     }
 
@@ -808,6 +1198,27 @@ final class PinyinEngine {
         d("shu ju", "数据", 550, 160),
         d("wen dang", "文档", 500, 150),
         d("sheng cheng", "生成", 420, 130),
+        // 长句组词与常用单字（分词 / 组词验收：zheyangshurumeiwenti → 这样输入没问题）
+        d("zhe", "这", 860, 300), d("zhe", "着", 420), d("zhe", "者", 260),
+        d("yang", "样", 620, 210), d("yang", "阳", 360, 120), d("yang", "羊", 240), d("yang", "养", 220),
+        d("shu", "数", 460, 150), d("shu", "输", 420, 140), d("shu", "书", 380), d("shu", "树", 240), d("shu", "属", 180),
+        d("ru", "入", 420, 140), d("ru", "如", 380, 120), d("ru", "乳", 140),
+        d("shou", "手", 620, 200), d("shou", "收", 420, 140), d("shou", "受", 360), d("shou", "首", 300), d("shou", "售", 220),
+        d("mei", "没", 760, 240), d("mei", "美", 520, 160), d("mei", "每", 440), d("mei", "妹", 350), d("mei", "梅", 150),
+        d("wen", "问", 560, 180), d("wen", "文", 460, 150), d("wen", "温", 180), d("wen", "闻", 160),
+        d("ti", "题", 460, 150), d("ti", "体", 440, 140), d("ti", "提", 400), d("ti", "替", 180),
+        d("zhe yang", "这样", 820, 320),
+        d("zhe yang", "遮阳", 360, 130),
+        d("zhe yang", "这樣", 40, 10),
+        d("shu ru", "输入", 720, 190),
+        d("shou ru", "收入", 520, 150),
+        d("mei wen ti", "没问题", 720, 220),
+        d("mei you", "没有", 780, 240),
+        d("wen ti", "问题", 680, 190),
+        d("tian qi", "天气", 520, 150),
+        d("zhe me", "这么", 560, 170),
+        d("zhe yang zi", "这样子", 320, 70),
+        d("mei tian", "每天", 520, 160),
     ]
 
     /// 中文候选 → Emoji 映射（用于候选栏混排；最多取靠前的 4 个中文候选）。

@@ -21,6 +21,8 @@ struct MascotStateMachine {
     /// 待机眨眼间隔与眨眼持续时长。
     static let blinkIntervalMs = 3200
     static let blinkDurationMs = 140
+    /// 连续输入超过该时长后进入「斜眼 / 半闭平板眼」疲劳表情。
+    static let tiredAfterMs = 2500
 
     private(set) var state: MascotState = .idle
     private(set) var lastInputAtMs: Int
@@ -28,6 +30,11 @@ struct MascotStateMachine {
     private(set) var eyeTarget: CGPoint?
     private(set) var isSweating = false
     private(set) var blink = false
+    /// 长时间连续输入后眼睛半闭/斜眼。
+    private(set) var isTired = false
+    /// 汗滴等级：1 滴（普通输入）/ 2 滴（疲劳或退格时）。
+    private(set) var sweatLevel = 1
+    private var typingSinceMs: Int = 0
     private var nextBlinkAtMs: Int
     private var blinkEndsAtMs: Int = 0
 
@@ -39,9 +46,11 @@ struct MascotStateMachine {
     /// 普通按键按下：进入输入态、开始流汗、眼睛看向按键。
     @discardableResult
     mutating func handleKeyPress(target: CGPoint?, nowMs: Int) -> MascotState {
+        if state != .typing && state != .backspace { typingSinceMs = nowMs }
         state = .typing
         eyeTarget = target
         isSweating = true
+        sweatLevel = 1
         lastInputAtMs = nowMs
         blink = false
         return state
@@ -50,9 +59,11 @@ struct MascotStateMachine {
     /// 退格按下：进入退格态（伸臂按删除键）。
     @discardableResult
     mutating func handleBackspace(target: CGPoint?, nowMs: Int) -> MascotState {
+        if state != .typing && state != .backspace { typingSinceMs = nowMs }
         state = .backspace
         eyeTarget = target
         isSweating = true
+        sweatLevel = 2
         lastInputAtMs = nowMs
         blink = false
         return state
@@ -63,6 +74,8 @@ struct MascotStateMachine {
     mutating func handleSubmit(nowMs: Int) -> MascotState {
         state = .submit
         isSweating = false
+        isTired = false
+        sweatLevel = 1
         lastInputAtMs = nowMs
         blink = false
         return state
@@ -72,8 +85,11 @@ struct MascotStateMachine {
     mutating func handleClear() {
         state = .idle
         isSweating = false
+        isTired = false
+        sweatLevel = 1
         eyeTarget = nil
         blink = false
+        typingSinceMs = 0
     }
 
     /// 推进时间：超时回待机、发送保持结束复位、待机眨眼。返回本次是否有可见状态变化（供渲染层判断是否重绘）。
@@ -83,6 +99,8 @@ struct MascotStateMachine {
         let previousBlink = blink
         let previousTarget = eyeTarget
         let previousSweating = isSweating
+        let previousTired = isTired
+        let previousSweatLevel = sweatLevel
 
         if blink && nowMs >= blinkEndsAtMs {
             blink = false
@@ -92,6 +110,12 @@ struct MascotStateMachine {
             if nowMs - lastInputAtMs >= Self.idleTimeoutMs {
                 state = .idle
                 isSweating = false
+                isTired = false
+                sweatLevel = 1
+                typingSinceMs = 0
+            } else if nowMs - typingSinceMs >= Self.tiredAfterMs {
+                isTired = true
+                sweatLevel = 2
             }
         case .submit:
             if nowMs - lastInputAtMs >= Self.submitHoldMs {
@@ -106,7 +130,8 @@ struct MascotStateMachine {
             blinkEndsAtMs = nowMs + Self.blinkDurationMs
             nextBlinkAtMs = nowMs + Self.blinkIntervalMs
         }
-        return state != previousState || blink != previousBlink || eyeTarget != previousTarget || isSweating != previousSweating
+        return state != previousState || blink != previousBlink || eyeTarget != previousTarget
+            || isSweating != previousSweating || isTired != previousTired || sweatLevel != previousSweatLevel
     }
 
     /// 将键盘内坐标归一化到 0...1（超出范围钳制），用于眼睛注视方向。

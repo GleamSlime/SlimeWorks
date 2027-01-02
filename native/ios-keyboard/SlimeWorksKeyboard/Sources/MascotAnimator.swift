@@ -1,13 +1,14 @@
 import QuartzCore
 import UIKit
 
-/// 黑猫吉祥物的「猫爪伸臂 + 落点按压 + 爪印轨迹」动画器（Core Animation 自绘，不引入第三方依赖）。
+/// 黑猫吉祥物的「黑色手臂（手）伸出按压 + 灰色小爪印」动画器（Core Animation 自绘，不引入第三方依赖）。
 ///
+/// 像素级参考视频：连接猫身体的那条粗黑线是猫的「手」——纯黑粗圆头手臂，无白芯、无主题色、无落点波纹。
 /// 动画分解（单次按键）：
-/// 1. 猫臂沿三次贝塞尔曲线从猫肩/猫爪锚点快速伸向目标键帽（主描边 + 浅色内芯）；
-/// 2. 末端猫爪沿曲线移动并在落点做一次下压弹跳，同时叠加落点波纹；
-/// 3. 沿曲线左右交替留下大号爪印，按猫爪经过顺序依次淡入、停留、缩小消散；
-/// 4. 手臂/猫爪保持片刻后淡出回缩。
+/// 1. 黑色手臂沿三次贝塞尔曲线从猫身体一侧快速伸向目标键帽中心；
+/// 2. 末端黑色小爪沿曲线移动并在落点做一次下压弹跳；
+/// 3. 按键附近留下少量灰色小爪印，依次淡入、停留、缩小消散；
+/// 4. 手臂保持片刻后淡出回缩。
 ///
 /// 内存治理：
 /// - 固定 4 个专属图层（手臂、内芯、猫爪、落点波纹）+ 最多 8 个爪印粒子复用池，绝不新增图层；
@@ -16,8 +17,13 @@ import UIKit
 final class MascotAnimator {
     static let maxParticles = 8
     static let particlesPerTrigger = 6
-    static let armLineWidth: CGFloat = 5.0
-    static let armCoreWidth: CGFloat = 1.8
+    /// 黑色手臂线宽（约等于猫腿粗）。
+    static let armLineWidth: CGFloat = 6.0
+    static let armCoreWidth: CGFloat = 0.1
+    /// 参考视频中的手：纯黑（#111113）。
+    static let handColor = UIColor(hex: "#111113") ?? UIColor.black
+    /// 按键时出现在键帽附近的灰色小爪印。
+    static let pawPrintColor = UIColor(hex: "#8E8E93") ?? UIColor.systemGray
     private static let pawSize: CGFloat = 13
     private static let impactSize: CGFloat = 22
 
@@ -55,14 +61,15 @@ final class MascotAnimator {
         configureArmLayer(armLayer, lineWidth: Self.armLineWidth)
         configureArmLayer(armCoreLayer, lineWidth: Self.armCoreWidth)
         armCoreLayer.shadowOpacity = 0
-        armCoreLayer.strokeColor = UIColor.white.withAlphaComponent(0.75).cgColor
+        armCoreLayer.strokeColor = UIColor.clear.cgColor
+        armCoreLayer.isHidden = true
 
         pawLayer.bounds = CGRect(x: 0, y: 0, width: Self.pawSize, height: Self.pawSize)
         pawLayer.path = Self.pawPath().cgPath
-        pawLayer.strokeColor = UIColor.white.withAlphaComponent(0.45).cgColor
-        pawLayer.lineWidth = 0.7
-        pawLayer.shadowOpacity = 0.45
-        pawLayer.shadowRadius = 2.5
+        pawLayer.strokeColor = UIColor.clear.cgColor
+        pawLayer.lineWidth = 0
+        pawLayer.shadowOpacity = 0.25
+        pawLayer.shadowRadius = 1.5
         pawLayer.shadowOffset = .zero
         pawLayer.opacity = 0
         pawLayer.actions = Self.staticActions()
@@ -89,14 +96,15 @@ final class MascotAnimator {
 
     private func configureArmLayer(_ layer: CAShapeLayer, lineWidth: CGFloat) {
         layer.fillColor = UIColor.clear.cgColor
-        layer.strokeColor = UIColor.white.cgColor
+        layer.strokeColor = Self.handColor.cgColor
         layer.lineWidth = lineWidth
         layer.lineCap = .round
         layer.lineJoin = .round
         layer.opacity = 0
-        layer.shadowOpacity = 0.5
-        layer.shadowRadius = 4
-        layer.shadowOffset = .zero
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.18
+        layer.shadowRadius = 3
+        layer.shadowOffset = CGSize(width: 0, height: 1.5)
         layer.actions = Self.staticActions()
     }
 
@@ -122,7 +130,7 @@ final class MascotAnimator {
             let layer = CAShapeLayer()
             layer.bounds = CGRect(x: 0, y: 0, width: Self.pawSize, height: Self.pawSize)
             layer.path = Self.pawPath().cgPath
-            layer.fillColor = UIColor.white.cgColor
+            layer.fillColor = Self.pawPrintColor.cgColor
             layer.opacity = 0
             layer.actions = Self.staticActions()
             host.addSublayer(layer)
@@ -131,7 +139,7 @@ final class MascotAnimator {
         reorderSublayers(in: host)
     }
 
-    /// 保持 z 序：爪印粒子在最底层，其上依次为手臂、内芯、猫爪、落点波纹。
+    /// 保持 z 序：爪印粒子在最底层，其上为黑色手臂与末端猫爪。
     private func reorderSublayers(in host: CALayer) {
         for layer in particlePool { host.addSublayer(layer) }
         for layer in [armLayer, armCoreLayer, pawLayer, impactLayer] { host.addSublayer(layer) }
@@ -150,7 +158,7 @@ final class MascotAnimator {
         if reduced { cancelAll() }
     }
 
-    /// 从猫肩/猫爪锚点向目标键帽中心伸出猫爪：手臂描边伸展 → 猫爪落键按压 → 爪印依次出现消散。
+    /// 从猫身体一侧向目标键帽中心伸出黑色手臂：粗黑手臂伸展 → 黑色小爪落键按压 → 灰色小爪印依次出现消散。
     func triggerArm(
         from start: CGPoint,
         to end: CGPoint,
@@ -164,21 +172,17 @@ final class MascotAnimator {
         let hostBounds = host.bounds
         let built = Self.armCurve(from: start, to: end)
         let total = duration + hold + fade
-        let travelFrac = CGFloat(duration / total)
         let holdEndFrac = CGFloat((duration + hold) / total)
-        let landFrac = travelFrac
+        let hand = accent
 
         armLayer.frame = hostBounds
-        armCoreLayer.frame = hostBounds
+        armCoreLayer.isHidden = true
         armLayer.removeAllAnimations()
         armCoreLayer.removeAllAnimations()
         armLayer.path = built.path.cgPath
-        armCoreLayer.path = built.path.cgPath
-        armLayer.strokeColor = accent.cgColor
-        armLayer.shadowColor = accent.cgColor
-        armCoreLayer.strokeColor = UIColor.white.withAlphaComponent(0.75).cgColor
+        armLayer.strokeColor = hand.cgColor
+        armLayer.shadowColor = UIColor.black.cgColor
         armLayer.opacity = 0
-        armCoreLayer.opacity = 0
 
         let stroke = CABasicAnimation(keyPath: "strokeEnd")
         stroke.fromValue = 0
@@ -195,26 +199,16 @@ final class MascotAnimator {
         armGroup.isRemovedOnCompletion = true
         armLayer.add(armGroup, forKey: "arm")
 
-        let coreStroke = CABasicAnimation(keyPath: "strokeEnd")
-        coreStroke.fromValue = 0
-        coreStroke.toValue = 1
-        coreStroke.duration = duration
-        coreStroke.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        let coreOpacity = CAKeyframeAnimation(keyPath: "opacity")
-        coreOpacity.values = [0.0, 0.9, 0.9, 0.0]
-        coreOpacity.keyTimes = [0, 0.05, NSNumber(value: Double(holdEndFrac)), 1]
-        let coreGroup = CAAnimationGroup()
-        coreGroup.animations = [coreStroke, coreOpacity]
-        coreGroup.duration = total
-        coreGroup.isRemovedOnCompletion = true
-        armCoreLayer.add(coreGroup, forKey: "armCore")
+        // 无白芯、无落点波纹：保持 impact 层静止隐藏。
+        impactLayer.removeAllAnimations()
+        impactLayer.opacity = 0
 
-        animatePaw(curve: built.curve, path: built.path, to: end, accent: accent, duration: duration, hold: hold, fade: fade, landFrac: landFrac, holdEndFrac: holdEndFrac)
+        animatePaw(curve: built.curve, path: built.path, to: end, accent: hand, duration: duration, hold: hold, fade: fade, holdEndFrac: holdEndFrac)
         if !cachesReleased, particlePool.isEmpty { ensureParticlePool() }
-        spawnPawTrail(curve: built.curve, accent: accent, travelDuration: duration)
+        spawnPawTrail(curve: built.curve, accent: hand, travelDuration: duration)
     }
 
-    /// 末端猫爪：沿路径移动到键帽中心 → 落点下压弹跳 → 停留 → 回缩淡出。
+    /// 末端黑色小爪：沿路径移动到键帽中心 → 落点下压弹跳 → 停留 → 回缩淡出。
     private func animatePaw(
         curve: ArmCurve,
         path: UIBezierPath,
@@ -223,15 +217,15 @@ final class MascotAnimator {
         duration: CFTimeInterval,
         hold: CFTimeInterval,
         fade: CFTimeInterval,
-        landFrac: CGFloat,
         holdEndFrac: CGFloat
     ) {
         let total = duration + hold + fade
         pawLayer.removeAllAnimations()
+        pawLayer.isHidden = false
         pawLayer.bounds = CGRect(x: 0, y: 0, width: Self.pawSize, height: Self.pawSize)
         pawLayer.path = Self.pawPath().cgPath
         pawLayer.fillColor = accent.cgColor
-        pawLayer.shadowColor = accent.cgColor
+        pawLayer.shadowColor = UIColor.black.cgColor
         pawLayer.position = end
         pawLayer.opacity = 0
         pawLayer.setAffineTransform(.identity)
@@ -259,6 +253,7 @@ final class MascotAnimator {
         opacity.fillMode = .backwards
         pawLayer.add(opacity, forKey: "pawOpacity")
 
+        let landFrac = CGFloat(duration / total)
         let scale = CAKeyframeAnimation(keyPath: "transform.scale")
         scale.values = [0.35, 1.0, 1.18, 0.86, 1.0, 0.72]
         scale.keyTimes = [
@@ -272,26 +267,6 @@ final class MascotAnimator {
         scale.duration = total
         scale.fillMode = .backwards
         pawLayer.add(scale, forKey: "pawScale")
-
-        // 落点波纹：猫爪按下的瞬间从落点扩散淡出。
-        impactLayer.removeAllAnimations()
-        impactLayer.bounds = CGRect(x: 0, y: 0, width: Self.impactSize, height: Self.impactSize)
-        impactLayer.position = end
-        impactLayer.strokeColor = accent.withAlphaComponent(0.85).cgColor
-        impactLayer.opacity = 0
-        let pulseScale = CABasicAnimation(keyPath: "transform.scale")
-        pulseScale.fromValue = 0.25
-        pulseScale.toValue = 1.5
-        let pulseOpacity = CAKeyframeAnimation(keyPath: "opacity")
-        pulseOpacity.values = [0.0, 0.9, 0.0]
-        pulseOpacity.keyTimes = [0, 0.2, 1]
-        let pulseGroup = CAAnimationGroup()
-        pulseGroup.animations = [pulseScale, pulseOpacity]
-        pulseGroup.duration = 0.30
-        pulseGroup.beginTime = CACurrentMediaTime() + duration * 0.9
-        pulseGroup.fillMode = .backwards
-        pulseGroup.isRemovedOnCompletion = true
-        impactLayer.add(pulseGroup, forKey: "impact")
     }
 
     /// 立即停止并隐藏手臂、猫爪、波纹与全部爪印（切换键盘/清空/退场时调用）。
@@ -349,7 +324,7 @@ final class MascotAnimator {
             layer.bounds = CGRect(x: 0, y: 0, width: Self.pawSize, height: Self.pawSize)
             layer.path = Self.pawPath().cgPath
             layer.position = position
-            layer.fillColor = accent.withAlphaComponent(0.9).cgColor
+            layer.fillColor = Self.pawPrintColor.withAlphaComponent(0.9).cgColor
             layer.opacity = 0
             layer.isHidden = false
             layer.setAffineTransform(CGAffineTransform(rotationAngle: rotation))

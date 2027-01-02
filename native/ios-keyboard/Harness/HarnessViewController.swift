@@ -15,6 +15,7 @@ final class HarnessViewController: UIViewController {
     private var displayed: [Candidate] = []
     private var demoStarted = false
     private var isEnglishMode = false
+    private var basePanel: KeyboardPanel = .letters
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -59,6 +60,7 @@ final class HarnessViewController: UIViewController {
         keyboardView.onCandidateSelected = { [weak self] index in self?.selectCandidate(at: index) }
         keyboardView.onExpandCandidates = { [weak self] in self?.showCandidatesSheet() }
         keyboardView.onStatusTap = { [weak self] in self?.keyboardView.showToast("状态提示被点击") }
+        keyboardView.onCursorMove = { [weak self] steps in self?.keyboardView.showToast("光标移动 \(steps)") }
         refresh()
     }
 
@@ -99,6 +101,72 @@ final class HarnessViewController: UIViewController {
             // 模拟在 q 键上划输入次符号「1」，验证上划回调到键位动作链路
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 self?.keyboardView.simulateSwipeUpForDiagnostics(keyId: "letter_q")
+            }
+        }
+        if args.contains("popup") || args.contains("popuppanel") {
+            let showPanel = args.contains("popuppanel")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.keyboardView.showKeyPopupForDiagnostics(keyId: "letter_j", panel: showPanel)
+            }
+        }
+        if args.contains("zheyang") || args.contains("longsentence") {
+            let phrase = Array("zheyangshurumeiwenti")
+            for (index, ch) in phrase.enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4 + Double(index) * 0.03) { [weak self] in
+                    self?.keyboardView.simulatePressForDiagnostics(keyId: "letter_\(ch)")
+                }
+            }
+        }
+        if args.contains("rawreturn") {
+            let phrase = Array("zheyang")
+            for (index, ch) in phrase.enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4 + Double(index) * 0.04) { [weak self] in
+                    self?.keyboardView.simulatePressForDiagnostics(keyId: "letter_\(ch)")
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.15) { [weak self] in
+                self?.keyboardView.simulatePressForDiagnostics(keyId: "key_return")
+            }
+        }
+        if args.contains("ninekey") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                guard let self = self else { return }
+                self.engine.clearComposition()
+                self.engine.setNineKeyMode(true)
+                self.keyboardView.setPanel(.nineKey)
+                self.refresh()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                    self?.keyboardView.simulatePressForDiagnostics(keyId: "nine_9")
+                    self?.keyboardView.simulatePressForDiagnostics(keyId: "nine_4")
+                    self?.keyboardView.simulatePressForDiagnostics(keyId: "nine_8")
+                }
+            }
+        }
+        if args.contains("shuangpin") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                guard let self = self else { return }
+                self.engine.clearComposition()
+                self.engine.setNineKeyMode(false)
+                self.engine.schema = .xiaohe
+                self.keyboardView.setPanel(.letters)
+                for (index, ch) in Array("veyh").enumerated() {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 + Double(index) * 0.05) { [weak self] in
+                        self?.keyboardView.simulatePressForDiagnostics(keyId: "letter_\(ch)")
+                    }
+                }
+            }
+        }
+        if args.contains("arm") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.keyboardView.simulatePressForDiagnostics(keyId: "letter_t")
+            }
+        }
+        if args.contains("symbols_cn") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                self?.keyboardView.simulatePressForDiagnostics(keyId: "key_symbols")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                    self?.keyboardView.simulatePressForDiagnostics(keyId: "sym_cat_1")
+                }
             }
         }
         if args.contains("demo") {
@@ -163,6 +231,9 @@ final class HarnessViewController: UIViewController {
         case .symbol(let symbol):
             commitCompositionIfNeeded()
             insertDirect(symbol)
+            if keyboardView.panel == .symbols && !keyboardView.symbolLocked {
+                keyboardView.setPanel(basePanel == .nineKey ? .nineKey : .letters)
+            }
         case .emoji(let emoji):
             commitCompositionIfNeeded()
             insertDirect(emoji)
@@ -180,15 +251,47 @@ final class HarnessViewController: UIViewController {
         case .space:
             if !engine.preedit.isEmpty { commitFirstCandidate() } else { insertDirect(" ") }
         case .returnKey:
-            if !engine.preedit.isEmpty { commitFirstCandidate() } else { insertDirect("\n") }
+            if !engine.preedit.isEmpty {
+                let raw = engine.commitRawPreedit()
+                keyboardView.notifyCompositionCleared()
+                insertDirect(raw)
+            } else {
+                insertDirect("\n")
+            }
         case .switchToNumbers:
+            if keyboardView.panel != .numbers { basePanel = engine.isNineKeyMode ? .nineKey : .letters }
             keyboardView.setPanel(.numbers)
         case .switchToLetters:
-            keyboardView.setPanel(.letters)
+            if keyboardView.panel == .letters || keyboardView.panel == .nineKey {
+                keyboardView.setPanel(.letters)
+            } else {
+                keyboardView.setPanel(basePanel == .nineKey ? .nineKey : .letters)
+            }
         case .switchToSymbols:
-            keyboardView.setPanel(.symbols)
+            if keyboardView.panel != .symbols {
+                if keyboardView.panel != .numbers && keyboardView.panel != .emoji {
+                    basePanel = engine.isNineKeyMode ? .nineKey : .letters
+                }
+                keyboardView.setPanel(.symbols)
+            }
         case .switchToEmoji:
-            keyboardView.setPanel(keyboardView.panel == .emoji ? .letters : .emoji)
+            if keyboardView.panel == .emoji {
+                keyboardView.setPanel(basePanel == .nineKey ? .nineKey : .letters)
+            } else {
+                if keyboardView.panel != .numbers && keyboardView.panel != .symbols {
+                    basePanel = engine.isNineKeyMode ? .nineKey : .letters
+                }
+                keyboardView.setPanel(.emoji)
+            }
+        case .nineDigit(let digit):
+            if engine.appendNineDigit(digit) { refresh() }
+        case .selectSymbolCategory(let index):
+            keyboardView.setSymbolPanel(category: index, page: 0, locked: keyboardView.symbolLocked)
+        case .symbolPage(let delta):
+            keyboardView.setSymbolPanel(category: keyboardView.symbolCategory, page: keyboardView.symbolPage + delta, locked: keyboardView.symbolLocked)
+        case .toggleSymbolLock:
+            keyboardView.setSymbolPanel(category: keyboardView.symbolCategory, page: keyboardView.symbolPage, locked: !keyboardView.symbolLocked)
+            keyboardView.showToast(keyboardView.symbolLocked ? "符号面板已锁定" : "符号面板已解锁")
         case .toggleLanguage:
             if !isEnglishMode { commitCompositionIfNeeded() }
             isEnglishMode.toggle()
@@ -254,7 +357,7 @@ final class HarnessViewController: UIViewController {
     private func refresh() {
         let ctx = String(committed.suffix(20))
         var state = CandidateBarState()
-        state.preedit = engine.preedit
+        state.preedit = engine.preeditDisplay
         if engine.preedit.isEmpty {
             let predictions = engine.predictCandidates(preedit: "", context: ctx)
             displayed = predictions

@@ -2,7 +2,7 @@ import UIKit
 
 /// 自绘键盘视图：顶部工具栏 + 吉祥物条 + 候选栏 + 键帽区 + 顶层动画/浮层/提示。
 ///
-/// 视图层级（自上而下）：toolbarView → mascotView → candidateBar → keyArea；
+/// 视图层级（自上而下）：toolbarView → candidateBar → keyArea → mascotView（含溢出到候选栏/键区的黑猫与黑色手臂）；
 /// `effectLayer` 位于所有键帽之上，用于吉祥物手臂与爪印粒子；`sheetView`/`toastLabel` 位于最上层。
 /// 仅本视图与 `view.safeAreaLayoutGuide` 之间使用 Auto Layout，内部统一手动 frame 布局，避免每次按键触发约束重建。
 final class KeyboardView: UIView {
@@ -12,10 +12,16 @@ final class KeyboardView: UIView {
     var onCandidateSelected: ((Int) -> Void)?
     var onExpandCandidates: (() -> Void)?
     var onStatusTap: (() -> Void)?
+    /// 空格横向滑动移动光标（正数向右，负数向左）。
+    var onCursorMove: ((Int) -> Void)?
 
     private(set) var panel: KeyboardPanel = .letters
     private(set) var isShifted = false
     private(set) var isEnglishMode = false
+    /// 符号面板当前分类（0 常用 / 1 中文 / 2 英文 / 3 表情）、页码与锁定状态。
+    private(set) var symbolCategory = 0
+    private(set) var symbolPage = 0
+    private(set) var symbolLocked = false
     private(set) var palette: KeyboardPalette?
     private var isDarkTheme = false
 
@@ -54,10 +60,11 @@ final class KeyboardView: UIView {
         clipsToBounds = false
 
         addSubview(toolbarView)
-        addSubview(mascotView)
         addSubview(candidateBar)
         keyArea.backgroundColor = .clear
         addSubview(keyArea)
+        // 吉祥物最后加：参考视频中黑猫与伸出的黑色手臂绘制在候选栏与键帽之上（不拦截触摸）。
+        addSubview(mascotView)
 
         effectLayer.frame = bounds
         effectLayer.actions = ["position": NSNull(), "bounds": NSNull()]
@@ -150,7 +157,7 @@ final class KeyboardView: UIView {
         setNeedsLayout()
     }
 
-    /// 中英文模式切换：更新「中/英」键高亮与无障碍描述。
+    /// 中英文模式切换：更新「中/英」键高亮，并重排字母面板（上划符号切到中/英文对应表）。
     func setEnglishMode(_ active: Bool) {
         guard isEnglishMode != active else { return }
         isEnglishMode = active
@@ -159,6 +166,20 @@ final class KeyboardView: UIView {
                 view.setLanguageActive(active)
             }
         }
+        // 字母键上划符号分中/英两套，需重新布局更新键位提示与次动作。
+        if panel == .letters { setNeedsLayout() }
+    }
+
+    /// 更新符号面板状态（分类 / 页码 / 锁定）。
+    func setSymbolPanel(category: Int, page: Int, locked: Bool) {
+        let safeCategory = min(max(category, 0), KeyboardLayoutCalculator.symbolCategoryCount - 1)
+        let maxPage = KeyboardLayoutCalculator.symbolPageCount(category: safeCategory) - 1
+        let safePage = min(max(page, 0), max(0, maxPage))
+        guard symbolCategory != safeCategory || symbolPage != safePage || symbolLocked != locked else { return }
+        symbolCategory = safeCategory
+        symbolPage = safePage
+        symbolLocked = locked
+        if panel == .symbols { setNeedsLayout() }
     }
 
     // MARK: - 吉祥物 / 动画
@@ -174,15 +195,16 @@ final class KeyboardView: UIView {
             mascotView.handle(.backspace(target: normalized, nowMs: now))
         case .returnKey:
             mascotView.handle(.submit(nowMs: now))
-        case .shift, .globe, .switchToNumbers, .switchToLetters, .switchToSymbols, .switchToEmoji, .toggleLanguage:
+        case .shift, .globe, .switchToNumbers, .switchToLetters, .switchToSymbols, .switchToEmoji, .toggleLanguage,
+             .selectSymbolCategory, .symbolPage, .toggleSymbolLock:
             // 面板/修饰键不驱动吉祥物，但仍有键帽按压反馈
             return
         default:
             mascotView.handle(.keyPress(target: normalized, nowMs: now))
         }
         if !reduceMotion && !mascotView.isStatic {
-            let from = mascotView.shoulderAnchor(in: self)
-            animator.triggerArm(from: from, to: center, accent: palette?.accent ?? .systemPink)
+            let from = mascotView.shoulderAnchor(for: spec.action == .backspace ? .left : .right, in: self)
+            animator.triggerArm(from: from, to: center, accent: MascotAnimator.handColor)
         }
         mascotView.startAnimations()
     }
@@ -272,7 +294,11 @@ final class KeyboardView: UIView {
             returnLabel: returnLabel,
             in: bounds.size,
             mascotVisible: mascotVisible,
-            compactHeight: compactHeight
+            compactHeight: compactHeight,
+            englishMode: isEnglishMode,
+            symbolCategory: symbolCategory,
+            symbolPage: symbolPage,
+            symbolLocked: symbolLocked
         )
         keyAreaRectInKeyboard = keyArea.frame
         keyCenterCache.removeAll(keepingCapacity: true)
@@ -312,6 +338,9 @@ final class KeyboardView: UIView {
             // 上划已在按下瞬间触发过吉祥物反应，这里只派发次要语义动作。
             let derived = KeySpec(id: spec.id, action: action, label: spec.secondaryLabel ?? "")
             self?.onKeyAction?(derived)
+        }
+        view.onHorizontalSlide = { [weak self] steps in
+            self?.onCursorMove?(steps)
         }
         return view
     }
@@ -360,6 +389,18 @@ final class KeyboardView: UIView {
     func simulateSwipeUpForDiagnostics(keyId: String) -> Bool {
         guard let view = keyViews[keyId] else { return false }
         return view.simulateSwipeUpForDiagnostics()
+    }
+
+    /// 诊断/截图钩子：直接展示指定键帽的上滑气泡或长按三格面板。
+    @discardableResult
+    func showKeyPopupForDiagnostics(keyId: String, panel: Bool) -> Bool {
+        guard let view = keyViews[keyId] else { return false }
+        view.showPopupForDiagnostics(mode: panel ? .panel : .bubble)
+        return true
+    }
+
+    func dismissKeyPopupForDiagnostics(keyId: String) {
+        keyViews[keyId]?.dismissPopupForDiagnostics()
     }
 
     // MARK: - 浮层与提示

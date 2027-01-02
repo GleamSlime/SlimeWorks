@@ -1,6 +1,101 @@
 import UIKit
 
+/// 上滑气泡 / 长按可选面板（参考图：白色胶囊气泡 → 长按 0.5s 切为横向多格面板，中间项蓝底高亮）。
+final class KeyPopupView: UIView {
+    enum Mode {
+        case bubble
+        case panel
+    }
+
+    private var labels: [UILabel] = []
+    private var highlightView: UIView?
+    private var tailView: UIView?
+    private var mode: Mode = .bubble
+    private var palette: KeyboardPalette?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isUserInteractionEnabled = false
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.18
+        layer.shadowRadius = 8
+        layer.shadowOffset = CGSize(width: 0, height: 3)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) 未实现") }
+
+    func show(variants: [KeyVariant], selected: Int, mode: Mode, keyFrameInContainer: CGRect, containerSize: CGSize, palette: KeyboardPalette) {
+        self.mode = mode
+        self.palette = palette
+        labels.forEach { $0.removeFromSuperview() }
+        labels.removeAll()
+        highlightView?.removeFromSuperview()
+        highlightView = nil
+
+        let safeSelected = min(max(selected, 0), max(0, variants.count - 1))
+        if mode == .bubble {
+            let label = variantLabel(variants.indices.contains(safeSelected) ? variants[safeSelected].label : "", large: true)
+            addSubview(label)
+            labels.append(label)
+            let width: CGFloat = max(52, min(84, keyFrameInContainer.width * 1.06))
+            let height: CGFloat = 76
+            let centerX = min(max(keyFrameInContainer.midX, width / 2 + 4), max(width / 2 + 4, containerSize.width - width / 2 - 4))
+            let frame = CGRect(x: centerX - width / 2, y: keyFrameInContainer.minY - height + 6, width: width, height: height)
+            self.frame = frame
+            label.frame = bounds.insetBy(dx: 4, dy: 6)
+            layer.cornerRadius = min(width, height) * 0.32
+            layer.cornerCurve = .continuous
+            backgroundColor = .white
+        } else {
+            let count = max(1, variants.count)
+            let cellWidth: CGFloat = 46
+            let width = CGFloat(count) * cellWidth + 14
+            let height: CGFloat = 62
+            let centerX = min(max(keyFrameInContainer.midX, width / 2 + 4), max(width / 2 + 4, containerSize.width - width / 2 - 4))
+            let frame = CGRect(x: centerX - width / 2, y: keyFrameInContainer.minY - height + 4, width: width, height: height)
+            self.frame = frame
+            layer.cornerRadius = 14
+            layer.cornerCurve = .continuous
+            backgroundColor = .white
+
+            let highlight = UIView()
+            highlight.backgroundColor = palette.accent == UIColor.clear ? UIColor(red: 0.204, green: 0.471, blue: 0.965, alpha: 1) : Self.variantHighlightColor
+            highlight.layer.cornerRadius = 9
+            highlight.layer.cornerCurve = .continuous
+            highlight.frame = CGRect(x: 7 + CGFloat(safeSelected) * cellWidth + 4, y: 7, width: cellWidth - 8, height: height - 14)
+            addSubview(highlight)
+            highlightView = highlight
+
+            for (index, variant) in variants.enumerated() {
+                let isSelected = index == safeSelected
+                let label = variantLabel(variant.label, large: false)
+                label.textColor = isSelected ? .white : UIColor(white: 0.12, alpha: 1)
+                label.font = .systemFont(ofSize: 24, weight: isSelected ? .semibold : .regular)
+                label.frame = CGRect(x: 7 + CGFloat(index) * cellWidth + 4, y: 7, width: cellWidth - 8, height: height - 14)
+                addSubview(label)
+                labels.append(label)
+            }
+        }
+    }
+
+    /// 参考图中间上划符号的蓝色高亮（#3478F6）。
+    static let variantHighlightColor = UIColor(red: 0.204, green: 0.471, blue: 0.965, alpha: 1)
+
+    private func variantLabel(_ text: String, large: Bool) -> UILabel {
+        let label = UILabel()
+        label.text = text
+        label.textAlignment = .center
+        label.adjustsFontSizeToFitWidth = true
+        label.minimumScaleFactor = 0.5
+        label.textColor = UIColor(white: 0.1, alpha: 1)
+        label.font = .systemFont(ofSize: large ? 36 : 24, weight: large ? .semibold : .regular)
+        return label
+    }
+}
+
 /// 自绘键帽：圆角、轻阴影、按压缩放/变色反馈；支持退格长按连发与字母键上划输入次要符号。
+/// 上划：先显示白色胶囊气泡（内容为待输入字符），继续长按 0.5s 切换为多格可选面板，左右滑动切换选中项，松手提交选中内容。
 /// 图标使用 SF Symbols（缺失时退回文字）。
 final class KeyCapView: UIView {
     private(set) var spec: KeySpec
@@ -11,8 +106,10 @@ final class KeyCapView: UIView {
     var onTap: ((KeySpec) -> Void)?
     /// 长按连发（仅退格）。
     var onRepeat: ((KeySpec) -> Void)?
-    /// 上划触发次要动作（字母键顶部的数字/符号）。
+    /// 上划触发次要动作（字母键顶部的数字/符号，或长按面板选中项）。
     var onSecondaryAction: ((KeySpec, KeyboardKeyAction) -> Void)?
+    /// 空格横向滑动：每累计 step 点位移回调一次（正数向右/后，负数向左/前）。
+    var onHorizontalSlide: ((Int) -> Void)?
 
     private let titleLabel = UILabel()
     private let secondaryLabel = UILabel()
@@ -27,9 +124,20 @@ final class KeyCapView: UIView {
     private var didSwipeUp = false
     private var touchStartPoint: CGPoint = .zero
     private var repeatTimer: Timer?
+    private var longPressTimer: Timer?
+
+    // 上滑气泡 / 面板状态
+    private var popupView: KeyPopupView?
+    private var popupMode: KeyPopupView.Mode = .bubble
+    private var popupVariants: [KeyVariant] = []
+    private var popupSelected = 0
+    private var popupAnchorX: CGFloat = 0
+    private var slideTracker = HorizontalSlideTracker()
 
     private static let repeatDelay: TimeInterval = 0.42
     private static let repeatInterval: TimeInterval = 0.085
+    /// 上滑气泡出现后继续长按切换多格面板的时长。
+    static let popupLongPressDelay: TimeInterval = 0.5
 
     init(spec: KeySpec) {
         self.spec = spec
@@ -51,6 +159,7 @@ final class KeyCapView: UIView {
         isAccessibilityElement = true
         accessibilityTraits = .button
         accessibilityLabel = Self.accessibilityText(for: spec)
+        isUserInteractionEnabled = !spec.isDisabled
     }
 
     required init?(coder: NSCoder) {
@@ -59,12 +168,15 @@ final class KeyCapView: UIView {
 
     deinit {
         repeatTimer?.invalidate()
+        longPressTimer?.invalidate()
     }
 
     override func willMove(toSuperview newSuperview: UIView?) {
         super.willMove(toSuperview: newSuperview)
         if newSuperview == nil {
             stopRepeat()
+            stopLongPress()
+            dismissPopup()
             isTracking = false
             didSwipeUp = false
         }
@@ -127,6 +239,7 @@ final class KeyCapView: UIView {
     func updateSpec(_ newSpec: KeySpec) {
         guard newSpec != spec else { return }
         spec = newSpec
+        isUserInteractionEnabled = !newSpec.isDisabled
         configureContent()
         refreshColors()
         accessibilityLabel = Self.accessibilityText(for: newSpec, englishActive: isEnglishActive)
@@ -155,15 +268,27 @@ final class KeyCapView: UIView {
         case .switchToEmoji: base = "表情键盘"
         case .toggleLanguage: base = englishActive ? "中英文切换，当前英文" : "中英文切换，当前中文"
         case .globe: base = "切换输入法"
+        case .nineDigit(let digit): base = "数字键 \(digit)"
+        case .selectSymbolCategory(let index): base = "符号分类 \(KeyboardLayoutCalculator.symbolCategory(at: index).title)"
+        case .symbolPage(let delta): base = delta < 0 ? "上一页符号" : "下一页符号"
+        case .toggleSymbolLock: base = spec.isSelected ? "解锁符号面板" : "锁定符号面板"
         }
+        if spec.isDisabled { return "\(base)，不可用" }
         if let secondary = spec.secondaryLabel, !secondary.isEmpty {
             return "\(base)，上划输入 \(secondary)"
         }
         return base
     }
 
-    /// 计算图标文件名：退格/Shift/地球/数字面板回车优先使用 SF Symbol，其它键使用文字。
+    /// 计算图标文件名：退格/Shift/地球/数字面板回车/符号面板功能键优先使用 SF Symbol，其它键使用文字。
     private func symbolName() -> String? {
+        // 符号面板底行直接以 SF Symbol 名称作为 label（lock.fill / lock.open / chevron.up / chevron.down）。
+        switch spec.label {
+        case "lock.fill", "lock.open", "chevron.up", "chevron.down":
+            return spec.label
+        default:
+            break
+        }
         switch spec.action {
         case .shift: return isShiftActive ? "shift.fill" : "shift"
         case .backspace: return "delete.left"
@@ -239,6 +364,10 @@ final class KeyCapView: UIView {
                 titleLabel.font = .systemFont(ofSize: fontSize * 0.72, weight: .semibold)
             case .switchToEmoji:
                 titleLabel.font = .systemFont(ofSize: fontSize * 0.95)
+            case .nineDigit:
+                titleLabel.font = .systemFont(ofSize: fontSize * 0.72, weight: .medium)
+            case .selectSymbolCategory:
+                titleLabel.font = .systemFont(ofSize: max(11, fontSize * 0.60), weight: spec.isSelected ? .semibold : .medium)
             case .switchToSymbols, .toggleLanguage:
                 titleLabel.font = .systemFont(ofSize: fontSize * 0.62, weight: .medium)
             default:
@@ -251,6 +380,9 @@ final class KeyCapView: UIView {
 
     private func resolvedForeground() -> UIColor {
         guard let palette = palette else { return .label }
+        if spec.isSelected && spec.action == .toggleSymbolLock {
+            return palette.candidateSelectedText
+        }
         if spec.isAccentKey || (spec.action == .shift && isShiftActive) {
             return palette.candidateSelectedText
         }
@@ -259,11 +391,21 @@ final class KeyCapView: UIView {
 
     private func resolvedBackground() -> UIColor {
         guard let palette = palette else { return .systemBackground }
+        if spec.isSelected && spec.action == .toggleSymbolLock {
+            return isPressedState ? palette.accent.withAlphaComponent(0.82) : palette.accent
+        }
         if spec.isAccentKey {
             return isPressedState ? palette.accent.withAlphaComponent(0.82) : palette.accent
         }
         if spec.action == .shift && isShiftActive {
             return isPressedState ? palette.accent.withAlphaComponent(0.82) : palette.accent
+        }
+        if didSwipeUp {
+            // 上划中：键帽呈灰底高亮，突出键面上的上划符号（参考图 `j` → `&` 灰底态）。
+            return palette.keyPressed
+        }
+        if spec.isSelected {
+            return isPressedState ? palette.keyPressed : palette.functionKeyBackground
         }
         if spec.isFunctionKey {
             return isPressedState ? palette.keyPressed : palette.functionKeyBackground
@@ -274,12 +416,22 @@ final class KeyCapView: UIView {
     private func updateSecondaryVisual() {
         let active = didSwipeUp
         secondaryLabel.textColor = active ? (palette?.accent ?? .systemPink) : (palette?.textSecondary ?? .secondaryLabel)
-        titleLabel.alpha = active ? 0.35 : 1.0
-        secondaryLabel.transform = active ? CGAffineTransform(scaleX: 1.12, y: 1.12) : .identity
+        if spec.isSelected, case .selectSymbolCategory = spec.action {
+            titleLabel.textColor = palette?.accent ?? resolvedForeground()
+        }
+        if didSwipeUp {
+            // 上划时主字符弱化，上划符号成为视觉重点。
+            titleLabel.alpha = 0.25
+            secondaryLabel.transform = CGAffineTransform(scaleX: 1.25, y: 1.25)
+        } else {
+            titleLabel.alpha = 1.0
+            secondaryLabel.transform = .identity
+        }
     }
 
     private func refreshColors() {
         backgroundColor = resolvedBackground()
+        alpha = spec.isDisabled ? 0.35 : 1.0
         let fg = resolvedForeground()
         if spec.action != .toggleLanguage {
             titleLabel.textColor = fg
@@ -307,6 +459,70 @@ final class KeyCapView: UIView {
         }
     }
 
+    // MARK: - 上滑气泡 / 长按面板
+
+    private func showPopup(mode: KeyPopupView.Mode, selected: Int) {
+        guard let container = superview, let palette = palette else { return }
+        let variants = popupVariants
+        guard !variants.isEmpty else { return }
+        popupMode = mode
+        popupSelected = min(max(selected, 0), variants.count - 1)
+        let popup: KeyPopupView
+        if let existing = popupView {
+            popup = existing
+        } else {
+            popup = KeyPopupView()
+            container.addSubview(popup)
+            popupView = popup
+        }
+        let keyFrame = container.convert(bounds, from: self)
+        popup.show(
+            variants: variants, selected: popupSelected, mode: mode,
+            keyFrameInContainer: keyFrame, containerSize: container.bounds.size, palette: palette
+        )
+        if mode == .bubble { container.bringSubviewToFront(popup) } else { container.bringSubviewToFront(popup) }
+    }
+
+    private func dismissPopup() {
+        popupView?.removeFromSuperview()
+        popupView = nil
+    }
+
+    private func scheduleLongPress() {
+        stopLongPress()
+        let timer = Timer(timeInterval: Self.popupLongPressDelay, repeats: false) { [weak self] _ in
+            guard let self = self, self.isTracking, self.didSwipeUp else { return }
+            self.popupMode = .panel
+            let preferred = self.popupVariants.firstIndex(where: { $0.action != nil && $0.label == (self.spec.secondaryLabel ?? "") }) ?? 0
+            self.showPopup(mode: .panel, selected: preferred)
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        longPressTimer = timer
+    }
+
+    private func stopLongPress() {
+        longPressTimer?.invalidate()
+        longPressTimer = nil
+    }
+
+    /// 诊断/截图用：直接展示上滑气泡或长按三格面板（不依赖真实触摸序列）。
+    func showPopupForDiagnostics(mode: KeyPopupView.Mode) {
+        popupVariants = KeyboardLayoutCalculator.keyVariants(for: spec)
+        guard !popupVariants.isEmpty else { return }
+        didSwipeUp = true
+        refreshColors()
+        popupAnchorX = 0
+        let preferred = popupVariants.firstIndex(where: { $0.action != nil && $0.label == (spec.secondaryLabel ?? "") }) ?? 0
+        showPopup(mode: mode, selected: preferred)
+    }
+
+    func dismissPopupForDiagnostics() {
+        didSwipeUp = false
+        stopLongPress()
+        dismissPopup()
+        refreshColors()
+    }
+
     // MARK: - 触摸处理
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -322,6 +538,9 @@ final class KeyCapView: UIView {
             fireTap()
             scheduleRepeat()
         }
+        if spec.action == .space, let touch = touches.first {
+            slideTracker.begin(at: touch.location(in: superview ?? self).x)
+        }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -329,12 +548,35 @@ final class KeyCapView: UIView {
         let point = touch.location(in: self)
         let dy = point.y - touchStartPoint.y
         let dx = point.x - touchStartPoint.x
+        if spec.action == .space, let container = superview {
+            let steps = slideTracker.consume(x: touch.location(in: container).x)
+            if steps != 0 { onHorizontalSlide?(steps) }
+        }
         if spec.secondaryAction != nil {
             let threshold = max(8, bounds.height * 0.26)
-            let swiped = dy <= -threshold && abs(dy) >= abs(dx) * 0.75
-            if swiped != didSwipeUp {
-                didSwipeUp = swiped
-                updateSecondaryVisual()
+            let swiped = didSwipeUp ? true : (dy <= -threshold && abs(dy) >= abs(dx) * 0.75)
+            if swiped && !didSwipeUp {
+                didSwipeUp = true
+                popupVariants = KeyboardLayoutCalculator.keyVariants(for: spec)
+                let preferred = popupVariants.firstIndex(where: { $0.action != nil && $0.label == (spec.secondaryLabel ?? "") }) ?? 0
+                popupSelected = preferred
+                popupAnchorX = point.x
+                refreshColors()
+                showPopup(mode: .bubble, selected: preferred)
+                scheduleLongPress()
+            } else if didSwipeUp {
+                // 气泡 / 面板内左右滑动切换选中项。
+                let stepWidth: CGFloat = popupMode == .panel ? 46 : 34
+                let delta = point.x - popupAnchorX
+                if abs(delta) >= stepWidth, !popupVariants.isEmpty {
+                    let shift = Int((delta / stepWidth).rounded(.towardZero))
+                    let next = min(max(popupSelected + shift, 0), popupVariants.count - 1)
+                    if next != popupSelected {
+                        popupSelected = next
+                        popupAnchorX += CGFloat(shift) * stepWidth
+                        showPopup(mode: popupMode, selected: popupSelected)
+                    }
+                }
             }
         }
         // 上划识别后不再按越界取消；未上划时保持原有宽容的越界取消逻辑。
@@ -347,12 +589,24 @@ final class KeyCapView: UIView {
         guard isTracking else { return }
         isTracking = false
         stopRepeat()
+        stopLongPress()
         let swiped = didSwipeUp
         didSwipeUp = false
         setPressed(false)
-        if swiped, let action = spec.secondaryAction {
-            updateSecondaryVisual()
-            onSecondaryAction?(spec, action)
+        slideTracker.reset()
+        if swiped {
+            let variants = popupVariants
+            let chosen = variants.indices.contains(popupSelected) ? variants[popupSelected] : nil
+            dismissPopup()
+            refreshColors()
+            if let chosen = chosen, let action = chosen.action {
+                onSecondaryAction?(spec, action)
+            } else if chosen != nil {
+                // 选中小写主字符：按普通点击处理。
+                if !didFireTap { fireTap() }
+            } else if let action = spec.secondaryAction {
+                onSecondaryAction?(spec, action)
+            }
         } else if !didFireTap {
             fireTap()
         }
@@ -366,7 +620,10 @@ final class KeyCapView: UIView {
         guard isTracking else { return }
         isTracking = false
         stopRepeat()
+        stopLongPress()
         didSwipeUp = false
+        dismissPopup()
+        slideTracker.reset()
         setPressed(false)
     }
 

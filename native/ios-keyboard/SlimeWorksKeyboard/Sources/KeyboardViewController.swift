@@ -18,6 +18,8 @@ final class KeyboardViewController: UIInputViewController {
     private var isReduceMotion = false
     private var hasFullAccessFlag = false
     private var isEnglishMode = false
+    /// 从哪个输入面板进入符号/数字/Emoji 浮层（用于返回时回到九宫格或字母键盘）。
+    private var basePanel: KeyboardPanel = .letters
     private var dictTag = "builtin"
     private var displayedCandidates: [Candidate] = []
     private var contextText: String = ""
@@ -142,6 +144,7 @@ final class KeyboardViewController: UIInputViewController {
         keyboardView.onCandidateSelected = { [weak self] index in self?.selectCandidate(at: index) }
         keyboardView.onExpandCandidates = { [weak self] in self?.showCandidatesSheet() }
         keyboardView.onStatusTap = { [weak self] in self?.handleStatusTap() }
+        keyboardView.onCursorMove = { [weak self] steps in self?.moveCursor(by: steps) }
     }
 
     /// 读取共享容器（只读）并初始化主题、吉祥物、词库与个人词频；任何缺失/损坏都回退默认值。
@@ -221,6 +224,10 @@ final class KeyboardViewController: UIInputViewController {
         case .symbol(let symbol):
             commitCompositionIfNeeded()
             insertDirect(symbol)
+            // 符号面板输入后：未锁定时自动返回来源面板（字母 / 九宫格）。
+            if keyboardView.panel == .symbols && !keyboardView.symbolLocked {
+                returnToBasePanel()
+            }
         case .emoji(let emoji):
             commitCompositionIfNeeded()
             insertDirect(emoji)
@@ -233,18 +240,70 @@ final class KeyboardViewController: UIInputViewController {
         case .returnKey:
             handleReturn()
         case .switchToNumbers:
+            if keyboardView.panel != .numbers { basePanel = currentBasePanel() }
             keyboardView.setPanel(.numbers)
         case .switchToLetters:
-            keyboardView.setPanel(.letters)
+            if keyboardView.panel == .symbols || keyboardView.panel == .numbers || keyboardView.panel == .emoji {
+                returnToBasePanel()
+            } else {
+                keyboardView.setPanel(.letters)
+            }
         case .switchToSymbols:
-            keyboardView.setPanel(.symbols)
+            if keyboardView.panel != .symbols {
+                if keyboardView.panel != .numbers && keyboardView.panel != .emoji { basePanel = currentBasePanel() }
+                keyboardView.setPanel(.symbols)
+            }
         case .switchToEmoji:
-            keyboardView.setPanel(keyboardView.panel == .emoji ? .letters : .emoji)
+            if keyboardView.panel == .emoji {
+                returnToBasePanel()
+            } else {
+                if keyboardView.panel != .numbers && keyboardView.panel != .symbols { basePanel = currentBasePanel() }
+                keyboardView.setPanel(.emoji)
+            }
         case .toggleLanguage:
             toggleLanguageMode()
         case .globe:
             advanceToNextInputMode()
+        case .nineDigit(let digit):
+            if isEnglishMode { toggleLanguageMode() }
+            if engine.appendNineDigit(digit) {
+                refreshCandidateBar()
+            }
+        case .selectSymbolCategory(let index):
+            keyboardView.setSymbolPanel(category: index, page: 0, locked: keyboardView.symbolLocked)
+        case .symbolPage(let delta):
+            keyboardView.setSymbolPanel(
+                category: keyboardView.symbolCategory,
+                page: keyboardView.symbolPage + delta,
+                locked: keyboardView.symbolLocked
+            )
+        case .toggleSymbolLock:
+            keyboardView.setSymbolPanel(
+                category: keyboardView.symbolCategory,
+                page: keyboardView.symbolPage,
+                locked: !keyboardView.symbolLocked
+            )
+            keyboardView.showToast(keyboardView.symbolLocked ? "符号面板已锁定" : "符号面板已解锁")
         }
+    }
+
+    /// 当前主输入面板（字母或九宫格）。
+    private func currentBasePanel() -> KeyboardPanel {
+        engine.isNineKeyMode ? .nineKey : .letters
+    }
+
+    /// 从符号/数字/Emoji 浮层返回主输入面板，并清理浮层占用状态。
+    private func returnToBasePanel() {
+        let target: KeyboardPanel = basePanel == .nineKey ? .nineKey : .letters
+        keyboardView.setPanel(target)
+        if target == .letters && engine.preedit.isEmpty { refreshCandidateBar() }
+    }
+
+    /// 空格横向滑动：按字符数移动光标。
+    private func moveCursor(by steps: Int) {
+        guard steps != 0, textDocumentProxy.hasText else { return }
+        textDocumentProxy.adjustTextPosition(byCharacterOffset: steps)
+        refreshContextFromProxy()
     }
 
     /// 中英文切换：切到英文前先提交当前拼音组合串；切回中文后恢复拼音输入。
@@ -255,8 +314,12 @@ final class KeyboardViewController: UIInputViewController {
         isEnglishMode.toggle()
         keyboardView.setEnglishMode(isEnglishMode)
         keyboardView.showToast(isEnglishMode ? "英文模式" : "中文模式")
+        if keyboardView.panel == .symbols { dashboardResetSymbolPanelIfNeeded() }
         refreshCandidateBar()
     }
+
+    /// 中英文切换后符号面板分类保持不变（符号面板本身包含中/英两类），无需重置。
+    private func dashboardResetSymbolPanelIfNeeded() {}
 
     private func handleBackspace() {
         if engine.backspace() {
@@ -280,9 +343,12 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
+    /// 回车：有组合串时直接上屏原始拼音（不选首候选）；无组合串时换行。
     private func handleReturn() {
         if !engine.preedit.isEmpty {
-            commitFirstCandidate()
+            let raw = engine.commitRawPreedit()
+            keyboardView.notifyCompositionCleared()
+            insertDirect(raw)
             return
         }
         insertDirect("\n")
@@ -339,7 +405,7 @@ final class KeyboardViewController: UIInputViewController {
         let ctx = contextText.isEmpty ? String((textDocumentProxy.documentContextBeforeInput ?? "").suffix(40)) : contextText
         let preedit = engine.preedit
         var state = CandidateBarState()
-        state.preedit = preedit
+        state.preedit = engine.preeditDisplay
         if preedit.isEmpty {
             // 无组合串：展示下一词联想候选；无联想时显示一行占位或权限引导。
             let predictions = engine.predictCandidates(preedit: "", context: ctx)
@@ -357,7 +423,7 @@ final class KeyboardViewController: UIInputViewController {
             state.candidates = candidates
             state.isPrediction = false
             if candidates.isEmpty {
-                state.placeholder = "无候选，按空格输入原文"
+                state.placeholder = "无候选，按空格输入首候选 / 回车输入原文"
                 state.placeholderIsHint = false
             }
         }
@@ -423,13 +489,48 @@ final class KeyboardViewController: UIInputViewController {
         case .mascot:
             toggleMascot()
         case .layout:
-            presentMessage(KeyboardSheetBuilder.message(
-                title: "布局",
-                message: "当前布局：标准 QWERTY 全拼（竖屏 / 横屏自适应）；字母键上划输入数字与符号，空格右侧为「中/英」切换；含符号、数字小键盘与 Emoji 面板。\n\n九宫格、双拼、滑动选词为 P1，尚未接入。"
-            ))
+            showLayoutSheet()
         case .clipboard:
             showClipboardSheet()
         }
+    }
+
+    /// 布局选择：标准全拼 / 九宫格 / 双拼（小鹤 / 自然码 / 微软）。
+    private func showLayoutSheet() {
+        let current = engine.isNineKeyMode ? "ninekey" : engine.schema.rawValue
+        func mark(_ id: String) -> String { current == id ? " · 当前" : "" }
+        let rows: [SheetRow] = [
+            SheetRow(id: "layout:quanpin", title: "标准全拼 QWERTY" + mark("quanpin"), subtitle: "字母键上划输入数字与中/英文符号，空格横向滑动移动光标", symbolName: "keyboard", enabled: true),
+            SheetRow(id: "layout:ninekey", title: "九宫格 T9" + mark("ninekey"), subtitle: "2-9 数字键按 T9 映射出拼音候选", symbolName: "square.grid.3x3", enabled: true),
+            SheetRow(id: "layout:xiaohe", title: "小鹤双拼" + mark("xiaohe"), subtitle: "双拼方案：zh→v，ch→i，sh→u", symbolName: "character", enabled: true),
+            SheetRow(id: "layout:ziranma", title: "自然码双拼" + mark("ziranma"), subtitle: "双拼方案：自然码键位", symbolName: "character", enabled: true),
+            SheetRow(id: "layout:microsoft", title: "微软双拼" + mark("microsoft"), subtitle: "双拼方案：微软键位", symbolName: "character", enabled: true),
+        ]
+        let content = SheetContent(title: "键盘布局", notice: "选择后立即生效（本次会话）", rows: rows, emptyText: nil, footer: "九宫格与双拼候选均由本地离线词库驱动。")
+        keyboardView.showSheet(content, onSelect: { [weak self] rowId in
+            self?.applyLayoutRow(rowId)
+        })
+    }
+
+    private func applyLayoutRow(_ rowId: String) {
+        guard rowId.hasPrefix("layout:") else { return }
+        let id = String(rowId.dropFirst("layout:".count))
+        engine.clearComposition()
+        if id == "ninekey" {
+            engine.setNineKeyMode(true)
+            engine.schema = .quanpin
+            basePanel = .nineKey
+            keyboardView.setPanel(.nineKey)
+            keyboardView.showToast("九宫格 T9")
+        } else if let schema = PinyinSchema(rawValue: id) {
+            engine.setNineKeyMode(false)
+            engine.schema = schema
+            basePanel = .letters
+            keyboardView.setPanel(.letters)
+            keyboardView.showToast("布局：\(schema.displayName)")
+        }
+        keyboardView.notifyCompositionCleared()
+        refreshCandidateBar()
     }
 
     /// 会话内切换主题（slime_works ↔ black_cat_pink），不写共享容器。
