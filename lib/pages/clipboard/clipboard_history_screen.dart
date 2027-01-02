@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
-import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
@@ -20,6 +19,8 @@ import 'package:slime_works/core/viewmodels/base_page.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/app_chips.dart';
 import 'package:slime_works/core/widgets/empty_state.dart';
+import 'package:slime_works/pages/clipboard/clipboard_preview_banner.dart';
+import 'package:slime_works/pages/clipboard/clipboard_search_bar.dart';
 import 'package:slime_works/view_models/clipboard/clipboard_history_viewmodel.dart';
 
 /// 剪切板历史页：展示当前节点的加密历史元数据（含删除墓碑），
@@ -153,7 +154,20 @@ class _ClipboardHistoryScreenState
                         _buildErrorCard(context, viewModel.loadError.value!),
                       ],
                       SizedBox(height: m.kSpace12),
-                      _buildSearchBar(context),
+                      ClipboardSearchBar(
+                        controller: _searchController,
+                        activeCount: viewModel.entries
+                            .where((entry) => !entry.deleted)
+                            .length,
+                        favoriteCount: _favorites.ids.length,
+                        filteredCount: _visibleEntries().length,
+                        query: _query,
+                        showFavoritesOnly: _showFavoritesOnly,
+                        onChanged: (value) => setState(() => _query = value),
+                        onToggleFavorites: () => setState(
+                          () => _showFavoritesOnly = !_showFavoritesOnly,
+                        ),
+                      ),
                       SizedBox(height: m.kSpace12),
                       ..._buildHistorySlivers(context),
                     ],
@@ -163,73 +177,6 @@ class _ClipboardHistoryScreenState
             ),
           );
         },
-      ),
-    );
-  }
-
-  Widget _buildSearchBar(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    final activeCount = viewModel.entries
-        .where((entry) => !entry.deleted)
-        .length;
-    final favoriteCount = _favorites.ids.length;
-    return AppCard(
-      hoverable: false,
-      fullWidth: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  key: const ValueKey('clipboard-search-field'),
-                  controller: _searchController,
-                  onChanged: (value) => setState(() => _query = value),
-                  decoration: InputDecoration(
-                    hintText: '搜索历史（ID / 设备 / 类型 / 已解密文本）',
-                    prefixIcon: Padding(
-                      padding: EdgeInsets.all(m.kSpace10),
-                      child: DrawIcon(
-                        StrokeIcons.search,
-                        size: m.iconSize16,
-                        color: s.textTertiary,
-                      ),
-                    ),
-                    isDense: true,
-                  ),
-                ),
-              ),
-              SizedBox(width: m.kSpace8),
-              AnimatedButton(
-                key: const ValueKey('clipboard-favorites-filter'),
-                label: _showFavoritesOnly
-                    ? '仅收藏 · 开（$favoriteCount）'
-                    : '仅收藏（$favoriteCount）',
-                icon: _showFavoritesOnly
-                    ? StrokeIcons.star
-                    : StrokeIcons.starBorder,
-                variant: _showFavoritesOnly
-                    ? AnimatedButtonVariant.primary
-                    : AnimatedButtonVariant.secondary,
-                onTap: () =>
-                    setState(() => _showFavoritesOnly = !_showFavoritesOnly),
-              ),
-            ],
-          ),
-          SizedBox(height: m.kSpace6),
-          Text(
-            '共 $activeCount 条可用${_query.trim().isEmpty ? '' : ' · 当前筛选 ${_visibleEntries().length} 条'}'
-            '${favoriteCount > 0 ? ' · 本地收藏 $favoriteCount 条' : ''}（收藏仅保存在本机，不同步到节点）',
-            style: AppTextStyles.role(
-              context,
-              fontSize: m.fontSize12,
-              color: s.textTertiary,
-              height: 1.5,
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -604,7 +551,7 @@ class _ClipboardHistoryScreenState
               ),
             if (previewError != null) ...[
               SizedBox(height: m.kSpace10),
-              _PreviewBanner(
+              ClipboardPreviewBanner(
                 key: ValueKey('clipboard-preview-error-$id'),
                 text: previewError,
                 color: s.danger.color,
@@ -706,7 +653,7 @@ class _ClipboardHistoryScreenState
         ),
       );
     }
-    return _PreviewBanner(
+    return ClipboardPreviewBanner(
       text: '不支持的预览类型：${entry.kind}',
       color: s.warning.color,
       background: s.warning.container,
@@ -810,58 +757,5 @@ class _ClipboardHistoryScreenState
     final normalized = hash.trim();
     if (normalized.length <= 16) return normalized;
     return '${normalized.substring(0, 16)}…';
-  }
-}
-
-/// 预览区提示条（解码失败 / 不支持的类型）。
-class _PreviewBanner extends StatelessWidget {
-  const _PreviewBanner({
-    super.key,
-    required this.text,
-    required this.color,
-    required this.background,
-    required this.border,
-    required this.icon,
-  });
-
-  final String text;
-  final Color color;
-  final Color background;
-  final Color border;
-  final StrokeIcon icon;
-
-  @override
-  Widget build(BuildContext context) {
-    final m = AppTheme.metrics;
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.symmetric(
-        horizontal: m.kSpace10,
-        vertical: m.kSpace8,
-      ),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: m.radius8,
-        border: Border.all(color: border, width: m.strokeHairline),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          DrawIcon(icon, size: m.iconSize16, color: color),
-          SizedBox(width: m.kSpace8),
-          Expanded(
-            child: Text(
-              text,
-              style: AppTextStyles.role(
-                context,
-                fontSize: m.fontSize12,
-                color: color,
-                height: 1.5,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }
