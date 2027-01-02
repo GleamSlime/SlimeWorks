@@ -61,6 +61,9 @@ class _FakeBridge implements ClipboardPlatformBridge {
     writtenImages.add(Uint8List.fromList(bytes));
     return ++changeCount;
   }
+
+  @override
+  Future<bool> writeRichText(String text, String html) async => false;
 }
 
 void main() {

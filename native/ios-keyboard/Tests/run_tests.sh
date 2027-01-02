@@ -13,6 +13,7 @@ xcrun swiftc -O -swift-version 5 \
   "$ROOT/SlimeWorksKeyboard/Sources/PinyinEngine.swift" \
   "$ROOT/SlimeWorksKeyboard/Sources/MascotStateMachine.swift" \
   "$ROOT/SlimeWorksKeyboard/Sources/KeyboardLayout.swift" \
+  "$ROOT/SlimeWorksKeyboard/Sources/LLMCorrection.swift" \
   "$ROOT/Tests/main.swift" \
   -o "$OUT/run_tests"
 

@@ -14,9 +14,23 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "F29D69A4639DF688C84E9886"
+               BlueprintIdentifier = "32C42FE47DC072D549DB7052"
                BuildableName = "SlimeWorksKeyboardHarness.app"
                BlueprintName = "SlimeWorksKeyboardHarness"
+               ReferencedContainer = "container:SlimeWorksKeyboard.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "YES"
+            buildForProfiling = "YES"
+            buildForArchiving = "YES"
+            buildForAnalyzing = "YES">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "41F8CE3C43A4C85FB4BAEFAD"
+               BuildableName = "SlimeWorksShare.appex"
+               BlueprintName = "SlimeWorksShare"
                ReferencedContainer = "container:SlimeWorksKeyboard.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
@@ -30,7 +44,7 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "F29D69A4639DF688C84E9886"
+            BlueprintIdentifier = "32C42FE47DC072D549DB7052"
             BuildableName = "SlimeWorksKeyboardHarness.app"
             BlueprintName = "SlimeWorksKeyboardHarness"
             ReferencedContainer = "container:SlimeWorksKeyboard.xcodeproj">
@@ -53,7 +67,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "F29D69A4639DF688C84E9886"
+            BlueprintIdentifier = "32C42FE47DC072D549DB7052"
             BuildableName = "SlimeWorksKeyboardHarness.app"
             BlueprintName = "SlimeWorksKeyboardHarness"
             ReferencedContainer = "container:SlimeWorksKeyboard.xcodeproj">
@@ -70,7 +84,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "F29D69A4639DF688C84E9886"
+            BlueprintIdentifier = "32C42FE47DC072D549DB7052"
             BuildableName = "SlimeWorksKeyboardHarness.app"
             BlueprintName = "SlimeWorksKeyboardHarness"
             ReferencedContainer = "container:SlimeWorksKeyboard.xcodeproj">

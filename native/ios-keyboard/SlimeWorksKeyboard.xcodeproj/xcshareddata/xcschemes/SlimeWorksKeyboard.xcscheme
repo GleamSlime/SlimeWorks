@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "09E935A5FC6BDCB809CD5563"
+               BlueprintIdentifier = "117A18C37DE849481BC16787"
                BuildableName = "SlimeWorksKeyboard.appex"
                BlueprintName = "SlimeWorksKeyboard"
                ReferencedContainer = "container:SlimeWorksKeyboard.xcodeproj">

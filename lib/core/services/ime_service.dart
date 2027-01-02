@@ -42,6 +42,9 @@ class ImeService extends GetxService {
   static const String prefsNodePredictEnabled = 'ime_node_predict_enabled';
   static const String prefsSkin = 'ime_skin';
   static const String prefsMascotEnabled = 'ime_mascot_enabled';
+  static const String prefsLlmCorrectEnabled = 'ime_llm_correct_enabled';
+  static const String prefsLlmEndpoint = 'ime_llm_endpoint';
+  static const String prefsLlmModel = 'ime_llm_model';
   static const String syncCursorPrefix = 'ime_sync_cursor_';
   static const String syncSummaryPrefix = 'ime_sync_summary_';
 
@@ -81,6 +84,11 @@ class ImeService extends GetxService {
   /// 吉祥物互动开关（默认开启）。
   final RxBool mascotEnabled = true.obs;
 
+  /// 长句纠错（P1，默认关闭）：本地 Ollama / 兼容云拼音网关。
+  final RxBool llmCorrectEnabled = false.obs;
+  final RxString llmEndpoint = ''.obs;
+  final RxString llmModel = ImeSharedConfigContract.defaultLlmModel.obs;
+
   SharedPreferences? _prefs;
   String? _deviceId;
   bool _initialized = false;
@@ -98,6 +106,13 @@ class ImeService extends GetxService {
     nodePredictEnabled.value = _prefs?.getBool(prefsNodePredictEnabled) ?? true;
     skin.value = ImeKeyboardSkin.fromStorage(_prefs?.getString(prefsSkin));
     mascotEnabled.value = _prefs?.getBool(prefsMascotEnabled) ?? true;
+    llmCorrectEnabled.value =
+        _prefs?.getBool(prefsLlmCorrectEnabled) ?? false;
+    llmEndpoint.value = _prefs?.getString(prefsLlmEndpoint) ?? '';
+    final storedModel = _prefs?.getString(prefsLlmModel)?.trim() ?? '';
+    llmModel.value = storedModel.isEmpty
+        ? ImeSharedConfigContract.defaultLlmModel
+        : storedModel;
     _initialized = true;
     // 本地词库指针恢复不阻塞设置页初始化（测试/无 path_provider 环境会静默跳过）。
     unawaited(restoreInstalledDictionary());
@@ -123,6 +138,33 @@ class ImeService extends GetxService {
     mascotEnabled.value = value;
     final prefs = await _preferences;
     await prefs.setBool(prefsMascotEnabled, value);
+    unawaited(refreshSharedSnapshot());
+  }
+
+  /// 保存长句纠错配置（endpoint 去掉末尾 `/`；model 为空时回退默认模型）。
+  Future<void> setLlmCorrection({
+    bool? enabled,
+    String? endpoint,
+    String? model,
+  }) async {
+    if (enabled != null) llmCorrectEnabled.value = enabled;
+    if (endpoint != null) {
+      var trimmed = endpoint.trim();
+      while (trimmed.endsWith('/')) {
+        trimmed = trimmed.substring(0, trimmed.length - 1);
+      }
+      llmEndpoint.value = trimmed;
+    }
+    if (model != null) {
+      final trimmed = model.trim();
+      llmModel.value = trimmed.isEmpty
+          ? ImeSharedConfigContract.defaultLlmModel
+          : trimmed;
+    }
+    final prefs = await _preferences;
+    await prefs.setBool(prefsLlmCorrectEnabled, llmCorrectEnabled.value);
+    await prefs.setString(prefsLlmEndpoint, llmEndpoint.value);
+    await prefs.setString(prefsLlmModel, llmModel.value);
     unawaited(refreshSharedSnapshot());
   }
 
@@ -466,6 +508,10 @@ class ImeService extends GetxService {
       clipboardRetentionDays: (prefs?.getInt('clipboard_retention_days') ?? 7)
           .clamp(1, 365),
       updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+      llmCorrectEnabled: llmCorrectEnabled.value,
+      llmEndpoint: llmEndpoint.value,
+      llmModel: llmModel.value,
+      llmTimeoutMs: ImeSharedConfigContract.defaultLlmTimeoutMs,
     );
   }
 

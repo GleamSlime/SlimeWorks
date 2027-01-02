@@ -42,6 +42,9 @@ abstract class ClipboardPlatformBridge {
 
   /// 写入系统剪切板图片，返回写入后的 changeCount。
   Future<int?> writeImage(Uint8List bytes, {String mime = 'image/png'});
+
+  /// 写入富文本（HTML + 纯文本回退）；原生不支持时返回 false，由调用方降级为纯文本。
+  Future<bool> writeRichText(String text, String html) async => false;
 }
 
 /// 默认 MethodChannel 实现：通道名 `slime_works/clipboard`。
@@ -117,6 +120,21 @@ class MethodChannelClipboardBridge implements ClipboardPlatformBridge {
       );
     } on MissingPluginException {
       return null;
+    }
+  }
+
+  @override
+  Future<bool> writeRichText(String text, String html) async {
+    try {
+      final change = await _channel.invokeMethod<int>(
+        'writeClipboardRichText',
+        <String, dynamic>{'text': text, 'html': html},
+      );
+      return change != null;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
     }
   }
 }

@@ -350,3 +350,140 @@ extension _ImeSettingsTabMoreCards on _ImeSettingsTabState {
     );
   }
 }
+
+
+/// 长句纠错（P1）：本地 Ollama `/api/generate` 或兼容云拼音网关。
+///
+/// 仅当开启且填写服务器地址时，输入法才会在本地组词之外追加一条整句纠错候选；
+/// 配置通过 `ime_config.json` 共享给键盘扩展（只存地址与模型名，不含密钥）。
+class LlmCorrectionCard extends StatefulWidget {
+  const LlmCorrectionCard({super.key});
+
+  @override
+  State<LlmCorrectionCard> createState() => _LlmCorrectionCardState();
+}
+
+class _LlmCorrectionCardState extends State<LlmCorrectionCard> {
+  late final ImeService _ime;
+  late final TextEditingController _endpoint;
+  late final TextEditingController _model;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ime = getIt<ImeService>();
+    _endpoint = TextEditingController(text: _ime.llmEndpoint.value);
+    _model = TextEditingController(text: _ime.llmModel.value);
+  }
+
+  @override
+  void dispose() {
+    _endpoint.dispose();
+    _model.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    final endpoint = _endpoint.text.trim();
+    if (_ime.llmCorrectEnabled.value && !_isValidEndpoint(endpoint)) {
+      AppFeedback.warning('请填写合法地址', body: '例如 http://127.0.0.1:11434（仅支持 http/https）');
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await _ime.setLlmCorrection(
+        enabled: _ime.llmCorrectEnabled.value,
+        endpoint: endpoint,
+        model: _model.text,
+      );
+      if (mounted) {
+        AppFeedback.success('已保存长句纠错配置', body: endpoint.isEmpty ? '未填写地址时不会发起请求' : endpoint);
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  static bool _isValidEndpoint(String raw) {
+    final uri = Uri.tryParse(raw);
+    return uri != null && (uri.scheme == 'http' || uri.scheme == 'https') && uri.host.isNotEmpty;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionBadgeTitle('长句纠错', icon: StrokeIcons.tune),
+        SizedBox(height: m.kSpace12),
+        AppCard(
+          hoverable: false,
+          fullWidth: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Obx(
+                () => Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Ollama / 云拼音纠错', style: AppTextStyles.rowTitle(context)),
+                          SizedBox(height: m.kSpace2),
+                          Text(
+                            '开启后，长句拼音在本地组词候选之外追加一条整句纠错结果（需开启键盘「允许完全访问」；超时自动忽略，不阻塞输入）。',
+                            style: AppTextStyles.role(
+                              context,
+                              fontSize: m.fontSize12,
+                              color: s.textTertiary,
+                              height: 1.6,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(width: m.kSpace8),
+                    AppSwitch(
+                      key: const ValueKey('llm-correct-enabled'),
+                      value: _ime.llmCorrectEnabled.value,
+                      onChanged: (value) => _ime.setLlmCorrection(enabled: value),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(height: m.kSpace12),
+              AppTextField(
+                key: const ValueKey('llm-correct-endpoint'),
+                controller: _endpoint,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(labelText: '服务地址（http://host:11434）'),
+              ),
+              SizedBox(height: m.kSpace8),
+              AppTextField(
+                key: const ValueKey('llm-correct-model'),
+                controller: _model,
+                decoration: const InputDecoration(labelText: '模型（默认 qwen2.5:7b）'),
+              ),
+              SizedBox(height: m.kSpace12),
+              Align(
+                alignment: Alignment.centerRight,
+                child: AnimatedButton(
+                  label: '保存长句纠错配置',
+                  icon: StrokeIcons.check,
+                  variant: AnimatedButtonVariant.secondary,
+                  loading: _saving,
+                  onTap: _saving ? null : _save,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}

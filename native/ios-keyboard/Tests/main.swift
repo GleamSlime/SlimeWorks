@@ -396,6 +396,12 @@ do {
     check(ImeSharedConfig.parse(data: Data("".utf8)) == nil, "空数据返回 nil")
     let minimal = ImeSharedConfig.parse(data: Data("{\"schema_version\":1,\"node_id\":\"local\"}".utf8))
     check(minimal == ImeSharedConfig.defaults, "仅必填字段时其余回退默认值")
+    check(defaults.llmCorrectEnabled == false && defaults.llmEndpoint.isEmpty && defaults.llmModel == "qwen2.5:7b" && defaults.llmTimeoutMs == 3000, "长句纠错默认关闭且与 Dart 默认对齐")
+    let llmJSON = "{\"schema_version\":1,\"node_id\":\"local\",\"llm_correct_enabled\":true,\"llm_endpoint\":\"http://127.0.0.1:11434\",\"llm_model\":\"  \",\"llm_timeout_ms\":999999}"
+    let llmParsed = ImeSharedConfig.parse(data: Data(llmJSON.utf8))
+    check(llmParsed?.llmCorrectEnabled == true && llmParsed?.llmEndpoint == "http://127.0.0.1:11434", "长句纠错开关与地址解析")
+    check(llmParsed?.llmModel == "qwen2.5:7b", "空白模型名回退默认模型")
+    check(llmParsed?.llmTimeoutMs == 10000, "llm_timeout_ms 超上限钳制到 10000")
 
     // 个人词频快照
     let personalJSON = """
@@ -811,6 +817,121 @@ do {
     check(zeroNumberOut.keys.isEmpty, "零尺寸数字面板不产生键位")
     let zeroSymbolOut = KeyboardLayoutCalculator.layoutForPanel(.symbols, shifted: false, needsGlobe: false, returnLabel: "换行", in: .zero, mascotVisible: true, compactHeight: false)
     check(zeroSymbolOut.keys.isEmpty, "零尺寸符号面板不产生键位")
+}
+
+
+// MARK: - 长句纠错（Ollama / 云拼音）
+
+section("LLMCorrection 请求与输出清洗")
+do {
+    var config = ImeSharedConfig.defaults
+    config.llmCorrectEnabled = true
+    config.llmEndpoint = "http://127.0.0.1:11434/"
+    config.llmModel = "qwen2.5:7b"
+    config.llmTimeoutMs = 2500
+
+    check(LLMCorrection.normalizeEndpoint(" http://127.0.0.1:11434/// ") == "http://127.0.0.1:11434", "规范化地址去空白与末尾斜杠")
+    check(LLMCorrection.normalizeEndpoint("ftp://example.com") == nil, "拒绝非 http/https")
+    check(LLMCorrection.normalizeEndpoint("not a url") == nil, "拒绝非法地址")
+    check(LLMCorrection.normalizeEndpoint("https://api.example.com/v1") == "https://api.example.com/v1", "允许带路径前缀")
+
+    check(LLMCorrection.shouldRequest(config: config, preedit: "zheyangshurumeiwenti"), "开启且有地址时对长句请求纠错")
+    check(LLMCorrection.shouldRequest(config: config, preedit: "nihao") == false, "短于 6 字母不请求")
+    check(LLMCorrection.shouldRequest(config: config, preedit: "zhe'yang'shu") == false, "含分隔符不请求")
+    check(LLMCorrection.shouldRequest(config: config, preedit: "123456") == false, "纯数字不请求")
+    var disabled = config
+    disabled.llmCorrectEnabled = false
+    check(LLMCorrection.shouldRequest(config: disabled, preedit: "zheyangshurumeiwenti") == false, "未开启不请求")
+    var noEndpoint = config
+    noEndpoint.llmEndpoint = ""
+    check(LLMCorrection.shouldRequest(config: noEndpoint, preedit: "zheyangshurumeiwenti") == false, "未配置地址不请求")
+
+    let prompt = LLMCorrection.prompt(pinyin: "zheyangshurumeiwenti", localBest: "这样输入没问题")
+    check(prompt.contains("zheyangshurumeiwenti") && prompt.contains("这样输入没问题"), "提示词包含拼音与本地组词参考")
+    check(!LLMCorrection.prompt(pinyin: "zheyangshuru", localBest: "").contains("参考"), "无本地参考时不拼接参考行")
+
+    if let request = LLMCorrection.makeRequest(config: config, pinyin: "zheyangshurumeiwenti", localBest: "这样输入没问题") {
+        check(request.url?.absoluteString == "http://127.0.0.1:11434/api/generate", "请求 URL 为 <endpoint>/api/generate")
+        check(request.httpMethod == "POST", "POST 请求")
+        check(request.value(forHTTPHeaderField: "Content-Type") == "application/json", "JSON 请求体")
+        check(abs(request.timeoutInterval - 2.5) < 0.001, "超时按配置毫秒换算")
+        let body = (request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:]
+        check(body["model"] as? String == "qwen2.5:7b", "请求体携带模型名")
+        check(body["stream"] as? Bool == false, "非流式请求")
+        check((body["prompt"] as? String)?.contains("zheyangshurumeiwenti") == true, "请求体携带拼音提示词")
+        check((body["system"] as? String)?.contains("中文") == true, "请求体携带系统提示词")
+    } else {
+        check(false, "应能构造纠错请求")
+    }
+
+    let ollama = "{\"response\":\"这样输入没问题\"}".data(using: .utf8)!
+    check(LLMCorrection.parseResponse(data: ollama) == "这样输入没问题", "解析 Ollama response 字段")
+    let openai = "{\"choices\":[{\"message\":{\"content\":\"这样输入没问题\"}}]}".data(using: .utf8)!
+    check(LLMCorrection.parseResponse(data: openai) == "这样输入没问题", "兼容 OpenAI message.content")
+    check(LLMCorrection.parseResponse(data: Data("not json".utf8)) == nil, "非法 JSON 返回 nil")
+    check(LLMCorrection.parseResponse(data: Data("{}".utf8)) == nil, "缺少字段返回 nil")
+
+    check(LLMCorrection.sanitize(output: "  这样输入没问题  \n附带解释", pinyin: "zheyangshurumeiwenti") == "这样输入没问题", "清洗取首行并去空白")
+    check(LLMCorrection.sanitize(output: "答案：这样输入没问题", pinyin: "zy") == "这样输入没问题", "去掉答案前缀")
+    check(LLMCorrection.sanitize(output: "\"这样输入没问题\"", pinyin: "zy") == "这样输入没问题", "去掉引号")
+    check(LLMCorrection.sanitize(output: "zheyangshurumeiwenti", pinyin: "zheyangshurumeiwenti") == nil, "拒绝拼音回显")
+    check(LLMCorrection.sanitize(output: "这样输入 ok", pinyin: "zy") == nil, "拒绝含 ASCII 字母的输出")
+    check(LLMCorrection.sanitize(output: "", pinyin: "zy") == nil, "空输出拒绝")
+    check(LLMCorrection.sanitize(output: String(repeating: "好", count: 60), pinyin: "zy") == nil, "超长输出拒绝")
+    check(LLMCorrection.makeCandidate(output: "这样输入没问题", pinyin: "zheyangshurumeiwenti", localBest: "这样输入没问题") == nil, "与本地最优相同不追加候选")
+    let extra = LLMCorrection.makeCandidate(output: "这样输入没问题", pinyin: "zheyangshurumeiwenti", localBest: "这样收入没问题")
+    check(extra?.text == "这样输入没问题" && extra?.comment == "长句纠错" && extra?.kind == .chinese, "生成带来源注释的纠错候选")
+}
+
+
+// MARK: - 分享扩展快捷同步剪切板
+
+section("ClipboardShareMerger 合并分享文本")
+do {
+    let first = ClipboardShareMerger.merge(existingData: nil, text: "  你好，分享的文字  \n", nowMs: 1700000000000)
+    let firstSnapshot = first.flatMap { ClipboardCacheSnapshot.parse(data: $0) }
+    check(firstSnapshot != nil, "空缓存可写入分享文本")
+    check(firstSnapshot?.entries.count == 1, "写入 1 条")
+    check(firstSnapshot?.entries.first?.text == "你好，分享的文字", "文本去除首尾空白")
+    check(firstSnapshot?.entries.first?.kind == .text && firstSnapshot?.entries.first?.encrypted == false, "条目为可上屏明文")
+    check(firstSnapshot?.entries.first?.isInsertableText == true, "键盘可直接上屏")
+    check(firstSnapshot?.entries.first?.preview.contains("\n") == false, "预览不含换行")
+    check(firstSnapshot?.nodeId == "local", "默认 node_id = local")
+
+    // 与已有缓存合并：新条目在前、旧条目保留、重复文本去重
+    let existingJSON = """
+    {"schema_version":1,"node_id":"node-1","entries":[{"id":"old-1","kind":"text","preview":"旧条目","text":"旧条目","source_device":"Mac","created_at_ms":1699999999000,"size_bytes":9,"encrypted":false}]}
+    """
+    let merged = ClipboardShareMerger.merge(existingData: Data(existingJSON.utf8), text: "新条目", nowMs: 1700000001000, sourceDevice: "iPhone")
+    let mergedSnap = merged.flatMap { ClipboardCacheSnapshot.parse(data: $0) }
+    check(mergedSnap?.entries.count == 2, "合并后 2 条")
+    check(mergedSnap?.entries.first?.text == "新条目" && mergedSnap?.entries.first?.sourceDevice == "iPhone", "新分享条目置顶并带来源")
+    check(mergedSnap?.entries.last?.text == "旧条目", "保留旧条目")
+    check(mergedSnap?.nodeId == "node-1", "保留原 node_id")
+
+    let deduped = ClipboardShareMerger.merge(existingData: merged, text: "新条目", nowMs: 1700000002000)
+    let dedupedSnap = deduped.flatMap { ClipboardCacheSnapshot.parse(data: $0) }
+    check(dedupedSnap?.entries.count == 2, "同文去重不重复追加")
+    check(dedupedSnap?.entries.first?.id == "share-1700000002000", "去重后最新分享置顶")
+
+    // 空文本与超长文本拒绝
+    check(ClipboardShareMerger.merge(existingData: nil, text: "   \n ", nowMs: 1) == nil, "空文本拒绝")
+    check(ClipboardShareMerger.merge(existingData: nil, text: "x", nowMs: 1) != nil, "单字符可写入")
+    let tooLong = String(repeating: "a", count: ClipboardShareMerger.maxTextBytes + 1)
+    check(ClipboardShareMerger.merge(existingData: nil, text: tooLong, nowMs: 1) == nil, "超 256KB 拒绝")
+
+    // 超过 100 条截断
+    var data: Data? = nil
+    for i in 0..<105 {
+        data = ClipboardShareMerger.merge(existingData: data, text: "条目\(i)", nowMs: 1700000000000 + i)
+    }
+    let capped = data.flatMap { ClipboardCacheSnapshot.parse(data: $0) }
+    check(capped?.entries.count == ClipboardCacheSnapshot.maxEntries, "最多保留 100 条")
+    check(capped?.entries.first?.text == "条目104", "最新条目在最前")
+
+    // 损坏的旧缓存可恢复：忽略不可解析内容并重新建立
+    let recovered = ClipboardShareMerger.merge(existingData: Data("not-json".utf8), text: "恢复", nowMs: 42)
+    check(recovered.flatMap { ClipboardCacheSnapshot.parse(data: $0) }?.entries.first?.text == "恢复", "损坏缓存可被覆盖重建")
 }
 
 // MARK: - 汇总

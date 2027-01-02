@@ -22,6 +22,10 @@ final class KeyboardViewController: UIInputViewController {
     private var basePanel: KeyboardPanel = .letters
     private var dictTag = "builtin"
     private var displayedCandidates: [Candidate] = []
+    /// 长句纠错（P1）：异步请求 Ollama / 云拼音网关，结果只对应当前组合串。
+    private let llmService = LLMCorrectionService()
+    private var llmCandidate: Candidate?
+    private var llmPreeditKey = ""
     private var contextText: String = ""
     private var lowMemoryMode = false
     private var lastLayoutSignature = ""
@@ -407,6 +411,9 @@ final class KeyboardViewController: UIInputViewController {
         var state = CandidateBarState()
         state.preedit = engine.preeditDisplay
         if preedit.isEmpty {
+            llmService.cancel()
+            llmCandidate = nil
+            llmPreeditKey = ""
             // 无组合串：展示下一词联想候选；无联想时显示一行占位或权限引导。
             let predictions = engine.predictCandidates(preedit: "", context: ctx)
             displayedCandidates = Array(predictions.prefix(PinyinEngine.maxCandidates))
@@ -419,15 +426,42 @@ final class KeyboardViewController: UIInputViewController {
             }
         } else {
             let candidates = engine.candidates(for: preedit, context: ctx)
-            displayedCandidates = candidates
-            state.candidates = candidates
+            // 长句纠错缓存命中：同一组合串直接复用，否则清空并视条件发起异步请求。
+            let requestKey = preedit + "|" + (candidates.first?.text ?? "")
+            if llmPreeditKey != requestKey {
+                llmCandidate = nil
+                llmPreeditKey = requestKey
+            }
+            var merged = candidates
+            if let extra = llmCandidate, !merged.contains(where: { $0.text == extra.text }) {
+                merged.insert(extra, at: 0)
+            }
+            displayedCandidates = merged
+            state.candidates = merged
             state.isPrediction = false
-            if candidates.isEmpty {
+            if merged.isEmpty {
                 state.placeholder = "无候选，按空格输入首候选 / 回车输入原文"
                 state.placeholderIsHint = false
             }
+            maybeRequestLLMCorrection(preedit: preedit, localBest: candidates.first?.text ?? "")
         }
         keyboardView.candidateBar.render(state)
+    }
+
+    /// 长句纠错：满足条件时异步请求，结果仍对应当前组合串才插入首候选并刷新候选栏。
+    private func maybeRequestLLMCorrection(preedit: String, localBest: String) {
+        guard hasFullAccessFlag, LLMCorrection.shouldRequest(config: sharedConfig, preedit: preedit) else { return }
+        if llmCandidate != nil, llmPreeditKey.hasPrefix(preedit + "|") { return }
+        let expectedKey = preedit + "|" + localBest
+        llmService.correct(config: sharedConfig, pinyin: preedit, localBest: localBest) { [weak self] candidate in
+            guard let self = self, let candidate = candidate else { return }
+            guard self.engine.preedit == preedit, self.llmPreeditKey == expectedKey else { return }
+            self.llmCandidate = candidate
+            if !self.displayedCandidates.contains(where: { $0.text == candidate.text }) {
+                self.displayedCandidates.insert(candidate, at: 0)
+            }
+            self.refreshCandidateBar()
+        }
     }
 
     private func statusPlaceholder() -> (text: String, isHint: Bool) {

@@ -40,24 +40,16 @@
 		<dict>
 			<key>com.gleamslime.works.ime.macos.pinyin</key>
 			<dict>
-				<key>TISInputSourceID</key>
-				<string>com.gleamslime.works.ime.macos.pinyin</string>
-				<key>TISIntendedLanguage</key>
-				<string>zh-Hans</string>
-				<key>TISInputSourceType</key>
-				<string>TISTypeInputMethod</string>
 				<key>tsInputModePrimaryInScriptKey</key>
 				<true/>
 				<key>tsInputModeIsVisibleKey</key>
-				<true/>
-				<key>tsInputModeEnabledKey</key>
 				<true/>
 				<key>tsInputModeDefaultStateKey</key>
 				<true/>
 				<key>tsInputModeCharacterSetKey</key>
 				<integer>25</integer>
 				<key>tsInputModeScriptKey</key>
-				<string>smzsmzsmzsmzsmzsmzsmzsmzsmzsmzsmzsmz</string>
+				<string>smSimpChinese</string>
 				<key>tsInputModeMenuIconFileKey</key>
 				<string>SlimeWorksIME.tiff</string>
 				<key>tsInputModePaletteIconFileKey</key>

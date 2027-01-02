@@ -120,8 +120,50 @@ harness.build_configurations.each do |config|
     'LD_RUNPATH_SEARCH_PATHS' => ['$(inherited)', '@executable_path/Frameworks']
   )
 end
+# 7) iOS 分享扩展（P1）：把分享面板的文本/链接快捷写入 App Group 剪切板缓存，嵌入 Harness 便签应用便于验证
+share = project.new_target(:app_extension, 'SlimeWorksShare', :ios, DEPLOYMENT_TARGET)
+share_group = project.main_group.new_group('ShareExtension', 'ShareExtension')
+share_group.new_reference('Info.plist')
+share_group.new_reference('SlimeWorksShare.entitlements')
+sources_group.children.each do |ref|
+  share.add_file_references([ref]) if ref.path.to_s == 'SharedContracts.swift'
+end
+share_sources_group = project.main_group.new_group('ShareSources', 'ShareExtension')
+share_controller_ref = share_sources_group.new_reference('ShareViewController.swift')
+share.add_file_references([share_controller_ref])
+share.build_configurations.each do |config|
+  config.build_settings.merge!(
+    'PRODUCT_BUNDLE_IDENTIFIER' => "#{BUNDLE_ID}.harness.share",
+    'PRODUCT_NAME' => 'SlimeWorksShare',
+    'PRODUCT_MODULE_NAME' => 'SlimeWorksShare',
+    'INFOPLIST_FILE' => 'ShareExtension/Info.plist',
+    'GENERATE_INFOPLIST_FILE' => 'NO',
+    'CODE_SIGN_ENTITLEMENTS' => 'ShareExtension/SlimeWorksShare.entitlements',
+    'CODE_SIGN_STYLE' => 'Automatic',
+    'DEVELOPMENT_TEAM' => '',
+    'IPHONEOS_DEPLOYMENT_TARGET' => DEPLOYMENT_TARGET,
+    'TARGETED_DEVICE_FAMILY' => '1',
+    'SWIFT_VERSION' => '5.0',
+    'SWIFT_OPTIMIZATION_LEVEL' => config.name == 'Debug' ? '-Onone' : '-O',
+    'MARKETING_VERSION' => '1.0.0',
+    'CURRENT_PROJECT_VERSION' => '1',
+    'APPLICATION_EXTENSION_API_ONLY' => 'YES',
+    'SKIP_INSTALL' => 'YES',
+    'ENABLE_USER_SCRIPT_SANDBOXING' => 'YES'
+  )
+end
+embed_phase = harness.new_copy_files_build_phase('Embed App Extensions')
+embed_phase.dst_subfolder_spec = '13'
+embed_ref = embed_phase.add_file_reference(share.product_reference)
+embed_ref.settings = { 'ATTRIBUTES' => ['RemoveHeadersOnCopy'] }
+harness.add_dependency(share)
+harness.build_configurations.each do |config|
+  config.build_settings['CODE_SIGN_ENTITLEMENTS'] = 'Harness/SlimeHarness.entitlements'
+end
+
 harness_scheme = Xcodeproj::XCScheme.new
 harness_scheme.add_build_target(harness)
+harness_scheme.add_build_target(share)
 harness_scheme.set_launch_target(harness)
 harness_scheme.save_as(PROJECT_PATH, 'SlimeWorksKeyboardHarness', true)
 

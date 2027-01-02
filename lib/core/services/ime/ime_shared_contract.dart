@@ -28,6 +28,12 @@ class ImeSharedConfigContract {
   static const int minClipboardPollMs = 500;
   static const int maxClipboardPollMs = 5000;
 
+  /// 长句纠错（本地 Ollama / 兼容云拼音网关）超时与默认模型。
+  static const int defaultLlmTimeoutMs = 3000;
+  static const int minLlmTimeoutMs = 500;
+  static const int maxLlmTimeoutMs = 10000;
+  static const String defaultLlmModel = 'qwen2.5:7b';
+
   /// 按节点 ID 生成授权码的 Keychain 引用名，保证切换节点后引用互不覆盖。
   static String authRefForNode(String nodeId) => '$authRefPrefix$nodeId';
 }
@@ -79,6 +85,10 @@ class ImeSharedConfig {
     required this.clipboardMaxItems,
     required this.clipboardRetentionDays,
     required this.updatedAtMs,
+    this.llmCorrectEnabled = false,
+    this.llmEndpoint = '',
+    this.llmModel = ImeSharedConfigContract.defaultLlmModel,
+    this.llmTimeoutMs = ImeSharedConfigContract.defaultLlmTimeoutMs,
   });
 
   final ImeNodeMode nodeMode;
@@ -108,6 +118,13 @@ class ImeSharedConfig {
 
   final int updatedAtMs;
 
+  /// 长句纠错（P1）：开启后输入法在本地组词候选之外，向 Ollama `/api/generate`
+  /// 或兼容云拼音网关请求整句纠正；未配置 endpoint / 未开完全访问时自动跳过。
+  final bool llmCorrectEnabled;
+  final String llmEndpoint;
+  final String llmModel;
+  final int llmTimeoutMs;
+
   /// 本机模式固定使用的节点标识。
   static const String localNodeId = 'local';
 
@@ -134,6 +151,10 @@ class ImeSharedConfig {
     clipboardMaxItems: 100,
     clipboardRetentionDays: 7,
     updatedAtMs: nowMs,
+    llmCorrectEnabled: false,
+    llmEndpoint: '',
+    llmModel: ImeSharedConfigContract.defaultLlmModel,
+    llmTimeoutMs: ImeSharedConfigContract.defaultLlmTimeoutMs,
   );
 
   /// 切换节点后旧词库/个人权重不得带入新节点：按节点 ID 判断是否需要重载。
@@ -159,6 +180,10 @@ class ImeSharedConfig {
     int? clipboardMaxItems,
     int? clipboardRetentionDays,
     int? updatedAtMs,
+    bool? llmCorrectEnabled,
+    String? llmEndpoint,
+    String? llmModel,
+    int? llmTimeoutMs,
   }) {
     return ImeSharedConfig(
       nodeMode: nodeMode ?? this.nodeMode,
@@ -180,6 +205,10 @@ class ImeSharedConfig {
       clipboardRetentionDays:
           clipboardRetentionDays ?? this.clipboardRetentionDays,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      llmCorrectEnabled: llmCorrectEnabled ?? this.llmCorrectEnabled,
+      llmEndpoint: llmEndpoint ?? this.llmEndpoint,
+      llmModel: llmModel ?? this.llmModel,
+      llmTimeoutMs: llmTimeoutMs ?? this.llmTimeoutMs,
     );
   }
 
@@ -204,6 +233,10 @@ class ImeSharedConfig {
     'clipboard_max_items': clipboardMaxItems,
     'clipboard_retention_days': clipboardRetentionDays,
     'updated_at_ms': updatedAtMs,
+    'llm_correct_enabled': llmCorrectEnabled,
+    'llm_endpoint': llmEndpoint,
+    'llm_model': llmModel,
+    'llm_timeout_ms': llmTimeoutMs,
   };
 
   String encode() => jsonEncode(toJson());
@@ -262,6 +295,20 @@ class ImeSharedConfig {
         365,
       ),
       updatedAtMs: _int(json['updated_at_ms']),
+      llmCorrectEnabled: _bool(json['llm_correct_enabled'], false),
+      llmEndpoint: _string(json['llm_endpoint']),
+      llmModel: _string(
+        json['llm_model'],
+        ImeSharedConfigContract.defaultLlmModel,
+      ).trim().isEmpty
+          ? ImeSharedConfigContract.defaultLlmModel
+          : _string(json['llm_model']).trim(),
+      llmTimeoutMs: _intInRange(
+        json['llm_timeout_ms'],
+        ImeSharedConfigContract.defaultLlmTimeoutMs,
+        ImeSharedConfigContract.minLlmTimeoutMs,
+        ImeSharedConfigContract.maxLlmTimeoutMs,
+      ),
     );
   }
 

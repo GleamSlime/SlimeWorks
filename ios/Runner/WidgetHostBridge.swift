@@ -482,6 +482,8 @@ final class ClipboardHostBridge: NSObject {
         self.writeText(call.arguments, result: result)
       case "writeClipboardImage":
         self.writeImage(call.arguments, result: result)
+      case "writeClipboardRichText":
+        self.writeRichText(call.arguments, result: result)
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -568,6 +570,28 @@ final class ClipboardHostBridge: NSObject {
     result(pasteboard.changeCount)
     #else
     result(FlutterError(code: "unsupported", message: "当前平台不支持系统剪切板实时写入", details: nil))
+    #endif
+  }
+
+  /// 富文本（HTML + 纯文本回退）写入系统剪切板；仅 macOS 支持，其他平台返回 unsupported。
+  private func writeRichText(_ arguments: Any?, result: FlutterResult) {
+    #if os(macOS)
+    guard let args = arguments as? [String: Any],
+          let html = args["html"] as? String,
+          let text = args["text"] as? String,
+          !html.isEmpty,
+          html.utf8.count <= Self.maxTextBytes,
+          text.utf8.count <= Self.maxTextBytes else {
+      result(FlutterError(code: "invalid_args", message: "剪切板富文本为空或超过上限", details: nil))
+      return
+    }
+    let pasteboard = NSPasteboard.general
+    pasteboard.clearContents()
+    pasteboard.setString(text, forType: .string)
+    pasteboard.setString(html, forType: .html)
+    result(pasteboard.changeCount)
+    #else
+    result(FlutterError(code: "unsupported", message: "当前平台不支持写入富文本剪切板", details: nil))
     #endif
   }
 

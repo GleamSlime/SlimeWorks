@@ -512,6 +512,8 @@ class _ImeSettingsTabState extends State<ImeSettingsTab> {
           _buildPersonalizationCard(context),
           SizedBox(height: m.kSpace16),
           _buildClipboardCard(context),
+          SizedBox(height: m.kSpace16),
+          const LlmCorrectionCard(),
         ];
         final body = twoColumn
             ? Row(

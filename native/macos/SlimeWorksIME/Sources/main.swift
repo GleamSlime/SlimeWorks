@@ -12,6 +12,18 @@ if arguments.contains("--version") {
     print("SlimeWorksIME \(short), librime \(RimeEngine.version)")
     exit(0)
 }
+if let index = arguments.firstIndex(of: "--render-floating-preview"), index + 1 < arguments.count {
+    let path = arguments[index + 1]
+    ThemeManager.shared.reload()
+    let controller = FloatingKeyboardPanelController()
+    let dark = arguments.contains("--dark")
+    let theme = ThemeManager.shared.theme(skinID: "slime_works", isDark: dark)
+    controller.apply(theme: theme)
+    let highlight = arguments.contains("--highlight") ? "fk_letter_j" : nil
+    let ok = controller.renderPreview(to: path, highlightKeyID: highlight)
+    print(ok ? "已输出浮动虚拟键盘预览：\(path)" : "渲染失败")
+    exit(ok ? 0 : 1)
+}
 
 let application = NSApplication.shared
 let appDelegate = AppDelegate()

@@ -29,6 +29,7 @@ enum SelfTest {
         testCandidatePanelRendering()
         testBuiltinFallback()
         testRimeEngine()
+        testFloatingKeyboard()
 
         ImeLogger.shared.flush()
         print("== 结果：\(passed) 项通过，\(failed.count) 项失败 ==")
@@ -198,6 +199,61 @@ enum SelfTest {
         }
         check(opaquePixels > width * height / 2, "候选窗背景绘制", "opaque=\(opaquePixels) 总像素=\(width * height)")
         check(accentPixels > 40, "首候选使用主题强调色（#\(String(format: "%02X%02X%02X", targetR, targetG, targetB))）", "accentPixels=\(accentPixels)")
+    }
+
+    // MARK: - 浮动虚拟键盘（P1）
+
+    private static func testFloatingKeyboard() {
+        print("-- 浮动虚拟键盘 --")
+        let rows = FloatingKeyboardModel.rows(shifted: false)
+        check(rows.count == 4, "浮动键盘 4 行")
+        check(rows[0].count == 10 && rows[1].count == 9 && rows[2].count == 9, "浮动键盘字母行 10/9/9")
+        check(rows[0].first?.id == "fk_letter_q" && rows[0].first?.secondaryLabel == "1", "q 键带数字上标 1")
+        check(rows[2].first?.kind == .shift && rows[2].last?.kind == .backspace, "第 3 行首尾 Shift/退格")
+        let shiftedRows = FloatingKeyboardModel.rows(shifted: true)
+        check(shiftedRows[0].first?.label == "Q", "Shift 时显示大写 Q")
+        check(shiftedRows[0].first?.kind == .letter("q"), "Shift 时动作仍为小写 q")
+
+        let size = FloatingKeyboardModel.defaultSize
+        let layout = FloatingKeyboardModel.layout(in: size)
+        check(!layout.isEmpty, "浮动键盘生成键位 frame")
+        let bounds = CGRect(origin: .zero, size: size)
+        check(layout.allSatisfy { bounds.contains($0.frame) }, "浮动键盘键位不越界")
+        check(layout.allSatisfy { $0.frame.width > 10 && $0.frame.height > 12 }, "浮动键盘键位尺寸合理")
+        var overlaps = 0
+        for i in 0..<layout.count {
+            for j in (i + 1)..<layout.count where layout[i].frame.intersection(layout[j].frame).width > 0.5 && layout[i].frame.intersection(layout[j].frame).height > 0.5 {
+                overlaps += 1
+            }
+        }
+        check(overlaps == 0, "浮动键盘键位不重叠", "overlaps=\(overlaps)")
+
+        if let a = layout.first(where: { $0.spec.id == "fk_letter_a" }) {
+            let hit = FloatingKeyboardModel.hitTest(point: CGPoint(x: a.frame.midX, y: a.frame.midY), in: size)
+            check(hit?.id == "fk_letter_a", "命中测试返回 a 键")
+        } else {
+            check(false, "找不到 a 键")
+        }
+        check(FloatingKeyboardModel.hitTest(point: CGPoint(x: 2, y: 2), in: size) == nil, "空白处不命中")
+        check(FloatingKeyboardModel.keyID(forCharacter: "J") == "fk_letter_j", "物理按键 J 映射到虚拟键位 fk_letter_j")
+        check(FloatingKeyboardModel.keyID(forCharacter: "中") == nil, "非 ASCII 不映射虚拟键位")
+        if let j = rows[1].first(where: { $0.id == "fk_letter_j" }) {
+            check(FloatingKeyboardModel.outputText(for: j, shifted: false) == "j", "j 输出小写")
+            check(FloatingKeyboardModel.outputText(for: j, shifted: true) == "J", "Shift 时 j 输出大写")
+        } else {
+            check(false, "找不到 j 键")
+        }
+        if let space = rows[3].first(where: { $0.kind == .space }) {
+            check(FloatingKeyboardModel.outputText(for: space, shifted: false) == " ", "空格键输出空格")
+        } else {
+            check(false, "找不到空格键")
+        }
+        let controller = FloatingKeyboardPanelController()
+        check(controller.isVisible == false, "浮动虚拟键盘默认隐藏")
+        controller.toggle()
+        check(controller.isVisible == true, "toggle 后显示")
+        controller.toggle()
+        check(controller.isVisible == false, "再次 toggle 后隐藏")
     }
 
     // MARK: - 内置兜底引擎

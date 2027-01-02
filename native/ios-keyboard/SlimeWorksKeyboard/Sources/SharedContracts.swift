@@ -34,6 +34,11 @@ struct ImeSharedConfig: Equatable {
     var clipboardMaxItems: Int = 100
     var clipboardRetentionDays: Int = 7
     var updatedAtMs: Int = 0
+    /// 长句纠错（P1）：本地 Ollama / 兼容云拼音网关；仅在开启完全访问且配置了地址时请求。
+    var llmCorrectEnabled: Bool = false
+    var llmEndpoint: String = ""
+    var llmModel: String = "qwen2.5:7b"
+    var llmTimeoutMs: Int = 3000
 
     /// 默认配置：与 Dart 侧 `ImeSharedConfig.defaults()` 保持一致（未连接节点、内置离线兜底）。
     static let defaults = ImeSharedConfig()
@@ -66,6 +71,11 @@ struct ImeSharedConfig: Equatable {
         config.clipboardMaxItems = clampInt(json["clipboard_max_items"], fallback: 100, min: 1, max: 5000)
         config.clipboardRetentionDays = clampInt(json["clipboard_retention_days"], fallback: 7, min: 1, max: 365)
         config.updatedAtMs = nonNegativeInt(json["updated_at_ms"])
+        config.llmCorrectEnabled = boolValue(json["llm_correct_enabled"], fallback: false)
+        config.llmEndpoint = stringValue(json["llm_endpoint"], fallback: "")
+        let model = stringValue(json["llm_model"], fallback: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        config.llmModel = model.isEmpty ? "qwen2.5:7b" : model
+        config.llmTimeoutMs = clampInt(json["llm_timeout_ms"], fallback: 3000, min: 500, max: 10000)
         return config
     }
 
@@ -206,6 +216,54 @@ struct ClipboardCacheSnapshot: Equatable {
             ))
         }
         return ClipboardCacheSnapshot(nodeId: nodeId, entries: result)
+    }
+}
+
+// MARK: - 分享扩展快捷同步（Share Extension → 剪切板本地缓存）
+
+/// 把系统分享面板送来的文本/链接合并进 `ime_clipboard_cache.json`（只写 App Group 容器）。
+///
+/// 键盘只读该缓存；分享扩展与主应用都可写，合并时保留已有条目、去重同文、最多 100 条。
+enum ClipboardShareMerger {
+    static let maxEntries = ClipboardCacheSnapshot.maxEntries
+    static let maxTextBytes = 256 * 1024
+    static let previewLength = 80
+
+    /// 合并一条分享文本；text 为空/超长返回 nil。
+    static func merge(existingData: Data?, text rawText: String, nowMs: Int, sourceDevice: String = "系统分享") -> Data? {
+        let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.utf8.count <= maxTextBytes else { return nil }
+        var existingEntries: [[String: Any]] = []
+        var nodeId = "local"
+        if let data = existingData,
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            nodeId = (obj["node_id"] as? String) ?? "local"
+            existingEntries = (obj["entries"] as? [[String: Any]]) ?? []
+        }
+        var entries: [[String: Any]] = []
+        for entry in existingEntries {
+            if let existingText = entry["text"] as? String, existingText == text { continue }
+            entries.append(entry)
+        }
+        let preview = String(text.prefix(previewLength)).replacingOccurrences(of: "\n", with: " ")
+        let newEntry: [String: Any] = [
+            "id": "share-\(nowMs)",
+            "kind": "text",
+            "preview": preview,
+            "text": text,
+            "source_device": sourceDevice,
+            "created_at_ms": nowMs,
+            "size_bytes": text.utf8.count,
+            "encrypted": false,
+        ]
+        entries.insert(newEntry, at: 0)
+        if entries.count > maxEntries { entries = Array(entries.prefix(maxEntries)) }
+        let root: [String: Any] = [
+            "schema_version": 1,
+            "node_id": nodeId,
+            "entries": entries,
+        ]
+        return try? JSONSerialization.data(withJSONObject: root, options: [.sortedKeys])
     }
 }
 

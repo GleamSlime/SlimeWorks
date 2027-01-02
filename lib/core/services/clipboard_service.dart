@@ -9,6 +9,7 @@ import 'package:dio/dio.dart'
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:slime_works/core/services/clipboard_favorites.dart';
 import 'package:slime_works/core/services/clipboard_platform_bridge.dart';
 import 'package:slime_works/core/services/ime_service.dart';
 import 'package:slime_works/core/services/node/node_actions.dart';
@@ -364,11 +365,28 @@ class ClipboardService extends GetxService {
   }
 
   /// 把解密后的明文写入本机系统剪切板（仅内存中转，不落盘、不写日志）。
+  ///
+  /// [mime] 为 `text/html` 时按富文本保真写入：HTML 原文进 `html`，同时附带提取后的
+  /// 纯文本表示，粘贴到富文本应用保留格式、粘贴到纯文本应用仍有内容。
   Future<void> writeDecryptedToSystemClipboard(
-    ClipboardDecryptedContent content,
-  ) async {
+    ClipboardDecryptedContent content, {
+    String mime = '',
+  }) async {
     if (content.isText) {
-      await Clipboard.setData(ClipboardData(text: content.text!));
+      final text = content.text!;
+      if (ClipboardSearch.isHtmlMime(mime)) {
+        final plain = ClipboardSearch.plainTextFromHtml(text);
+        final fallback = plain.isEmpty ? text : plain;
+        // 桌面端调用原生桥把 HTML 与纯文本同时写入系统剪切板（富文本保真）；
+        // 原生桥不可用或平台不支持时降级为写入纯文本表示。
+        if (realtimeSupported && await platformBridge.probe()) {
+          final wrote = await platformBridge.writeRichText(fallback, text);
+          if (wrote) return;
+        }
+        await Clipboard.setData(ClipboardData(text: fallback));
+        return;
+      }
+      await Clipboard.setData(ClipboardData(text: text));
       return;
     }
     if (!content.isImage) {

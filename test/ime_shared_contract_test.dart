@@ -54,4 +54,31 @@ void main() {
 
     expect(ImeSharedConfig.decode('not-json'), isNull);
   });
+
+  test('长句纠错配置字段默认关闭、可往返并钳制超时', () {
+    final defaults = ImeSharedConfig.defaults();
+    expect(defaults.llmCorrectEnabled, isFalse);
+    expect(defaults.llmEndpoint, '');
+    expect(defaults.llmModel, ImeSharedConfigContract.defaultLlmModel);
+    expect(defaults.llmTimeoutMs, ImeSharedConfigContract.defaultLlmTimeoutMs);
+
+    final enabled = defaults.copyWith(
+      llmCorrectEnabled: true,
+      llmEndpoint: 'http://127.0.0.1:11434',
+      llmModel: 'qwen2.5:7b',
+      llmTimeoutMs: 2500,
+    );
+    final decoded = ImeSharedConfig.decode(enabled.encode())!;
+    expect(decoded.llmCorrectEnabled, isTrue);
+    expect(decoded.llmEndpoint, 'http://127.0.0.1:11434');
+    expect(decoded.llmModel, 'qwen2.5:7b');
+    expect(decoded.llmTimeoutMs, 2500);
+
+    final json = enabled.toJson();
+    json['llm_timeout_ms'] = 999999;
+    json['llm_model'] = '   ';
+    final clamped = ImeSharedConfig.decode(jsonEncode(json))!;
+    expect(clamped.llmTimeoutMs, ImeSharedConfigContract.maxLlmTimeoutMs);
+    expect(clamped.llmModel, ImeSharedConfigContract.defaultLlmModel);
+  });
 }

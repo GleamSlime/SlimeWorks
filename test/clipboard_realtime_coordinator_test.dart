@@ -53,6 +53,9 @@ class _FakeBridge implements ClipboardPlatformBridge {
     pending = null;
     return changeCount;
   }
+
+  @override
+  Future<bool> writeRichText(String text, String html) async => false;
 }
 
 class _StubNodes extends NodeSettingsService {}

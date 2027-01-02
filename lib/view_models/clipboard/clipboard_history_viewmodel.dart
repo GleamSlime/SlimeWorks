@@ -119,7 +119,7 @@ class ClipboardHistoryViewModel extends BaseViewModel {
       final content = previews[id] ?? await service.decryptEntry(entry);
       previews[id] = content;
       previewErrors.remove(id);
-      await service.writeDecryptedToSystemClipboard(content);
+      await service.writeDecryptedToSystemClipboard(content, mime: entry.mime);
     } on ClipboardException catch (error) {
       previewErrors[id] = error.message;
       rethrow;

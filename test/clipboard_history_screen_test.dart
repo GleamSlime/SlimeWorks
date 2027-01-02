@@ -87,8 +87,9 @@ class _FakeClipboardService extends ClipboardService {
 
   @override
   Future<void> writeDecryptedToSystemClipboard(
-    ClipboardDecryptedContent content,
-  ) async {
+    ClipboardDecryptedContent content, {
+    String mime = '',
+  }) async {
     calls.add('copy:${content.kind}');
     copied.add(content);
   }

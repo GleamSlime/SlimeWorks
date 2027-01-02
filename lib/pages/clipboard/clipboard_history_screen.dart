@@ -1,5 +1,6 @@
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/components/buttons/animated_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
@@ -9,6 +10,7 @@ import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
+import 'package:slime_works/core/services/clipboard_favorites.dart';
 import 'package:slime_works/core/services/clipboard_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -52,6 +54,58 @@ class _ClipboardHistoryScreenState
   bool get showErrorPageOnInitFailed => false;
 
   ClipboardService get _service => widget.service ?? getIt<ClipboardService>();
+
+  final TextEditingController _searchController = TextEditingController();
+  String _query = '';
+  ClipboardFavorites _favorites = ClipboardFavorites.empty;
+  bool _showFavoritesOnly = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFavorites();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadFavorites() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final loaded = ClipboardFavorites.decode(
+        prefs.getString(ClipboardFavorites.prefsKey),
+      );
+      if (!mounted) return;
+      setState(() => _favorites = loaded);
+    } catch (_) {
+      // 本地偏好不可用（测试/首次启动）时退回空收藏集合。
+    }
+  }
+
+  Future<void> _toggleFavorite(String itemId) async {
+    final next = _favorites.toggle(itemId);
+    setState(() => _favorites = next);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(ClipboardFavorites.prefsKey, next.encode());
+    } catch (_) {
+      // 持久化失败仅影响下次启动，不阻塞当前收藏切换。
+    }
+  }
+
+  List<ClipboardEntry> _visibleEntries() {
+    return ClipboardSearch.filter(
+      entries: viewModel.entries,
+      query: _query,
+      favoriteIds: _favorites.ids,
+      favoritesOnly: _showFavoritesOnly,
+      decryptedTextOf: (id) =>
+          viewModel.previews[id]?.isText == true ? viewModel.previews[id]?.text : null,
+    );
+  }
 
   @override
   ClipboardHistoryViewModel createViewModel() =>
@@ -99,6 +153,8 @@ class _ClipboardHistoryScreenState
                         _buildErrorCard(context, viewModel.loadError.value!),
                       ],
                       SizedBox(height: m.kSpace12),
+                      _buildSearchBar(context),
+                      SizedBox(height: m.kSpace12),
                       ..._buildHistorySlivers(context),
                     ],
                   ),
@@ -107,6 +163,73 @@ class _ClipboardHistoryScreenState
             ),
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildSearchBar(BuildContext context) {
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    final activeCount = viewModel.entries
+        .where((entry) => !entry.deleted)
+        .length;
+    final favoriteCount = _favorites.ids.length;
+    return AppCard(
+      hoverable: false,
+      fullWidth: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('clipboard-search-field'),
+                  controller: _searchController,
+                  onChanged: (value) => setState(() => _query = value),
+                  decoration: InputDecoration(
+                    hintText: '搜索历史（ID / 设备 / 类型 / 已解密文本）',
+                    prefixIcon: Padding(
+                      padding: EdgeInsets.all(m.kSpace10),
+                      child: DrawIcon(
+                        StrokeIcons.search,
+                        size: m.iconSize16,
+                        color: s.textTertiary,
+                      ),
+                    ),
+                    isDense: true,
+                  ),
+                ),
+              ),
+              SizedBox(width: m.kSpace8),
+              AnimatedButton(
+                key: const ValueKey('clipboard-favorites-filter'),
+                label: _showFavoritesOnly
+                    ? '仅收藏 · 开（$favoriteCount）'
+                    : '仅收藏（$favoriteCount）',
+                icon: _showFavoritesOnly
+                    ? StrokeIcons.star
+                    : StrokeIcons.starBorder,
+                variant: _showFavoritesOnly
+                    ? AnimatedButtonVariant.primary
+                    : AnimatedButtonVariant.secondary,
+                onTap: () =>
+                    setState(() => _showFavoritesOnly = !_showFavoritesOnly),
+              ),
+            ],
+          ),
+          SizedBox(height: m.kSpace6),
+          Text(
+            '共 $activeCount 条可用${_query.trim().isEmpty ? '' : ' · 当前筛选 ${_visibleEntries().length} 条'}'
+            '${favoriteCount > 0 ? ' · 本地收藏 $favoriteCount 条' : ''}（收藏仅保存在本机，不同步到节点）',
+            style: AppTextStyles.role(
+              context,
+              fontSize: m.fontSize12,
+              color: s.textTertiary,
+              height: 1.5,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -128,7 +251,34 @@ class _ClipboardHistoryScreenState
         ),
       ];
     }
-    return [for (final entry in entries) _buildEntryCard(context, entry)];
+    final visible = _visibleEntries();
+    if (visible.isEmpty) {
+      final filtering = _query.trim().isNotEmpty || _showFavoritesOnly;
+      return [
+        EmptyState(
+          title: _favorites.ids.isEmpty && _showFavoritesOnly
+              ? '还没有收藏的剪切板条目'
+              : '没有匹配的剪切板条目',
+          description: filtering
+              ? '调整关键词或关闭「仅收藏」筛选；已解密过的条目可按明文内容搜索。'
+              : '在任意设备复制文本或图片并完成同步后，会出现在这里。',
+          icon: StrokeIcons.search,
+          action: AnimatedButton(
+            label: '清除筛选',
+            icon: StrokeIcons.refresh,
+            variant: AnimatedButtonVariant.secondary,
+            onTap: () {
+              _searchController.clear();
+              setState(() {
+                _query = '';
+                _showFavoritesOnly = false;
+              });
+            },
+          ),
+        ),
+      ];
+    }
+    return [for (final entry in visible) _buildEntryCard(context, entry)];
   }
 
   Widget _buildOverview(BuildContext context) {
@@ -310,6 +460,8 @@ class _ClipboardHistoryScreenState
     final preview = viewModel.previews[id];
     final previewError = viewModel.previewErrors[id];
     final kindLabel = entry.isImage ? '图片' : (entry.isText ? '文本' : entry.kind);
+    final isFavorite = _favorites.contains(id);
+    final isHtml = ClipboardSearch.isHtmlMime(entry.mime);
     return Padding(
       key: ValueKey('clipboard-entry-$id'),
       padding: EdgeInsets.only(bottom: m.kSpace10),
@@ -329,6 +481,18 @@ class _ClipboardHistoryScreenState
                   tone: entry.isImage ? Tone.info : Tone.accent,
                   dense: true,
                 ),
+                if (isFavorite)
+                  const StatusChip(
+                    label: '已收藏',
+                    tone: Tone.warning,
+                    dense: true,
+                  ),
+                if (isHtml)
+                  const StatusChip(
+                    label: '富文本 HTML',
+                    tone: Tone.info,
+                    dense: true,
+                  ),
                 if (entry.deleted)
                   const StatusChip(
                     label: '已删除（墓碑）',
@@ -424,6 +588,13 @@ class _ClipboardHistoryScreenState
                         : () => _copyEntry(entry),
                   ),
                   AnimatedButton(
+                    key: ValueKey('clipboard-favorite-$id'),
+                    label: isFavorite ? '取消收藏' : '收藏',
+                    icon: isFavorite ? StrokeIcons.star : StrokeIcons.starBorder,
+                    variant: AnimatedButtonVariant.secondary,
+                    onTap: () => _toggleFavorite(id),
+                  ),
+                  AnimatedButton(
                     label: '删除',
                     icon: StrokeIcons.deleteOutline,
                     variant: AnimatedButtonVariant.dangerTonal,
@@ -460,6 +631,7 @@ class _ClipboardHistoryScreenState
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
     final id = entry.itemId;
+    final isHtml = ClipboardSearch.isHtmlMime(entry.mime);
     if (preview.isText) {
       return Container(
         width: double.infinity,
@@ -472,7 +644,9 @@ class _ClipboardHistoryScreenState
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '文本预览（仅内存展示，不写入日志）',
+              isHtml
+                  ? '富文本 HTML 预览（仅内存展示；复制时同时写入 HTML 与纯文本）'
+                  : '文本预览（仅内存展示，不写入日志）',
               style: AppTextStyles.role(
                 context,
                 fontSize: m.fontSize11,
