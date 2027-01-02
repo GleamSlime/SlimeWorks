@@ -17,11 +17,11 @@ import UIKit
 final class MascotAnimator {
     static let maxParticles = 8
     static let particlesPerTrigger = 6
-    /// 黑色手臂线宽（与吉祥物常驻垂下的手臂一致，约等于猫腿粗）。
-    static let armLineWidth: CGFloat = 5.4
+    /// 黑色手臂线宽（参考 cat-keyboard pawStrokeWidth 6.8×scale0.94 ≈ 6.4pt，与吉祥物短臂一致）。
+    static let armLineWidth: CGFloat = 6.4
     static let armCoreWidth: CGFloat = 0.1
-    /// 参考视频中的手：纯黑（#111113）。
-    static let handColor = UIColor(hex: "#111113") ?? UIColor.black
+    /// 参考黑猫本体色（CatSkin.black bodyColor）。
+    static let handColor = UIColor(hex: "#141518") ?? UIColor.black
     /// 按键时出现在键帽附近的灰色小爪印。
     static let pawPrintColor = UIColor(hex: "#8E8E93") ?? UIColor.systemGray
     private static let pawSize: CGFloat = 13
@@ -158,14 +158,15 @@ final class MascotAnimator {
         if reduced { cancelAll() }
     }
 
-    /// 从猫身体一侧向目标键帽中心伸出黑色手臂：粗黑手臂伸展 → 黑色小爪落键按压 → 灰色小爪印依次出现消散。
+    /// 从猫肩向目标键帽中心伸出黑色手臂：参考节奏（38ms 出击 / 26ms 停留 / 120ms 回收）取整为
+    /// 粗黑手臂伸展 → 黑色小爪落键按压 → 灰色小爪印依次出现消散。
     func triggerArm(
         from start: CGPoint,
         to end: CGPoint,
         accent: UIColor,
-        duration: CFTimeInterval = 0.16,
-        hold: CFTimeInterval = 0.12,
-        fade: CFTimeInterval = 0.20
+        duration: CFTimeInterval = 0.07,
+        hold: CFTimeInterval = 0.05,
+        fade: CFTimeInterval = 0.15
     ) {
         guard !isReducedMotion, let host = hostLayer else { return }
         armTriggerCount += 1
