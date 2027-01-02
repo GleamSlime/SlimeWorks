@@ -207,6 +207,8 @@ final class MascotAnimator {
         animatePaw(curve: built.curve, path: built.path, to: end, accent: hand, duration: duration, hold: hold, fade: fade, holdEndFrac: holdEndFrac)
         if !cachesReleased, particlePool.isEmpty { ensureParticlePool() }
         spawnPawTrail(curve: built.curve, accent: hand, travelDuration: duration)
+        // 落点爪印：猫爪落到键帽中心的瞬间，在点击位置原地弹出 2 枚小爪印（参考 spawnPawPrints）。
+        spawnLandingPrints(at: end, landDelay: duration)
     }
 
     /// 末端黑色小爪：沿路径移动到键帽中心 → 落点下压弹跳 → 停留 → 回缩淡出。
@@ -318,37 +320,54 @@ final class MascotAnimator {
             let offset: CGFloat = 4.0 * side
             let position = CGPoint(x: point.x + nx * offset, y: point.y + ny * offset)
             let rotation = atan2(tangent.y, tangent.x) + .pi / 2
-
-            let layer = particlePool[nextParticleIndex % particlePool.count]
-            nextParticleIndex = (nextParticleIndex + 1) % particlePool.count
-            layer.removeAllAnimations()
-            layer.bounds = CGRect(x: 0, y: 0, width: Self.pawSize, height: Self.pawSize)
-            layer.path = Self.pawPath().cgPath
-            layer.position = position
-            layer.fillColor = Self.pawPrintColor.withAlphaComponent(0.9).cgColor
-            layer.opacity = 0
-            layer.isHidden = false
-            layer.setAffineTransform(CGAffineTransform(rotationAngle: rotation))
-
             let begin = now + Double(t) * travelDuration
-            let fadeDuration: CFTimeInterval = 0.62
-            let opacity = CAKeyframeAnimation(keyPath: "opacity")
-            opacity.values = [0.0, 0.95, 0.95, 0.0]
-            opacity.keyTimes = [0, 0.08, 0.55, 1]
-            opacity.duration = fadeDuration
-            opacity.beginTime = begin
-            opacity.fillMode = .backwards
-            layer.add(opacity, forKey: "pawTrailOpacity")
-
-            let scale = CAKeyframeAnimation(keyPath: "transform.scale")
-            scale.values = [0.3, 1.0, 0.9]
-            scale.keyTimes = [0, 0.24, 1]
-            scale.duration = fadeDuration
-            scale.beginTime = begin
-            scale.fillMode = .backwards
-            layer.add(scale, forKey: "pawTrailScale")
-            particleTriggerCount += 1
+            activateParticle(at: position, rotation: rotation, beginTime: begin, life: 0.62)
         }
+    }
+
+    /// 落点爪印：猫爪落到键帽中心瞬间，在点击位置左右原地弹出 2 枚小爪印。
+    private func spawnLandingPrints(at point: CGPoint, landDelay: CFTimeInterval) {
+        guard !cachesReleased, !particlePool.isEmpty else { return }
+        let now = CACurrentMediaTime()
+        for index in 0..<2 {
+            let side: CGFloat = index == 0 ? -1 : 1
+            let position = CGPoint(x: point.x + side * 4.5, y: point.y + 1.5)
+            let rotation = CGFloat.random(in: -0.32...0.32)
+            activateParticle(at: position, rotation: rotation, beginTime: now + landDelay, life: 0.55)
+        }
+    }
+
+    /// 激活一枚爪印粒子：淡入 → 停留 → 缩小消散（固定池复用，不新增图层）。
+    private func activateParticle(at position: CGPoint, rotation: CGFloat, beginTime: CFTimeInterval, life: CFTimeInterval) {
+        guard !particlePool.isEmpty else { return }
+        let target = particlePool[nextParticleIndex % particlePool.count]
+        nextParticleIndex = (nextParticleIndex + 1) % particlePool.count
+        target.removeAllAnimations()
+        target.bounds = CGRect(x: 0, y: 0, width: Self.pawSize, height: Self.pawSize)
+        target.path = Self.pawPath().cgPath
+        target.position = position
+        target.fillColor = Self.pawPrintColor.withAlphaComponent(0.9).cgColor
+        target.opacity = 0
+        target.isHidden = false
+        target.setAffineTransform(CGAffineTransform(rotationAngle: rotation))
+
+        let fadeDuration: CFTimeInterval = life
+        let opacity = CAKeyframeAnimation(keyPath: "opacity")
+        opacity.values = [0.0, 0.95, 0.95, 0.0]
+        opacity.keyTimes = [0, 0.08, 0.55, 1]
+        opacity.duration = fadeDuration
+        opacity.beginTime = beginTime
+        opacity.fillMode = .backwards
+        target.add(opacity, forKey: "pawTrailOpacity")
+
+        let scale = CAKeyframeAnimation(keyPath: "transform.scale")
+        scale.values = [0.3, 1.0, 0.9]
+        scale.keyTimes = [0, 0.24, 1]
+        scale.duration = fadeDuration
+        scale.beginTime = beginTime
+        scale.fillMode = .backwards
+        target.add(scale, forKey: "pawTrailScale")
+        particleTriggerCount += 1
     }
 
     // MARK: - 几何

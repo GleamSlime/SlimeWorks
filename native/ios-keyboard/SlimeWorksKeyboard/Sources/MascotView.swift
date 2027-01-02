@@ -58,6 +58,10 @@ final class MascotView: UIView {
     /// 姿态混合：0 = idleSit（无手臂、豆脚完整）；1 = activeHang（短臂完全垂下、豆脚收起）。
     private var postureBlend: CGFloat = 0
 
+    /// 正在拍键的一侧手：该侧的垂臂隐藏（同一只手在拍键，避免出现「三只手」）。
+    private var strikeHand: MascotHand?
+    private var strikeClearsAtMs: Int = 0
+
     /// 参考配色（cat-keyboard `CatSkin.black`）：本体 #141518 / 深色模式描边 #3D424F / 胡须 #B5B9C2。
     private let furBlack = UIColor(hex: "#141518") ?? UIColor.black
     private let darkOutline = UIColor(hex: "#3D424F") ?? UIColor.darkGray
@@ -203,6 +207,10 @@ final class MascotView: UIView {
         let now = nowProvider()
         let changed = machine.tick(nowMs: now)
         if machine.state == .idle { idlePhase += 0.07 }
+        if strikeHand != nil && now >= strikeClearsAtMs {
+            strikeHand = nil
+            rebuildHangArms()
+        }
         updatePosture()
         updatePupils()
         applyCatTransform()
@@ -240,6 +248,13 @@ final class MascotView: UIView {
     /// 兼容旧签名（默认右手）。
     func shoulderAnchor(in view: UIView) -> CGPoint {
         shoulderAnchor(for: .right, in: view)
+    }
+
+    /// 标记某侧手正在拍键：该侧垂臂随即隐藏（那只手已伸出），约 450ms 后恢复垂臂。
+    func beginStrike(hand: MascotHand, nowMs: Int) {
+        strikeHand = hand
+        strikeClearsAtMs = nowMs + 450
+        rebuildHangArms()
     }
 
     // MARK: - 几何
@@ -357,6 +372,7 @@ final class MascotView: UIView {
     }
 
     /// 输入态短臂：参考 `drawElasticPaw` rest 相位——肩位 ±8.8u / cy+11.5u，垂 26.5u，随 postureBlend 伸缩。
+    /// 正在拍键的一侧不画（那只手已伸出拍键，避免三只手）。
     private func rebuildHangArms() {
         let s = unit
         let anchorY = refY(11.5)
@@ -368,12 +384,19 @@ final class MascotView: UIView {
         }
         let arms = UIBezierPath()
         for (dx, dir) in [(-8.8, CGFloat(-1)), (8.8, CGFloat(1))] {
+            let side: MascotHand = dx < 0 ? .left : .right
+            if side == strikeHand { continue }
             let anchorX = refX(dx)
             arms.move(to: CGPoint(x: anchorX, y: anchorY))
             arms.addQuadCurve(
                 to: CGPoint(x: anchorX + dir * 0.6 * s, y: anchorY + hangLen),
                 controlPoint: CGPoint(x: anchorX + dir * 1.8 * s, y: anchorY + hangLen * 0.52)
             )
+        }
+        guard !arms.isEmpty else {
+            hangArmLayer.isHidden = true
+            hangArmLayer.path = nil
+            return
         }
         hangArmLayer.isHidden = false
         hangArmLayer.frame = bounds
@@ -429,8 +452,11 @@ final class MascotView: UIView {
         pupilSizeH = 6.9 * s
         for (eye, dx) in [(leftEye, CGFloat(-6.8)), (rightEye, CGFloat(6.8))] {
             let ex = cx + dx * s
-            eye.frame = CGRect(x: ex - eyeW / 2, y: eyeY - eyeH / 2, width: eyeW, height: eyeH)
-            eye.path = UIBezierPath(ovalIn: CGRect(origin: .zero, size: eye.frame.size)).cgPath
+            // 用 bounds/position 而非 frame：眼上残留 ±6° 旋转变换时 frame 未定义，会导致左右眼大小不一。
+            eye.setAffineTransform(.identity)
+            eye.bounds = CGRect(x: 0, y: 0, width: eyeW, height: eyeH)
+            eye.position = CGPoint(x: ex, y: eyeY)
+            eye.path = UIBezierPath(ovalIn: CGRect(origin: .zero, size: eye.bounds.size)).cgPath
             eye.fillColor = eyeWhite.cgColor
         }
         for pupil in [leftPupil, rightPupil] {

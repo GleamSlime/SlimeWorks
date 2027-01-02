@@ -203,7 +203,11 @@ final class KeyboardView: UIView {
             mascotView.handle(.keyPress(target: normalized, nowMs: now))
         }
         if !reduceMotion && !mascotView.isStatic {
-            let from = mascotView.shoulderAnchor(for: spec.action == .backspace ? .left : .right, in: self)
+            // 左手负责左半屏键盘、右手负责右半屏（按目标键相对键盘中线分配）；
+            // 拍键侧的垂臂随即隐藏（同一只手已伸出），避免出现第三只手。
+            let hand: MascotHand = center.x < bounds.midX ? .left : .right
+            let from = mascotView.shoulderAnchor(for: hand, in: self)
+            mascotView.beginStrike(hand: hand, nowMs: now)
             animator.triggerArm(from: from, to: center, accent: MascotAnimator.handColor)
         }
         mascotView.startAnimations()
