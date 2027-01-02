@@ -161,6 +161,10 @@ final class MascotAnimator {
     }
 
     private var phase: StrikePhase = .idle
+    /// 出击代际号：每次 `triggerArm` / `cancelAll` 递增。`releaseArm` 的完成块只允许清理
+    /// 「同一代」的出击——否则上一轮的回收收尾（~0.19s 后触发）会把紧接着按下的新手臂
+    /// 误清掉并把 phase 归零（快速连按 / 长按退格时稳定出现丢臂与闲置手）。
+    private var strikeGeneration = 0
     private var strikeFrom = CGPoint.zero
     private var strikeTo = CGPoint.zero
     private var strikeExtendPath: UIBezierPath?
@@ -187,6 +191,7 @@ final class MascotAnimator {
         let hand = accent
 
         phase = .holding
+        strikeGeneration += 1
         strikeFrom = start
         strikeTo = end
         strikeExtendPath = built.path
@@ -287,6 +292,7 @@ final class MascotAnimator {
             return
         }
         phase = .retracting
+        let generation = strikeGeneration
         let start = strikeFrom
         // 静息垂点：猫肩正下方 ~26pt（与吉祥物垂臂末端一致）。
         let restTip = CGPoint(x: start.x, y: start.y + 26.0)
@@ -308,6 +314,8 @@ final class MascotAnimator {
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak self] in
             guard let self else { return }
+            // 已被新一次出击/取消取代：收尾交给新一轮，绝不能清掉它的手臂或归零 phase。
+            guard self.strikeGeneration == generation else { return }
             self.phase = .idle
             self.armLayer.removeAllAnimations()
             self.armLayer.path = nil
@@ -381,6 +389,7 @@ final class MascotAnimator {
     /// 立即停止并隐藏手臂、猫爪、波纹与全部爪印（切换键盘/清空/退场时调用）。
     func cancelAll() {
         phase = .idle
+        strikeGeneration += 1
         strikeExtendPath = nil
         for layer in [armLayer, armCoreLayer, pawLayer, impactLayer] {
             layer.removeAllAnimations()

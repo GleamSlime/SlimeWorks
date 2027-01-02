@@ -92,6 +92,13 @@ struct MascotStateMachine {
         typingSinceMs = 0
     }
 
+    /// 手指持续按住按键：顺延超时计时，避免按住期间回落待机（姿态/视线应一直跟着按住的键）。
+    /// 仅对 typing/backspace 生效；submit/idle 不受影响。
+    mutating func keepAlive(nowMs: Int) {
+        guard state == .typing || state == .backspace else { return }
+        lastInputAtMs = nowMs
+    }
+
     /// 推进时间：超时回待机、发送保持结束复位、待机眨眼。返回本次是否有可见状态变化（供渲染层判断是否重绘）。
     @discardableResult
     mutating func tick(nowMs: Int) -> Bool {

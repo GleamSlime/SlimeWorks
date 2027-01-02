@@ -234,7 +234,9 @@ final class KeyboardView: UIView {
     /// 组合串清空：吉祥物立即复位待机，取消未完成的手臂/粒子动画。
     func notifyCompositionCleared() {
         guard mascotEnabled else { return }
-        activeStrikeKeyId = nil
+        // 手指还按在键上（如长按退格把组合串删空）：保留按住的手臂与姿态，
+        // 等抬手由 handlePressEnded 正常走「松手 → 甩尾回收」，避免收臂后残留闲置手。
+        if activeStrikeKeyId != nil { return }
         mascotView.handle(.clear)
         animator.cancelAll()
     }
@@ -247,6 +249,7 @@ final class KeyboardView: UIView {
         mascotView.stopAnimations()
         animator.cancelAll()
         activeStrikeKeyId = nil
+        mascotView.resetStrike()
         toastTimer?.invalidate()
         toastTimer = nil
         if !toastLabel.isHidden {
@@ -419,6 +422,14 @@ final class KeyboardView: UIView {
     func simulateReleaseForDiagnostics(keyId: String) {
         guard let view = keyViews[keyId] else { return }
         handlePressEnded(view.spec)
+    }
+
+    /// 诊断/冒烟测试钩子（供 Harness 使用）：模拟长按连发输出一次，与 `onRepeat` 同一路径
+    /// （爪做一次按压回弹 + 键位动作），用于回归「长按退格删空组合串」。
+    func simulateRepeatForDiagnostics(keyId: String) {
+        guard let view = keyViews[keyId] else { return }
+        animator.pulsePaw()
+        onKeyAction?(view.spec)
     }
 
     /// 诊断/冒烟测试钩子（供 Harness 使用）：模拟在指定键帽上划输入次符号，走与真实上划相同的次键位回调。

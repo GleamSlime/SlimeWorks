@@ -165,6 +165,36 @@ final class HarnessViewController: UIViewController {
                 self?.keyboardView.simulateReleaseForDiagnostics(keyId: "letter_t")
             }
         }
+        if args.contains("longhold") {
+            // 长按 3s 回归：按住期间吉祥物始终只应有「伸出的那只手」，不得冒出闲置垂臂。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                self?.keyboardView.simulatePressForDiagnostics(keyId: "letter_t", autoReleaseAfter: nil)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.8) { [weak self] in
+                self?.keyboardView.simulateReleaseForDiagnostics(keyId: "letter_t")
+            }
+        }
+        if args.contains("longdel") {
+            // 长按退格 3s 回归：删除清空组合串（notifyCompositionCleared）后不得冒出闲置垂臂。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                self?.keyboardView.simulatePressForDiagnostics(keyId: "letter_n")
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+                self?.keyboardView.simulatePressForDiagnostics(keyId: "letter_i")
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
+                self?.keyboardView.simulatePressForDiagnostics(keyId: "key_backspace", autoReleaseAfter: nil)
+            }
+            // 长按连发：每 0.45s 输出一次（删空组合串触发清空通知）。
+            for step in 1...4 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.4 + Double(step) * 0.45) { [weak self] in
+                    self?.keyboardView.simulateRepeatForDiagnostics(keyId: "key_backspace")
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10.5) { [weak self] in
+                self?.keyboardView.simulateReleaseForDiagnostics(keyId: "key_backspace")
+            }
+        }
         if args.contains("symbols_cn") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
                 self?.keyboardView.simulatePressForDiagnostics(keyId: "key_symbols")

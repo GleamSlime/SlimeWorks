@@ -486,6 +486,23 @@ do {
     machine.handleClear()
     check(machine.state == .idle && machine.eyeTarget == nil && !machine.isSweating, "清空后立即复位待机")
 
+    // 长按：按住期间持续保活，不回落待机（手指还按在键上时吉祥物必须保持伸臂按住）
+    _ = machine.handleKeyPress(target: target, nowMs: 20_000)
+    machine.keepAlive(nowMs: 20_000 + MascotStateMachine.idleTimeoutMs + 500)
+    machine.tick(nowMs: 20_000 + MascotStateMachine.idleTimeoutMs + 500)
+    check(machine.state == .typing, "长按保活期间不回待机")
+    machine.keepAlive(nowMs: 20_000 + MascotStateMachine.idleTimeoutMs * 4)
+    check(machine.state == .typing && machine.eyeTarget == target, "长按保活保持输入态与视线目标")
+    // 松手后（不再保活）按正常超时回落
+    check(machine.tick(nowMs: 20_000 + MascotStateMachine.idleTimeoutMs * 4 + MascotStateMachine.idleTimeoutMs) == true
+          && machine.state == .idle, "松手后正常超时回待机")
+    // submit 不受保活影响；idle 保活无效
+    _ = machine.handleKeyPress(target: target, nowMs: 30_000)
+    _ = machine.handleSubmit(nowMs: 30_100)
+    machine.keepAlive(nowMs: 30_100 + MascotStateMachine.submitHoldMs - 50)
+    check(machine.tick(nowMs: 30_100 + MascotStateMachine.submitHoldMs) == true
+          && machine.state == .idle, "保活不影响 submit 自动复位")
+
     // 待机眨眼节奏
     var blinker = MascotStateMachine(nowMs: 0)
     check(blinker.blink == false, "初始不眨眼")
