@@ -3,7 +3,7 @@
 对应 PRD：`docs/PRD/2026-12-31-跨平台中文输入法与统一联想键盘-prd.md`（M2 的 iOS Keyboard Extension 部分）。
 
 > **状态声明**：本目录是**独立可构建**的 Keyboard Extension 源码工程（UIKit + Core Animation 自绘，无第三方依赖）。
-> 已完成：模拟器 SDK 的 `xcodebuild` 编译链接通过（Debug / `CODE_SIGNING_ALLOWED=NO`）；全部 Swift 源码 `swiftc -typecheck` 零警告；纯逻辑单测 **1124 项断言**通过；用同工程的 Harness App 在 **iPhone 16 / iOS 18.6 模拟器**里渲染真实 `KeyboardView` 并截图冒烟（**22 张**，见 §3.5 与 `Screenshots/`）。P1 中 iOS 侧已实现：黑猫+黑色粗手臂（手）像素级重做、上滑气泡与长按三格面板、双行候选栏（分段拼音在上）、回车原文上屏、长句 DP 组词、小鹤/自然码/微软双拼、九宫格 T9、左导航四分类符号面板、空格滑动移光标、中/英文两套上划符号、分享扩展（`SlimeWorksShare.appex` 嵌入 Harness，已注册 `pluginkit`）与长句纠错（Ollama / 云拼音网关，默认关闭）。
+> 已完成：模拟器 SDK 的 `xcodebuild` 编译链接通过（Debug / `CODE_SIGNING_ALLOWED=NO`）；全部 Swift 源码 `swiftc -typecheck` 零警告；纯逻辑单测 **1137 项断言**通过；用同工程的 Harness App 在 **iPhone 16 / iOS 18.6 模拟器**里渲染真实 `KeyboardView` 并截图冒烟（**22 张**，见 §3.5 与 `Screenshots/`）。P1 中 iOS 侧已实现：黑猫+黑色粗手臂（手）像素级重做、上滑气泡与长按三格面板、双行候选栏（分段拼音在上）、回车原文上屏、长句 DP 组词、小鹤/自然码/微软双拼、九宫格 T9、左导航四分类符号面板、空格滑动移光标、中/英文两套上划符号、分享扩展（`SlimeWorksShare.appex` 嵌入 Harness，已注册 `pluginkit`）与长句纠错（Ollama / 云拼音网关，默认关闭）。
 > **嵌入状态**：已作为 `SlimeWorksKeyboard` target 加入 `ios/Runner.xcodeproj`（源码/配置相对引用本目录），由 Runner target 依赖并嵌入 `Runner.app/PlugIns/SlimeWorksKeyboard.appex`；模拟器 SDK 的 Runner 工程扩展 target 编译通过（`xcodebuild -project ios/Runner.xcodeproj -scheme SlimeWorksKeyboard ...`），Xcode 工程产物 Info.plist 展开为 `SlimeWorksKeyboard.KeyboardViewController` / `com.apple.keyboard-service`。
 > **真机状态**：iPhone 13 Pro Max（iOS 27.2.1）安装发布构建 699 后，已在系统设置「添加新键盘…」加入并切换显示，扩展进程正常拉起并接收触摸（见 §4.2）。**未完成/未验证**：尚未实测中文候选上屏（`textDocumentProxy` 插入、`returnKeyType`/`documentContextBeforeInput`、长按连发、横竖屏、VoiceOver）、Full Access 开关、真机内存峰值、签名后的 App Group 真实读取；未接入 `librime` iOS 静态库；未接入节点在线联想、选词上报、真实剪切板解密/系统剪贴板复制；详见 §10。**不得视为已验收。**
 
@@ -21,7 +21,7 @@
 | 工具栏 11 个图标入口 | `Sources/ToolbarView.swift` | 设置、键盘、表情、文字样式、颜文字、对话、主题、贴纸、吉祥物、布局、剪切板；SF Symbols 缺失时回退单字 |
 | 候选栏：双行布局（上行带 `'` 分段的拼音、下行横向候选）+ 首候选胶囊高亮 + 混合 Emoji/数字 + `×N` 徽标 + 展开更多 | `Sources/CandidateBarView.swift`、`ClipboardPanelView.swift` | 候选胶囊复用池（上限 24）；组合串显示在候选文字**上方**（`engine.preeditDisplay` 按音节 `'` 分段，双拼显示展开后全拼）；首候选主题色胶囊；`×N` 为个人词频累计次数；展开为底部浮层列表（最多 60 行）；无候选显示占位或 Full Access 引导 |
 | 本地拼音引擎（`nihao→你好`、`shilaimu→史莱姆`、`nh→泥壕`、模糊前缀、中英混输、数字/Emoji 候选、词频覆盖） | `Sources/PinyinEngine.swift` | 纯 Foundation，可 macOS 单测；内置本地词库（约 380 条，含长句组词所需单字/词组）；详见 §5 |
-| 长句分词组词：`zheyangshurumeiwenti → 这样输入没问题` | `Sources/PinyinEngine.swift` | `PinyinSyllableSegmenter` 动态规划切分全拼音节；`phraseCandidates` 以音节前缀 + 词典做 beam DP 组词（多字词跨度加权，避免逐字拆分反超），输出整句与短前缀候选 |
+| 长句分词组词：`zheyangshurumeiwenti → 这样输入没问题`、`nihaoshijie → 你好世界`、`miao → 喵/秒/苗` | `Sources/PinyinEngine.swift` | `PinyinSyllableSegmenter` 动态规划切分全拼音节（音节表含 zhi/chi/shi/zi/ci/si）；`phraseCandidates` 以音节前缀 + 词典做 beam DP 组词（多字词跨度加权、单字跨度轻度降权，避免逐字拆分反超），输出整句与短前缀候选；`syllableFallbackTable` 全音节常用单字兜底（389 个音节），保证任意合法拼音都有中文候选、长句在词典缺词处用单字衔接成整句 |
 | 回车语义：有组合串时按回车直接上屏**原始拼音**（不选首候选）；候选只有点击/空格才选词 | `KeyboardViewController.swift` / `HarnessViewController.swift` | `engine.commitRawPreedit()` 返回原始 preedit 并清空；空格仍提交首候选 |
 | 双拼（小鹤 / 自然码 / 微软）与九宫格 T9 | `Sources/PinyinEngine.swift`、`KeyboardLayout.swift` | `PinyinSchema` 两键一音节展开（`zh→v, ch→i, sh→u`）；`NineKeyMapper.signature` T9 前缀匹配；工具栏「布局」浮层会话内切换；九宫格面板 4 行（数字字母键 + 右列 ⌫/符/回车 + 底行） |
 | 符号面板：左侧 4 分类导航 + 右侧 4×4 分页网格 + 底行 5 键 | `Sources/KeyboardLayout.swift`、`KeyboardView.swift`、`KeyboardViewController.swift` | 常用 74 / 中文 80 / 英文 96 / 表情 64（去重后 `symbolCategories`），每页 16 个；底行 返回 / 锁（`lock.open`↔`lock.fill`）/ 上翻（首页禁用灰）/ 下翻（末页禁用灰）/ 退格；锁定后输入符号不自动返回；未锁定输入后自动回到来源面板 |
@@ -73,7 +73,7 @@ native/ios-keyboard/
 │       ├── MascotView.swift
 │       └── MascotAnimator.swift
 └── Tests/
-    ├── main.swift                 # 纯逻辑单测（命令行断言，1124 项）
+    ├── main.swift                 # 纯逻辑单测（命令行断言，1137 项）
     └── run_tests.sh               # macOS swiftc 编译并运行
 ```
 
@@ -173,7 +173,7 @@ bash native/ios-keyboard/Tests/run_tests.sh
 ── LLMCorrection 请求与输出清洗
 ── ClipboardShareMerger 合并分享文本
 
-全部通过：1124 项断言
+全部通过：1137 项断言
 ```
 
 测试覆盖要点：
@@ -186,13 +186,13 @@ bash native/ios-keyboard/Tests/run_tests.sh
 - 主题：两份共享 JSON 逐字段校验、内置兜底与 `slime_works.json` 完全一致、未知皮肤回退、缺失目录回退、非法颜色/JSON 返回 nil、8 位 hex alpha。
 - 共享契约：`ime_config.json` 合法/缺字段/schema 不兼容/类型异常钳制；个人词频与剪切板缓存解析（过滤无效项、密文与图片不可插入）；相对时间。
 - 吉祥物状态机：idle/typing/backspace/submit 迁移、900ms 超时回待机、`submitHoldMs` 后复位并清空注视、清空立即复位、眨眼周期与按键打断、归一化坐标钳制。
-- 键盘几何：推荐高度（竖屏含吉祥物 314 / 无吉祥物 276 / 横屏 224）、字母/九宫格/符号/数字小键盘/Emoji 面板行结构、键帽不越界不重叠、高度不足时压缩行高（下限 22）、零尺寸安全；**字母键上划次标签与次动作**（中文表 q→1、p→0、a→~、h→“、l→？、z→(、m→’；英文表 h→"、l→?、j→&、z→(、m→'）、底行「中/英」紧邻空格右侧；**上滑长按面板** `keyVariants(j) == j / & / J`、`keyVariants(q) == q / 1 / Q`；**数字小键盘** 21 键三列几何；**符号面板** 25 键（4 分类导航选中态 + 16 网格 + 底行 返回/锁/上翻/下翻/退格，首页上翻与末页下翻禁用、锁定 `lock.fill`）；**九宫格** 4 行结构与 `nineDigit` 动作；`HorizontalSlideTracker` 光标步进；长句组词（`zheyangshurumeiwenti` 首候选「这样输入没问题」、`preeditDisplay` 分段）、双拼展开（小鹤 `veyh→zheyang` 等）、九宫格 T9（`64426→你好`）、回车原始拼音 `commitRawPreedit`、长句纠错请求构造/超时/响应解析/输出清洗、分享扩展 `ClipboardShareMerger`（去重、置顶、100 条上限、256KB 拒绝、损坏缓存恢复）。
+- 键盘几何：推荐高度（竖屏 276 / 横屏 224，吉祥物为悬浮层不占条带）、字母/九宫格/符号/数字小键盘/Emoji 面板行结构、键帽不越界不重叠、高度不足时压缩行高（下限 22）、零尺寸安全；**字母键上划次标签与次动作**（中文表 q→1、p→0、a→~、h→“、l→？、z→(、m→’；英文表 h→"、l→?、j→&、z→(、m→'）、底行「中/英」紧邻空格右侧；**上滑长按面板** `keyVariants(j) == j / & / J`、`keyVariants(q) == q / 1 / Q`；**数字小键盘** 21 键三列几何；**符号面板** 25 键（4 分类导航选中态 + 16 网格 + 底行 返回/锁/上翻/下翻/退格，首页上翻与末页下翻禁用、锁定 `lock.fill`）；**九宫格** 4 行结构与 `nineDigit` 动作；`HorizontalSlideTracker` 光标步进；长句组词（`zheyangshurumeiwenti` 首候选「这样输入没问题」、`preeditDisplay` 分段）、双拼展开（小鹤 `veyh→zheyang` 等）、九宫格 T9（`64426→你好`）、回车原始拼音 `commitRawPreedit`、长句纠错请求构造/超时/响应解析/输出清洗、分享扩展 `ClipboardShareMerger`（去重、置顶、100 条上限、256KB 拒绝、损坏缓存恢复）。
 
 > 说明：单测只覆盖纯逻辑文件（无 UIKit 依赖）；UIKit 层另由 §3.2 编译与 §3.5 的模拟器可视化冒烟验证，**未做 UI 自动化/XCTest 快照测试**。
 
 ### 3.5 模拟器可视化冒烟（Harness，iPhone 16 / iOS 18.6）
 
-为避免"只编译、看不到"，工程额外包含一个**可选的 Harness App target**（`Harness/`，bundle id `com.gleamslime.works.ime.ios.keyboard.harness`，复用扩展同一批 `Sources/`，不嵌入 `.appex`，不是扩展产物）。它在普通 `UIViewController` 中按 314pt 高摆放真实 `KeyboardView`，并复用与 `KeyboardViewController` 等价的按键/候选/吉祥物/浮层路径；`KeyboardView.simulatePressForDiagnostics(keyId:)` 走与真实触摸相同的 `handlePressBegan`（状态机 + 手臂 + 键位动作）；并已嵌入 `SlimeWorksShare.appex`（`xcrun simctl spawn <udid> pluginkit -m -i com.gleamslime.works.ime.ios.keyboard.harness.share` 可见已注册）。
+为避免"只编译、看不到"，工程额外包含一个**可选的 Harness App target**（`Harness/`，bundle id `com.gleamslime.works.ime.ios.keyboard.harness`，复用扩展同一批 `Sources/`，不嵌入 `.appex`，不是扩展产物）。它在普通 `UIViewController` 中按推荐高度摆放真实 `KeyboardView`，并复用与 `KeyboardViewController` 等价的按键/候选/吉祥物/浮层路径；`KeyboardView.simulatePressForDiagnostics(keyId:)` 走与真实触摸相同的 `handlePressBegan`（状态机 + 手臂 + 键位动作）；并已嵌入 `SlimeWorksShare.appex`（`xcrun simctl spawn <udid> pluginkit -m -i com.gleamslime.works.ime.ios.keyboard.harness.share` 可见已注册）。
 
 ```bash
 xcodebuild -project SlimeWorksKeyboard.xcodeproj -scheme SlimeWorksKeyboardHarness \
@@ -324,7 +324,7 @@ App Group：`group.com.gleamslime.works.widgets`（`ImeSharedConfig.appGroupIden
 ## 8. 自绘 UI 与交互要点
 
 - **视图层级**：`view`（主题背景色，铺满含底部安全区）→ `KeyboardView`（约束到 `safeAreaLayoutGuide`）：`toolbarView` / `candidateBar` / `keyArea`（键帽）/ `mascotView`（最后加入，黑猫与黑色手臂绘制在候选栏和键帽之上且不拦截触摸）+ `toastLabel` + 按需 `OverlaySheetView`。仅外层用 Auto Layout，内部手动 frame（避免每键约束重建）。
-- **高度**：竖屏 工具栏 34 + 吉祥物 38（可关）+ 候选栏 56 + 键区 4×40 + 3×6 间距 + 上下 4×2 = **314**（不含安全区）；关闭吉祥物 276；横屏（垂直 SizeClass 紧凑）工具栏 30 + 候选 40 + 键区 4×34 + 3×4 间距 + 6 = **224**，隐藏吉祥物条。控制器请求高度 = 上述 + `safeAreaInsets.top + bottom`（优先级 999）；系统给到的高度更小时，`KeyboardLayoutCalculator.layout` 按可用高度压缩行高（下限 22pt）。
+- **高度**：竖屏 工具栏 34 + 候选栏 56 + 键区 4×40 + 3×6 间距 + 上下 4×2 = **276**（不含安全区；黑猫吉祥物为悬浮层，坐在候选栏右侧、黑色粗手臂常驻垂进键区第一行，不占布局高度）；横屏（垂直 SizeClass 紧凑）工具栏 30 + 候选 40 + 键区 4×34 + 3×4 间距 + 6 = **224**，隐藏吉祥物条。控制器请求高度 = 上述 + `safeAreaInsets.top + bottom`（优先级 999）；系统给到的高度更小时，`KeyboardLayoutCalculator.layout` 按可用高度压缩行高（下限 22pt）。
 - **键帽**：`KeyCapView` 为 `UIView` + `UILabel`（主文字 + 上划提示小字）/`UIImageView`；圆角/阴影/背景来自主题；按下 `transform 0.95`、阴影消失、背景变 `key_pressed`（强调键变 accent 0.82）；退格按下即删一次，0.42s 后每 0.085s 连发；滑出键帽取消（已上划时不取消）。SF Symbols：`shift`/`shift.fill`、`delete.left`、`globe`、`return`（数字面板 `↵`），缺失时回退文字。
 - **上滑气泡与长按面板**：字母键上划（竖直位移超过 `max(8, 0.26×键高)` 且 ≥ 横向 0.75 倍）先弹出白色圆角竖向气泡显示当前上划字符（约 1.2×键宽 × 1.5×键高，带底部小尾巴与浅阴影）；按住不动持续 0.5s 切换为横向白色圆角三格面板（`KeyboardLayoutCalculator.keyVariants(for:)` → `[小写, 上划符号, 大写]`，如 `j / & / J`，中间上划项蓝底白字选中、当前键 `J` 高亮，下方原键变灰底展示上划符号）；面板内左右滑动切换选中项（`HorizontalSlideTracker` 风格累计步进），松手输入所选内容；未达长按直接松手输入气泡所示字符。中/英文模式上划符号各一套（中文 `“ ？ （ ） ： ； ’ ~ ! @ # % & *`，英文 ASCII `" ? ( ) : ; ' ~ ! @ # % & *`），切换时重排字母面板。
 - **中英文切换**：「中/英」位于空格右侧、回车左侧；点击切换 `isEnglishMode`（当前激活字以 `accent` 粗体高亮，另一字与 `/` 为次要色），切到英文前先提交未上屏拼音；英文模式下字母直接上屏（受 Shift 影响大小写）不进拼音，数字/符号/空格/回车语义不变；状态占位显示「英文模式 · 点击「中/英」切回中文」并 Toast 提示。

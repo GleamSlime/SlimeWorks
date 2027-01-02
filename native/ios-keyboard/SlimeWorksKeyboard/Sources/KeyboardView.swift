@@ -271,15 +271,17 @@ final class KeyboardView: UIView {
         toolbarView.frame = CGRect(x: 0, y: 0, width: width, height: metrics.toolbarHeight)
         y += metrics.toolbarHeight
 
-        let mascotHeight = mascotVisible ? metrics.mascotHeight : 0
-        mascotView.isHidden = mascotHeight <= 0
-        mascotView.frame = CGRect(x: 0, y: y, width: width, height: mascotHeight)
-        y += mascotHeight
-
         candidateBar.frame = CGRect(x: 0, y: y, width: width, height: metrics.candidateHeight)
         y += metrics.candidateHeight
 
         keyArea.frame = CGRect(x: 0, y: y, width: width, height: max(0, height - y))
+
+        // 吉祥物悬浮层：不占独立条带，黑猫坐在候选栏内右侧（参考视频约 0.78 宽度处），
+        // 黑色手臂从身体垂下、末端搭进键区第一行。compact 时隐藏。
+        let mascotOverlayHeight = y + 16
+        mascotView.isHidden = !mascotVisible
+        mascotView.frame = CGRect(x: max(0, width - 120), y: 0, width: min(120, width), height: mascotOverlayHeight)
+
         effectLayer.frame = bounds
         layoutKeys(metrics: metrics, mascotVisible: mascotVisible)
         layoutToast()
@@ -468,7 +470,7 @@ final class KeyboardView: UIView {
         let fit = toastLabel.sizeThatFits(CGSize(width: maxWidth - 24, height: 80))
         let width = min(maxWidth, ceil(fit.width) + 24)
         let height = ceil(fit.height) + 12
-        let top = toolbarView.frame.maxY + (mascotView.isHidden ? 0 : mascotView.frame.height) + candidateBar.frame.height
+        let top = toolbarView.frame.maxY + candidateBar.frame.height
         toastLabel.frame = CGRect(x: (bounds.width - width) / 2, y: top + 8, width: width, height: height)
     }
 }

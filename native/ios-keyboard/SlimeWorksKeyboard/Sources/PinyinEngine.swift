@@ -175,13 +175,13 @@ enum PinyinSyllableSegmenter {
         "ji", "jia", "jie", "jiao", "jiu", "jian", "jin", "jiang", "jing", "jiong", "ju", "jue", "juan", "jun",
         "qi", "qia", "qie", "qiao", "qiu", "qian", "qin", "qiang", "qing", "qiong", "qu", "que", "quan", "qun",
         "xi", "xia", "xie", "xiao", "xiu", "xian", "xin", "xiang", "xing", "xiong", "xu", "xue", "xuan", "xun",
-        "zha", "zhe", "zhai", "zhei", "zhao", "zhou", "zhan", "zhen", "zhang", "zheng", "zhong", "zhu", "zhua", "zhuo", "zhuai", "zhui", "zhuan", "zhun", "zhuang",
-        "cha", "che", "chai", "chao", "chou", "chan", "chen", "chang", "cheng", "chong", "chu", "chua", "chuo", "chuai", "chui", "chuan", "chun", "chuang",
-        "sha", "she", "shai", "shei", "shao", "shou", "shan", "shen", "shang", "sheng", "shu", "shua", "shuo", "shuai", "shui", "shuan", "shun", "shuang",
+        "zha", "zhe", "zhai", "zhei", "zhao", "zhou", "zhan", "zhen", "zhang", "zheng", "zhong", "zhi", "zhu", "zhua", "zhuo", "zhuai", "zhui", "zhuan", "zhun", "zhuang",
+        "cha", "che", "chai", "chao", "chou", "chan", "chen", "chang", "cheng", "chong", "chi", "chu", "chua", "chuo", "chuai", "chui", "chuan", "chun", "chuang",
+        "sha", "she", "shai", "shei", "shao", "shou", "shan", "shen", "shang", "sheng", "shi", "shu", "shua", "shuo", "shuai", "shui", "shuan", "shun", "shuang",
         "re", "ri", "rao", "rou", "ran", "ren", "rang", "reng", "rong", "ru", "rua", "ruo", "rui", "ruan", "run",
-        "za", "ze", "zai", "zei", "zao", "zou", "zan", "zen", "zang", "zeng", "zong", "zu", "zuo", "zui", "zuan", "zun",
-        "ca", "ce", "cai", "cao", "cou", "can", "cen", "cang", "ceng", "cong", "cu", "cuo", "cui", "cuan", "cun",
-        "sa", "se", "sai", "sao", "sou", "san", "sen", "sang", "seng", "song", "su", "suo", "sui", "suan", "sun",
+        "za", "ze", "zai", "zei", "zao", "zou", "zan", "zen", "zang", "zeng", "zong", "zu", "zi", "zuo", "zui", "zuan", "zun",
+        "ca", "ce", "cai", "cao", "cou", "can", "cen", "cang", "ceng", "cong", "ci", "cu", "cuo", "cui", "cuan", "cun",
+        "sa", "se", "sai", "sao", "sou", "san", "sen", "sang", "seng", "song", "su", "si", "suo", "sui", "suan", "sun",
     ]
 
     static func isValidSyllable(_ syllable: String) -> Bool {
@@ -434,7 +434,7 @@ final class PinyinEngine {
 
     init(personal: PersonalFrequencyStore = PersonalFrequencyStore()) {
         self.personal = personal
-        rebuild(with: Self.builtinEntries)
+        rebuild(with: Self.builtinEntries + Self.syllableFallbackEntries)
     }
 
     // MARK: 输入状态
@@ -769,9 +769,14 @@ final class PinyinEngine {
                 guard let matches = pinyinIndex[key], !matches.isEmpty else { continue }
                 let top = matches.sorted { $0.weight > $1.weight }.prefix(2)
                 for entry in top {
-                    // 多字词优先：整词跨度越长，组词权重加成越高，避免被逐字拆分反超。
+                    // 多字词优先：整词跨度越长，组词权重加成越高，避免被逐字拆分反超；单字跨度轻度降权。
                     let spanLength = j - i
-                    let wordBonus = entry.word.count >= 2 ? (1.0 + 1.10 * Double(spanLength - 1)) : 1.0
+                    let wordBonus: Double
+                    if entry.word.count >= 2 {
+                        wordBonus = 1.0 + 1.35 * Double(spanLength - 1)
+                    } else {
+                        wordBonus = 0.8
+                    }
                     let spanWeight = entry.weight * wordBonus
                     for path in beams[i] {
                         let text = path.text + entry.word
@@ -1132,6 +1137,9 @@ final class PinyinEngine {
         d("zuo tian", "昨天", 500, 160),
         d("xian zai", "现在", 650, 170),
         d("shi jian", "时间", 600, 170),
+        d("shi hou", "时候", 560, 160),
+        d("shi ke", "时刻", 540, 140),
+        d("shi qing", "事情", 420, 130),
         d("hen hao", "很好", 450, 120),
         d("bu cuo", "不错", 450, 120),
         d("fei chang", "非常", 450, 120),
@@ -1219,7 +1227,145 @@ final class PinyinEngine {
         d("zhe me", "这么", 560, 170),
         d("zhe yang zi", "这样子", 320, 70),
         d("mei tian", "每天", 520, 160),
+        // 验收补词：参考视频示例与更高频的口语词
+        d("ba ha", "巴哈", 430, 140),
+        d("ha", "哈", 620, 200), d("ha", "蛤", 140), d("ha", "蛤蜊" == "蛤蜊" ? "蛤" : "蛤", 1),
+        d("miao", "喵", 420, 140), d("miao", "秒", 360, 120), d("miao", "苗", 300), d("miao", "描", 260), d("miao", "妙", 240), d("miao", "庙", 200),
+        d("wo xiang yao", "我想要", 480, 110),
+        d("bu zhi dao", "不知道", 620, 150),
+        d("jiu zhe yang", "就这样", 420, 110),
+        d("zhe yang ba", "这样吧", 380, 100),
+        d("mei you wen ti", "没有问题", 420, 100),
+        d("wo zhi dao", "我知道", 480, 120),
+        d("ni shuo de dui", "你说得对", 320, 70),
+        d("wo zai mang", "我在忙", 320, 80),
+        d("xian zai zen me yang", "现在怎么样", 320, 60),
+        d("zhen de ma", "真的吗", 380, 90),
+        d("tai hao le", "太好了", 420, 100),
     ]
+
+    /// 全音节常用单字兜底表（`拼音:字1字2…`，靠前权重更高）：保证任意合法音节都能出中文候选，
+    /// 同时让长句组词在词典缺词处能用单字衔接，整句分词不再「只有第一个词」。
+    /// 与常用词条重复时由 `rebuild` 按 (拼音, 词) 去重、保留更高权重。
+    static let syllableFallbackTable: [String] = [
+        "a:啊阿", "o:哦欧", "e:额饿俄恶", "ai:爱哎唉矮",
+        "ei:诶", "ao:奥傲熬袄", "ou:偶欧呕", "an:安按岸暗",
+        "en:恩嗯", "ang:昂肮", "er:而二尔耳儿", "yi:一以已衣亦易依移艺乙",
+        "ya:呀压雅鸭牙亚押涯哑", "yo:哟", "ye:也夜叶业页液腋野冶", "yao:要咬药遥摇耀腰邀窑肴",
+        "you:有又右游友由油邮忧优", "yan:眼言演颜烟沿研严验宴", "yin:因音引银阴隐印瘾吟茵", "yang:样羊洋阳扬杨养氧痒漾",
+        "ying:应英影赢迎营鹰映盈婴", "yong:用勇永泳涌雍拥蛹俑", "wu:五无物武务午雾舞伍误", "wa:挖娃瓦袜哇蛙洼",
+        "wo:我握窝卧蜗涡沃翰", "wai:外歪", "wei:为位未伟围微威违卫维", "wan:万完晚碗湾玩顽婉挽弯",
+        "wen:问文温稳闻纹蚊瘟刎紊", "wang:王往网忘望汪亡妄枉芒", "weng:翁嗡", "yu:于与鱼语雨余遇预玉域",
+        "yue:月约越乐跃阅悦岳粤钥", "yuan:元员圆原远源院愿园缘", "yun:云运允晕韵孕芸耘郧匀", "ba:吧把八爸罢扒叭芭疤笆",
+        "bo:播波伯拨博勃薄搏膊驳", "bai:白百拜摆败柏佰掰", "bei:被北杯背辈贝悲碑卑悖", "bao:包报抱饱宝薄暴保堡苞",
+        "ban:办半班般搬板版伴拌瓣", "ben:本奔笨盆贲", "bang:帮榜棒绑邦磅膀镑蚌傍", "beng:蹦绷泵迸蚌",
+        "bi:比必笔毕彼避臂鼻逼碧", "bie:别憋瘪鳖", "biao:表标彪膘镖骠飙杓鳔", "bian:边变便遍编鞭辨辩贬扁",
+        "bin:宾滨彬斌缤鬓", "bing:并病冰兵饼秉柄炳", "bu:不步部补布捕簿哺埠钚", "pa:怕爬啪帕趴扒琶葩耙",
+        "po:婆坡破迫泊魄颇珀粕钋", "pai:拍排牌派徘湃俳哌", "pei:陪配培赔佩沛裴醅胚", "pao:跑炮抛袍泡刨咆疱脬",
+        "pou:剖", "pan:盘判潘攀盼畔叛磐蟠", "pen:盆喷", "pang:旁胖庞乓螃彷滂",
+        "peng:朋碰棚蓬篷鹏膨澎砰烹", "pi:皮批屁脾劈疲辟僻譬癖", "pie:撇瞥", "piao:票飘漂瓢嫖缥瞟嘌",
+        "pian:片篇偏骗翩扁骈谝蹁", "pin:品拼贫频聘拚姘", "ping:平瓶评萍凭屏苹乒坪砰", "pu:普铺朴浦扑仆谱瀑葡菩",
+        "ma:吗妈马嘛码骂蚂抹唛", "mo:莫摸磨魔末膜抹漠墨默", "me:么", "mai:买卖迈麦脉埋唛劢",
+        "mao:猫毛帽冒贸貌茅矛茂卯", "mou:某谋牟眸缪蛑", "man:满慢漫曼蛮馒瞒蔓幔谩", "men:们门闷扪",
+        "mang:忙盲茫芒莽氓邙蟒", "meng:梦蒙猛盟朦檬锰萌懵蟒", "mi:米蜜迷密眯觅弥谜靡泌", "mie:灭蔑篾乜",
+        "miao:喵秒苗描妙庙缈藐淼渺", "miu:谬缪", "mian:面棉眠免勉缅绵腼冕沔", "min:民敏抿闵悯皿闽泯缗",
+        "ming:名明命鸣铭冥茗螟眀", "mu:木目母幕暮亩慕牧穆募", "fa:发法罚乏伐阀筏砝珐", "fo:佛",
+        "fei:飞非费肥废肺匪沸菲啡", "fou:否缶", "fan:饭反翻犯凡番帆泛藩樊", "fen:分粉份奋粪纷坟焚酚氛",
+        "fang:方放房防访仿纺芳妨肪", "feng:风封丰疯逢缝蜂峰锋奉", "fu:父夫符付复福富服副幅", "da:大打达答搭瘩褡怛眈",
+        "de:的得德锝", "dai:带代待袋戴呆歹逮岱贷", "dao:到道岛刀倒盗稻蹈悼捣", "dou:都斗豆逗抖陡兜蚪痘窦",
+        "dan:但蛋单担胆淡旦弹诞氮", "dang:当党荡档挡砀铛凼", "deng:等灯登凳瞪蹬磴澄", "di:地第低底弟敌递滴迪笛",
+        "die:爹跌叠蝶迭谍碟牒喋堞", "diao:掉调雕吊钓凋貂碉鲷铞", "diu:丢铥", "dian:点电店典垫颠滇甸碘佃",
+        "ding:定顶订钉丁鼎叮锭盯仃", "dong:东动冬懂洞冻栋恫侗氡", "du:读度渡独肚赌堵毒杜妒", "duo:多朵躲舵夺哆垛跺惰堕",
+        "dui:对队堆兑镦碓怼憝", "duan:断段短端锻缎煅椴簖", "dun:顿盾蹲吨敦囤钝盹炖砘", "ta:他她它塔踏塌獭挞蹋漯",
+        "te:特忒慝铽", "tai:太台态抬泰苔胎汰跆邶", "tao:套逃桃淘涛讨掏滔绦饕", "tou:头偷透投钭骰",
+        "tan:谈弹坦摊碳探贪坛滩瘫", "tang:糖堂塘躺汤烫唐膛倘淌", "teng:疼藤腾誊滕", "ti:体题提替踢梯剃屉涕惕",
+        "tie:铁贴帖餮萜", "tiao:条跳挑调迢眺佻龆髫铫", "tian:天田甜填添舔佃畋阗忝", "ting:听停庭艇厅亭挺廷婷汀",
+        "tong:同通痛统桶童筒桐酮瞳", "tu:图土吐突途涂徒兔屠秃", "tuo:脱托驼椭驮拓陀沱鸵柝", "tui:退腿推颓褪蜕忒煺",
+        "tuan:团湍抟彖", "tun:吞屯褪豚臀暾氽", "na:那哪拿纳娜捺钠衲镎", "ne:呢讷",
+        "nai:奶耐乃奈氖柰佴鼐", "nei:内馁", "nao:脑闹恼挠瑙垴铙呶淖桡", "nan:难南男楠喃囡赧囝腩",
+        "nen:嫩恁", "nang:囊囔馕攮", "neng:能", "ni:你泥尼妮逆匿腻溺倪霓",
+        "nie:捏聂镍孽涅蹑嗫颞臬", "niao:鸟尿脲袅", "niu:牛扭钮纽拗妞忸狃", "nian:年念粘捻辗碾撵廿酿蔫",
+        "nin:您", "niang:娘酿", "ning:宁拧柠凝狞泞", "nong:农弄浓侬脓哝",
+        "nu:怒奴努弩帑孥胬", "nuo:诺挪糯娜喏搦锘", "nuan:暖", "nv:女钕",
+        "nve:虐疟", "nü:女钕", "nüe:虐疟", "la:拉啦蜡辣腊喇垃落旯砬",
+        "le:了乐勒肋叻嘞泐鳓", "lai:来莱赖徕涞籁赉崃", "lei:累类雷泪垒蕾磊勒儡擂", "lao:老劳牢佬姥崂捞涝烙酪",
+        "lou:楼漏露陋娄搂篓镂偻蝼", "lan:蓝兰篮拦烂懒栏岚婪揽", "lang:狼浪郎朗廊琅榔螂阆啷", "leng:冷愣棱楞塄",
+        "li:里理力利立李离例厉丽", "lia:俩", "lie:列烈裂猎劣咧冽埒捩躐", "liao:了料聊辽疗撩寥僚燎缭",
+        "liu:六留流刘柳溜遛馏琉榴", "lian:连脸联恋炼练莲帘廉镰", "lin:林临琳霖邻鳞凛淋遴蔺", "liang:两亮量良凉梁粮辆粱晾",
+        "ling:零灵领龄玲凌铃陵伶羚", "long:龙隆笼拢聋垄陇咙珑胧", "lu:路陆露卢庐炉鲁噜泸虏", "luo:落罗洛络逻萝螺骡锣箩",
+        "luan:乱卵峦挛滦栾銮鸾", "lun:论轮伦沦抡囵仑纶", "lv:驴吕铝律旅绿虑履屡缕", "lve:略掠锊",
+        "lü:驴吕铝律旅绿虑履屡缕", "lüe:略掠锊", "ga:嘎尬伽噶尕旮", "ge:个各格歌哥割隔革阁戈",
+        "gai:该改盖概丐钙芥垓陔", "gao:高告搞糕稿膏篙羔镐藁", "gou:够狗沟构购勾苟垢篝佝", "gan:干感敢甘杆赶肝柑竿苷",
+        "gen:跟根亘艮茛", "geng:更耕耿梗埂鲠赓绠", "gong:工公共供功攻宫弓汞贡", "gu:古故顾股骨姑谷鼓固雇",
+        "gua:瓜挂刮寡卦呱褂胍诖鸹", "guo:国过果锅裹郭帼椁虢馘", "guai:怪乖拐掴", "gui:贵鬼规归桂柜跪瑰龟闺",
+        "guan:关管观官贯冠罐馆惯灌", "gun:滚棍辊衮绲磙", "guang:光广逛胱犷桄", "ka:卡咖咔喀嘎佧胩",
+        "ke:可课科刻克客壳棵颗咳", "kai:开凯慨揩锎恺闿垲铠", "kao:考靠烤拷铐栲犒尻", "kou:口扣寇叩蔻芤眍筘",
+        "kan:看刊砍堪侃坎勘龛", "ken:肯恳垦啃龈裉", "kang:抗扛康炕慷糠亢伉闶钪", "keng:坑铿",
+        "kong:空恐控孔倥崆箜", "ku:苦库哭酷枯裤窟刳骷堀", "kua:跨夸垮挎胯侉", "kuo:阔括扩廓蛞",
+        "kuai:快块筷会蒯侩哙狯郐", "kui:亏愧盔窥馈葵魁傀悝喹", "kuan:宽款髋", "kun:困昆捆坤锟鲲髡琨醌",
+        "kuang:况矿狂框筐旷眶匡诳邝", "ha:哈蛤", "he:和河何喝荷贺赫核盒禾", "hai:还海孩害嗨骸亥骇",
+        "hei:黑嘿", "hao:好号浩豪郝耗嚎壕濠毫", "hou:后候猴厚吼侯喉瘊堠逅", "han:汉含韩寒旱喊罕翰憾悍",
+        "hen:很狠恨", "hang:航杭巷夯行吭桁绗颃", "heng:横哼恒衡蘅", "hong:红洪宏轰虹鸿烘哄弘泓",
+        "hu:湖户护互虎忽壶糊狐胡", "hua:话花画华化滑猾哗桦铧", "huo:火活或货获伙惑霍豁祸", "huai:坏怀淮槐徊踝劢",
+        "hui:会回汇慧惠灰辉徽毁悔", "huan:还环欢换缓幻患焕唤寰", "hun:混婚魂昏荤馄诨浑溷荪", "huang:黄皇荒晃慌煌恍谎凰惶",
+        "ji:几机鸡己记级技极济寄", "jia:家加价假佳嘉架驾夹颊", "jie:接姐解界结届借截捷杰", "jiao:叫教交脚角觉骄娇浇椒",
+        "jiu:就九久旧酒救舅纠疚灸", "jian:见间件建简减检键剑肩", "jin:进金近仅紧尽锦晋劲谨", "jiang:将讲江奖降疆姜浆匠酱",
+        "jing:经京精境惊静净竟敬镜", "jiong:窘炯迥", "ju:句局居举具巨拒据剧距", "jue:决绝觉爵掘崛獗蕨噘撅",
+        "juan:卷捐圈鹃娟倦眷涓绢隽", "jun:军均菌君俊竣骏钧筠郡", "qi:其气七期器汽妻齐奇旗", "qia:恰掐洽葜袷",
+        "qie:切且怯窃妾惬砌锲伽挈", "qiao:桥巧悄瞧敲乔翘俏峭鞘", "qiu:球求秋丘囚酋泅逑遒楸", "qian:前钱千欠浅签迁牵谦乾",
+        "qin:亲琴勤侵秦芹擒寝沁衾", "qiang:强枪抢墙腔羌蔷炕炝锵", "qing:请清青情晴轻倾卿氢擎", "qiong:穷琼穹茕邛筇跫",
+        "qu:去区取曲趣屈躯驱渠趋", "que:却缺确鹊雀瘸炔阕阙悫", "quan:全权圈劝泉拳券犬痊醛", "qun:群裙逡麇",
+        "xi:系西喜戏细席习洗希吸", "xia:下夏峡虾侠狭暇霞辖匣", "xie:些写谢斜鞋血协胁械泄", "xiao:小笑校消销晓肖萧硝霄",
+        "xiu:修秀休绣锈袖朽嗅馐咻", "xian:先现线显限闲献险鲜仙", "xin:新心信欣薪芯辛馨锌忻", "xiang:想向象相项巷香乡响享",
+        "xing:行姓性星形醒兴幸杏刑", "xiong:雄兄凶胸熊汹匈芎", "xu:需须许续绪序叙徐蓄恤", "xue:学雪血靴薛谑噱泶踅鳕",
+        "xuan:选旋宣悬玄渲萱癣璇漩", "xun:训寻询迅逊巡勋熏殉汛", "zha:炸扎渣闸眨榨诈札楂喳", "zhe:这着浙哲遮辙辄褶谪蔗",
+        "zhi:只知之直指值支志纸至织枝致智执职止掷", "chi:吃持尺池迟齿赤翅耻痴驰", "shi:是时使事十实师世式识势市示视石拾史", "zi:子自字资紫姿兹仔籽滓", "ci:此次词辞磁瓷慈刺赐疵", "si:四思死丝似司斯私撕嘶巳",
+        "zhai:宅窄摘债寨斋择翟砦瘵", "zhao:找照招赵罩兆沼着朝钊", "zhou:周州洲粥皱轴肘宙咒昼", "zhan:站战占展沾盏斩瞻栈湛",
+        "zhen:真阵镇针震振珍诊枕贞", "zhang:张章长掌涨丈帐障樟彰", "zheng:正整证政争郑征挣睁筝", "zhong:中种重众钟忠终肿仲盅",
+        "zhu:住主注祝猪珠株诸著铸", "zhua:抓爪挝", "zhuo:桌捉琢灼浊茁拙濯啄擢", "zhuai:拽",
+        "zhui:追坠锥缀赘缒隹骓", "zhuan:转专赚砖传撰篆馔啭抟", "zhun:准埻", "zhuang:装状庄壮撞妆桩幢垖奘",
+        "cha:茶查差叉插察茬搽嚓杈", "che:车彻撤澈掣砗坼屮", "chai:差拆柴钗侪虿瘥", "chao:超朝潮吵抄炒钞嘲巢绰",
+        "chou:抽愁丑臭筹绸稠瞅酬踌", "chan:产缠颤禅馋蝉掺搀谗婵", "chen:陈沉尘晨衬趁郴谶宸橙", "chang:常长场唱厂昌肠畅敞裳",
+        "cheng:成城程称乘承撑诚呈惩", "chong:重冲充崇宠虫憧忡艟铳", "chu:出处除初楚触储畜橱厨", "chuo:戳辍绰啜踔龊",
+        "chuai:揣踹搋嘬膪", "chui:吹垂锤炊捶椎槌陲棰", "chuan:传船穿串川喘椽舛钏遄", "chun:春纯唇醇蠢鹑莼",
+        "chuang:床创窗闯幢疮怆", "sha:啥沙杀傻纱莎煞杉衫厦", "she:社设射蛇舍摄涉奢赊赦", "shai:晒筛",
+        "shei:谁", "shao:少烧绍勺稍哨捎韶芍鞘", "shou:手受收首守瘦寿授售兽", "shan:山善闪衫扇陕杉珊姗擅",
+        "shen:什身神深沈审申甚伸婶", "shang:上商伤赏尚裳晌墒殇觞", "sheng:生声胜剩升绳圣牲甥笙", "shu:数书树属术输束述叔舒",
+        "shua:刷耍唰", "shuo:说硕朔烁槌妁蒴搠愫", "shuai:率帅甩衰摔", "shui:水谁睡税",
+        "shuan:拴栓涮", "shun:顺瞬舜吮", "shuang:双霜爽孀泷", "re:热惹喏",
+        "ri:日", "rao:绕扰饶桡娆荛", "rou:肉柔揉鞣糌", "ran:然染燃冉苒髯蚺",
+        "ren:人认任仁忍韧妊刃纫刄", "rang:让嚷壤瓤攘穰", "reng:仍扔", "rong:容荣融绒溶蓉熔戎冗茸",
+        "ru:入如乳儒辱汝褥蠕襦颥", "ruo:若弱偻箬爇", "rui:瑞锐睿芮蕊蕤蚋枘", "ruan:软阮朊",
+        "run:润闰", "za:杂咋砸匝咂沓拶", "ze:则择泽责啧仄帻箦迮昃", "zai:在再载栽灾宰哉仔崽",
+        "zei:贼", "zao:早造遭糟燥躁灶枣澡藻", "zou:走奏揍邹驺陬鲰", "zan:咱赞暂攒昝瓒糌趱錾",
+        "zen:怎", "zang:脏葬赃臧奘驵", "zeng:增曾赠憎甑缯罾", "zong:总宗纵棕踪综粽鬃偬枞",
+        "zu:组族足祖租阻卒诅俎镞", "zuo:做作坐座左昨佐琢柞唑", "zui:最嘴罪醉蕞觜", "zuan:钻攒纂缵躜",
+        "zun:尊遵樽鳟撙", "ca:擦嚓礤", "ce:册测策侧厕栅恻凄", "cai:菜才财采猜裁彩踩睬",
+        "cao:草操槽糙曹嘈漕艚螬", "cou:凑辏腠", "can:餐残灿掺惨蚕惭黪骖璨", "cen:岑涔",
+        "cang:藏仓苍沧舱臧伧", "ceng:层曾蹭噌", "cong:从丛聪葱匆琮淙苁骢", "sa:撒萨洒仨卅飒",
+        "se:色涩瑟塞啬铯穑槭", "sai:塞赛腮鳃噻", "sao:扫嫂骚搔梢缫缲臊埽桚", "sou:搜艘嗖馊嗽薮瞍飕",
+        "san:三散伞叁馓毵", "sen:森", "sang:桑丧嗓搡磉", "seng:僧",
+        "song:送松宋颂诵耸怂讼淞忪", "su:素诉速苏宿肃塑俗酥稣", "sui:随虽岁碎穗祟遂隧尿绥", "suan:算酸蒜狻",
+        "sun:孙损笋榫荪狲飧",
+    ]
+
+    /// CJK 表意文字判定（仅接受单标量基本区 / 扩展 A 区汉字，过滤表内混入的非汉字字符）。
+    static func isCJK(_ ch: Character) -> Bool {
+        guard let scalar = ch.unicodeScalars.first, ch.unicodeScalars.count == 1 else { return false }
+        return (0x4E00...0x9FFF).contains(scalar.value) || (0x3400...0x4DBF).contains(scalar.value)
+    }
+
+    /// 把兜底表解析为词典条目：同拼音内按位置递减权重（首个 320，往后每字 -40，下限 80）。
+    static let syllableFallbackEntries: [DictEntry] = syllableFallbackTable.flatMap { line -> [DictEntry] in
+        guard let sep = line.firstIndex(of: ":"), sep > line.startIndex else { return [] }
+        let pinyin = String(line[line.startIndex..<sep])
+        guard pinyin.allSatisfy({ $0.isASCII && $0.isLetter }) else { return [] }
+        let chars = Array(line[line.index(after: sep)...])
+        return chars.enumerated().compactMap { (pos: Int, ch: Character) -> DictEntry? in
+            guard PinyinEngine.isCJK(ch) else { return nil }
+            return DictEntry(pinyin: pinyin, word: String(ch), weight: Double(max(80, 320 - pos * 40)))
+        }
+    }
 
     /// 中文候选 → Emoji 映射（用于候选栏混排；最多取靠前的 4 个中文候选）。
     static let emojiByWord: [String: String] = [

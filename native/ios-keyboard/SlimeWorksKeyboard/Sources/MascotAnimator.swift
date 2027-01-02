@@ -17,8 +17,8 @@ import UIKit
 final class MascotAnimator {
     static let maxParticles = 8
     static let particlesPerTrigger = 6
-    /// 黑色手臂线宽（约等于猫腿粗）。
-    static let armLineWidth: CGFloat = 6.0
+    /// 黑色手臂线宽（与吉祥物常驻垂下的手臂一致，约等于猫腿粗）。
+    static let armLineWidth: CGFloat = 5.4
     static let armCoreWidth: CGFloat = 0.1
     /// 参考视频中的手：纯黑（#111113）。
     static let handColor = UIColor(hex: "#111113") ?? UIColor.black

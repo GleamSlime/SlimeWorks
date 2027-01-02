@@ -513,6 +513,21 @@ do {
     check(PinyinSyllableSegmenter.segmented("nihao") == "ni'hao", "nihao → ni'hao")
     check(PinyinSyllableSegmenter.syllables(of: "xi'an") == ["xi", "an"], "分隔符保留分段")
     check(PinyinSyllableSegmenter.isValidSyllable("zhuang") && !PinyinSyllableSegmenter.isValidSyllable("zz"), "合法音节判断")
+    for core in ["zhi", "chi", "shi", "zi", "ci", "si"] {
+        check(PinyinSyllableSegmenter.isValidSyllable(core), "翘舌/平舌音节 \(core) 合法")
+    }
+    check(PinyinSyllableSegmenter.segmented("nihaoshijie") == "ni'hao'shi'jie", "含 shi 的长句切分 ni'hao'shi'jie")
+    check(PinyinSyllableSegmenter.segmented("shijiehao") == "shi'jie'hao", "shijiehao → shi'jie'hao")
+
+    let engine2 = PinyinEngine()
+    engine2.setPreedit("nihaoshijie")
+    let nhs = engine2.candidates(for: "nihaoshijie")
+    check(nhs.first?.text == "你好世界", "nihaoshijie 首候选应为 你好世界，实际 \(nhs.first?.text ?? "nil")")
+    let miaoc = engine2.candidates(for: "miao")
+    check(miaoc.first?.text == "喵", "miao 首候选应为 喵，实际 \(miaoc.first?.text ?? "nil")")
+    check(miaoc.contains { $0.text == "秒" } && miaoc.contains { $0.text == "苗" }, "miao 含 秒/苗")
+    let hsj = engine2.candidates(for: "haoshijie")
+    check(hsj.contains { $0.text.hasSuffix("世界") }, "haoshijie 组词含 世界")
 
     let engine = PinyinEngine()
     engine.setPreedit("zheyangshurumeiwenti")
@@ -575,8 +590,9 @@ do {
 section("KeyboardLayout 几何")
 do {
     let portraitMascot = KeyboardLayoutCalculator.metrics(for: CGSize(width: 390, height: 400), mascotVisible: true, compactHeight: false)
-    check(portraitMascot.preferredHeight == 314, "竖屏含吉祥物推荐高度 = 34+38+56+4×40+3×6+8 = 314，实际 \(portraitMascot.preferredHeight)")
-    check(portraitMascot.topChromeHeight == 128, "topChrome = 工具栏 34 + 吉祥物 38 + 候选栏 56 = 128")
+    check(portraitMascot.mascotHeight == 0, "吉祥物为悬浮层，不再占用独立条带")
+    check(portraitMascot.preferredHeight == 276, "竖屏推荐高度 = 34+56+4×40+3×6+8 = 276，实际 \(portraitMascot.preferredHeight)")
+    check(portraitMascot.topChromeHeight == 90, "topChrome = 工具栏 34 + 候选栏 56 = 90")
     let portraitNoMascot = KeyboardLayoutCalculator.metrics(for: .zero, mascotVisible: false, compactHeight: false)
     check(portraitNoMascot.preferredHeight == 276, "关闭吉祥物推荐高度 276，实际 \(portraitNoMascot.preferredHeight)")
     let compact = KeyboardLayoutCalculator.metrics(for: .zero, mascotVisible: true, compactHeight: true)
@@ -730,12 +746,12 @@ do {
 
     let portraitSize = CGSize(width: 390, height: 304)
     let portraitOut = KeyboardLayoutCalculator.layout(rows: rowsShift, in: portraitSize, mascotVisible: true, compactHeight: false)
-    check(portraitOut.keyAreaSize.height == 176, "竖屏 304 键区高度 = 304 - 128 = 176，实际 \(portraitOut.keyAreaSize.height)")
-    check(portraitOut.effectiveRowHeight == 37, "竖屏 304 压缩行高 37，实际 \(portraitOut.effectiveRowHeight)")
+    check(portraitOut.keyAreaSize.height == 214, "竖屏 304 键区高度 = 304 - 90 = 214，实际 \(portraitOut.keyAreaSize.height)")
+    check(portraitOut.effectiveRowHeight == 40, "竖屏 304 行高 40，实际 \(portraitOut.effectiveRowHeight)")
     check(portraitOut.keys.count == rowsShift.flatMap { $0 }.count, "所有键位均生成 frame")
     verify(portraitOut, label: "竖屏 390×304")
     let portraitFull = KeyboardLayoutCalculator.layout(rows: rowsShift, in: CGSize(width: 390, height: 314), mascotVisible: true, compactHeight: false)
-    check(portraitFull.keyAreaSize.height == 186 && portraitFull.effectiveRowHeight == 40, "竖屏 314 推荐高度键区 186 / 行高 40")
+    check(portraitFull.keyAreaSize.height == 224 && portraitFull.effectiveRowHeight == 40, "竖屏 314 键区 224 / 行高 40")
     verify(portraitFull, label: "竖屏 390×314")
 
     // 窄屏（iPhone SE 宽度 375）与关闭吉祥物
@@ -754,7 +770,7 @@ do {
     verify(landscapeOut, label: "横屏 844×224")
 
     // 系统给到高度不足时压缩行高以适应（不低于 22）
-    let shrunk = KeyboardLayoutCalculator.layout(rows: rowsShift, in: CGSize(width: 390, height: 290), mascotVisible: true, compactHeight: false)
+    let shrunk = KeyboardLayoutCalculator.layout(rows: rowsShift, in: CGSize(width: 390, height: 252), mascotVisible: true, compactHeight: false)
     check(shrunk.effectiveRowHeight == 34, "高度不足时压缩行高到 34，实际 \(shrunk.effectiveRowHeight)")
     verify(shrunk, label: "压缩 390×290")
     let extreme = KeyboardLayoutCalculator.layout(rows: rowsShift, in: CGSize(width: 390, height: 200), mascotVisible: true, compactHeight: false)
@@ -765,8 +781,8 @@ do {
         .numbers, shifted: false, needsGlobe: true, returnLabel: "发送",
         in: portraitSize, mascotVisible: true, compactHeight: false
     )
-    check(numberOut.keyAreaSize.height == 176, "数字面板键区高度 176")
-    check(numberOut.effectiveRowHeight == 37, "数字面板行高 37，实际 \(numberOut.effectiveRowHeight)")
+    check(numberOut.keyAreaSize.height == 214, "数字面板键区高度 214")
+    check(numberOut.effectiveRowHeight == 40, "数字面板行高 40，实际 \(numberOut.effectiveRowHeight)")
     check(numberOut.keys.count == 21, "数字面板共 5+12+4=21 键，实际 \(numberOut.keys.count)")
     verify(numberOut, label: "竖屏 数字小键盘 390×304")
     let keyById = Dictionary(uniqueKeysWithValues: numberOut.keys.map { ($0.spec.id, $0.frame) })

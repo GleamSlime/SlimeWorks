@@ -119,7 +119,7 @@ final class MascotView: UIView {
         blackShapeLayer.strokeColor = furBlack.cgColor
         blackShapeLayer.lineWidth = max(1.2, catRect.width * 0.055)
         restArmLayer.strokeColor = furBlack.cgColor
-        restArmLayer.lineWidth = max(4.4, catRect.height * 0.118)
+        restArmLayer.lineWidth = max(4.6, catRect.width * 0.15)
         restArmLayer.strokeColor = furBlack.cgColor
         whiskerLayer.strokeColor = whiskerColor.cgColor
         whiskerLayer.fillColor = UIColor.clear.cgColor
@@ -203,8 +203,8 @@ final class MascotView: UIView {
         }
         let point: CGPoint
         switch hand {
-        case .right: point = CGPoint(x: catRect.minX + catRect.width * 0.74, y: catRect.minY + catRect.height * 0.90)
-        case .left: point = CGPoint(x: catRect.minX + catRect.width * 0.26, y: catRect.minY + catRect.height * 0.90)
+        case .right: point = CGPoint(x: catRect.minX + catRect.width * 0.68, y: catRect.minY + catRect.height * 0.84)
+        case .left: point = CGPoint(x: catRect.minX + catRect.width * 0.34, y: catRect.minY + catRect.height * 0.84)
         }
         return convert(point, to: view)
     }
@@ -219,11 +219,13 @@ final class MascotView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0, bounds.height > 0 else { return }
-        // 参考视频：黑猫位于条带右侧（约 0.78 宽度处），体型大于条带高度，向下叠在候选栏上沿。
-        let side = bounds.height >= 30 ? max(34, min(bounds.height + 14, 54)) : 28
-        let width = side * 1.04
-        let centerX = max(width / 2 + 16, bounds.width - max(64, side * 1.35))
-        catRect = CGRect(x: centerX - width / 2, y: (bounds.height - side) / 2 - 2, width: width, height: side)
+        // 参考视频：黑猫坐在候选栏内右侧（大头大眼白），两只粗黑手臂从身体底部垂下、
+        // 末端搭进键区第一行；手臂短而粗（线宽约 5pt），轻微外八。
+        let side = max(30, min(36, bounds.width * 0.30))
+        let width = side
+        let height = side * 1.30
+        let centerX = bounds.width * 0.30
+        catRect = CGRect(x: centerX - width / 2, y: bounds.height * 0.40, width: width, height: height)
         faceContainer.frame = bounds
         let headCenter = CGPoint(x: catRect.midX, y: catRect.minY + catRect.height * 0.40)
         faceContainer.anchorPoint = CGPoint(x: headCenter.x / bounds.width, y: headCenter.y / bounds.height)
@@ -272,19 +274,19 @@ final class MascotView: UIView {
         blackShapeLayer.lineWidth = max(1.2, catRect.width * 0.055)
         blackShapeLayer.strokeColor = furBlack.cgColor
 
-        // —— 两只手：从身体两侧垂下的黑色粗圆头手臂（静止姿态，搭在下方候选栏上） ——
+        // —— 两只手：从身体底部垂下的黑色粗圆头手臂（常驻静止姿态，末端搭进键区第一行） ——
         let arms = UIBezierPath()
-        let lineWidth = max(4.4, catRect.height * 0.118)
-        // 参考视频握手姿态：右臂从身体右侧垂直垂下搭在候选栏上沿；左臂从身体左下斜伸到左下方键区（静置）。
-        arms.move(to: u(0.72, 0.88))
+        let lineWidth = max(4.6, catRect.width * 0.15)
+        let armEndY = catRect.maxY + lineWidth * 4.2
+        arms.move(to: u(0.62, 0.86))
         arms.addQuadCurve(
-            to: CGPoint(x: catRect.maxX - 1.5, y: catRect.maxY + lineWidth * 5.4),
-            controlPoint: CGPoint(x: catRect.maxX + 1.0, y: catRect.maxY + lineWidth * 2.0)
+            to: CGPoint(x: catRect.maxX - lineWidth * 0.6, y: armEndY),
+            controlPoint: CGPoint(x: catRect.maxX + lineWidth * 0.5, y: catRect.maxY + lineWidth * 1.6)
         )
-        arms.move(to: u(0.30, 0.88))
+        arms.move(to: u(0.38, 0.86))
         arms.addQuadCurve(
-            to: CGPoint(x: catRect.minX - lineWidth * 11.0, y: catRect.maxY + lineWidth * 13.5),
-            controlPoint: CGPoint(x: catRect.minX - lineWidth * 2.5, y: catRect.maxY + lineWidth * 2.0)
+            to: CGPoint(x: catRect.minX + lineWidth * 0.6, y: armEndY),
+            controlPoint: CGPoint(x: catRect.minX - lineWidth * 0.5, y: catRect.maxY + lineWidth * 1.6)
         )
         restArmLayer.frame = bounds
         restArmLayer.path = arms.cgPath
@@ -315,9 +317,9 @@ final class MascotView: UIView {
         whiskerLayer.lineWidth = max(0.7, catRect.width * 0.026)
         whiskerLayer.lineCap = .round
 
-        // —— 两只大白圆眼 + 黑瞳孔 + 高光 ——
-        let leftFrame = ur(0.20, 0.28, 0.24, 0.27)
-        let rightFrame = ur(0.56, 0.28, 0.24, 0.27)
+        // —— 两只大白圆眼 + 黑瞳孔 + 高光（参考视频：眼白大、占脸部大部分） ——
+        let leftFrame = ur(0.14, 0.28, 0.30, 0.34)
+        let rightFrame = ur(0.56, 0.28, 0.30, 0.34)
         eyeSize = leftFrame.size
         pupilSize = leftFrame.width * 0.50
         for (eye, frame) in [(leftEye, leftFrame), (rightEye, rightFrame)] {

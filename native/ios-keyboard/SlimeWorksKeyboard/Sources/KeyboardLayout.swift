@@ -255,7 +255,9 @@ enum KeyboardLayoutCalculator {
     }
 
     static func metrics(for size: CGSize, mascotVisible: Bool, compactHeight: Bool) -> KeyboardLayoutMetrics {
-        // 横屏（垂直 SizeClass 紧凑）压缩工具栏/候选栏与行高；同时隐藏吉祥物条以让出高度。
+        // 横屏（垂直 SizeClass 紧凑）压缩工具栏/候选栏与行高。
+        // 吉祥物不再占用独立条带：它以悬浮层形式叠在工具栏/候选栏右上角（参考视频形态），
+        // 因此 `mascotHeight` 恒为 0，`mascotVisible` 只控制悬浮层是否显示。
         if compactHeight {
             return KeyboardLayoutMetrics(
                 toolbarHeight: 30, mascotHeight: 0, candidateHeight: 40, rowHeight: 34,
@@ -263,7 +265,7 @@ enum KeyboardLayoutCalculator {
             )
         }
         return KeyboardLayoutMetrics(
-            toolbarHeight: 34, mascotHeight: mascotVisible ? 38 : 0, candidateHeight: 56, rowHeight: 40,
+            toolbarHeight: 34, mascotHeight: 0, candidateHeight: 56, rowHeight: 40,
             rowSpacing: 6, horizontalPadding: 3, verticalPadding: 4, keySpacing: 6
         )
     }
