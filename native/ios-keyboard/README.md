@@ -364,7 +364,7 @@ App Group：`group.com.gleamslime.works.widgets`（`ImeSharedConfig.appGroupIden
 1. 未接入 `librime` / `librime-predict` iOS 静态库；`PinyinEngine` 是内置约 380 条的手写最小词库 + 音节切分/beam DP 组词/双拼/九宫格，长句覆盖有限（超出内置词/单字的音节组合无法组词），不是完整拼音引擎。
 2. 未实现节点在线联想（`ime_predict`）、`node_predict_enabled` 仅被读取未生效、`node_predict` 来源仅预留枚举；**唯一网络代码**为 P1 长句纠错（默认关闭，仅在开启完全访问且配置 `llm_endpoint` 时向 Ollama 兼容 `/api/generate` 发 POST，无加密/鉴权头）。
 3. 未实现选词事件上报（`ime_report_selection`）、 `ime_sync_user_model`、个人词频跨启动持久化：事件只在内存队列（上限 200），键盘不写共享容器。
-4. `ime/personal_freq.json` 与 `ime_clipboard_cache.json` 的格式是本次自定义的本地约定；主应用侧尚未落盘 `ime_clipboard_cache.json`，目前仅分享扩展（`SlimeWorksShare`）写入该缓存，Harness/模拟器未做真实 App Group 跨进程分享实测。
+4. `ime/personal_freq.json` 与 `ime_clipboard_cache.json` 的格式是本次自定义的本地约定；主应用侧尚未落盘 `ime_clipboard_cache.json`，目前仅分享扩展（`SlimeWorksShare`）写入该缓存，Harness/模拟器未做真实 App Group 跨进程分享实测。`SlimeWorksShare.appex` 目前只集成在本目录独立工程与 Harness（bundle id `com.gleamslime.works.ime.ios.keyboard.harness.share`），尚未加入 `ios/Runner.xcodeproj` 的发布嵌入（需要额外的分享扩展签名 profile 与 `scripts/ci/widget_release.py` 校验逻辑）；`LLMCorrection.swift` 已同步加入 Runner 的 `SlimeWorksKeyboard` target（`xcodebuild -target SlimeWorksKeyboard -sdk iphonesimulator` 构建通过）。
 5. 剪切板：不负责端到端解密；仅密文文本、图片条目无法在键盘内上屏/复制到系统剪贴板（需主应用复制；`UIPasteboard` 复制能力未实现）；主应用尚未落盘缓存文件时浮层只显示空态引导。无实时剪切板采集/轮询。
 6. 工具栏「文字样式 / 对话 / 贴纸」为说明浮层占位；「设置」打开的是键盘内状态说明，不跳转系统设置/主应用（`extensionContext?.open` 在键盘扩展内不可靠）；「布局」已可切换全拼/九宫格/双拼。
 7. Emoji 面板为 18 个常用 Emoji 的简化网格，非完整 Emoji 键盘；颜文字为 10 条内置列表。
