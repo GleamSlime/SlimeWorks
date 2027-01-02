@@ -102,6 +102,8 @@ final class KeyCapView: UIView {
 
     /// 按下瞬间（touchesBegan）：用于触发吉祥物状态与手臂动画。
     var onPressBegan: ((KeySpec) -> Void)?
+    /// 手指抬起/取消（touchesEnded / touchesCancelled）：吉祥物的手此时才从键上收回。
+    var onPressEnded: ((KeySpec) -> Void)?
     /// 触发一次键位语义（普通键在抬手时、退格在按下瞬间）。
     var onTap: ((KeySpec) -> Void)?
     /// 长按连发（仅退格）。
@@ -594,6 +596,7 @@ final class KeyCapView: UIView {
         didSwipeUp = false
         setPressed(false)
         slideTracker.reset()
+        onPressEnded?(spec)
         if swiped {
             let variants = popupVariants
             let chosen = variants.indices.contains(popupSelected) ? variants[popupSelected] : nil
@@ -625,6 +628,7 @@ final class KeyCapView: UIView {
         dismissPopup()
         slideTracker.reset()
         setPressed(false)
+        onPressEnded?(spec)
     }
 
     /// 诊断/冒烟测试钩子：模拟上划触发次键位（与 `touchesEnded` 的上划分支走同一回调）。

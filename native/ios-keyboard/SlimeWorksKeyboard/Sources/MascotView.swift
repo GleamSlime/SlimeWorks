@@ -250,10 +250,19 @@ final class MascotView: UIView {
         shoulderAnchor(for: .right, in: view)
     }
 
-    /// 标记某侧手正在拍键：该侧垂臂随即隐藏（那只手已伸出），约 450ms 后恢复垂臂。
+    /// 标记某侧手正在拍键：该侧垂臂随即隐藏（那只手已伸出），直到 `endStrike` 或兜底超时。
     func beginStrike(hand: MascotHand, nowMs: Int) {
         strikeHand = hand
-        strikeClearsAtMs = nowMs + 450
+        // 兜底：若宿主漏报抬起事件（如键盘切换），1.2s 后自动恢复垂臂。
+        strikeClearsAtMs = nowMs + 1200
+        rebuildHangArms()
+    }
+
+    /// 手指抬起：拍键侧手臂收回，该侧垂臂恢复（与 `MascotAnimator.releaseArm` 配对调用）。
+    func endStrike() {
+        guard strikeHand != nil else { return }
+        strikeHand = nil
+        strikeClearsAtMs = 0
         rebuildHangArms()
     }
 

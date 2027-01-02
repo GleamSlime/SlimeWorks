@@ -34,6 +34,8 @@ final class KeyboardView: UIView {
         didSet { if oldValue != returnLabel { setNeedsLayout() } }
     }
     private(set) var mascotEnabled = true
+    /// 当前被吉祥物按住的键（按下→抬起配对）；nil 表示没有按住的键。
+    private var activeStrikeKeyId: String?
     private(set) var reduceMotion = false
 
     let toolbarView = ToolbarView()
@@ -209,8 +211,17 @@ final class KeyboardView: UIView {
             let from = mascotView.shoulderAnchor(for: hand, in: self)
             mascotView.beginStrike(hand: hand, nowMs: now)
             animator.triggerArm(from: from, to: center, accent: MascotAnimator.handColor)
+            activeStrikeKeyId = spec.id
         }
         mascotView.startAnimations()
+    }
+
+    /// 手指抬起：吉祥物的手从键上沿甩尾弧线收回（按下期间一直按在键上）。
+    private func handlePressEnded(_ spec: KeySpec) {
+        guard spec.id == activeStrikeKeyId else { return }
+        activeStrikeKeyId = nil
+        animator.releaseArm()
+        mascotView.endStrike()
     }
 
     /// 选词/发送确认：吉祥物进入「发送」态，保持片刻后自动复位待机。
@@ -223,6 +234,7 @@ final class KeyboardView: UIView {
     /// 组合串清空：吉祥物立即复位待机，取消未完成的手臂/粒子动画。
     func notifyCompositionCleared() {
         guard mascotEnabled else { return }
+        activeStrikeKeyId = nil
         mascotView.handle(.clear)
         animator.cancelAll()
     }
@@ -234,6 +246,7 @@ final class KeyboardView: UIView {
     func stopAnimations() {
         mascotView.stopAnimations()
         animator.cancelAll()
+        activeStrikeKeyId = nil
         toastTimer?.invalidate()
         toastTimer = nil
         if !toastLabel.isHidden {
@@ -338,8 +351,13 @@ final class KeyboardView: UIView {
     private func makeKeyView(spec: KeySpec) -> KeyCapView {
         let view = KeyCapView(spec: spec)
         view.onPressBegan = { [weak self] spec in self?.handlePressBegan(spec) }
+        view.onPressEnded = { [weak self] spec in self?.handlePressEnded(spec) }
         view.onTap = { [weak self] spec in self?.onKeyAction?(spec) }
-        view.onRepeat = { [weak self] spec in self?.onKeyAction?(spec) }
+        view.onRepeat = { [weak self] spec in
+            // 连发输出（长按退格/空格）：吉祥物的手随每次输出做一次按压弹跳。
+            self?.animator.pulsePaw()
+            self?.onKeyAction?(spec)
+        }
         view.onSecondaryAction = { [weak self] spec, action in
             // 上划已在按下瞬间触发过吉祥物反应，这里只派发次要语义动作。
             let derived = KeySpec(id: spec.id, action: action, label: spec.secondaryLabel ?? "")
@@ -384,10 +402,23 @@ final class KeyboardView: UIView {
     }
 
     /// 诊断/冒烟测试钩子（供 Harness 使用）：模拟按下某个键，走与真实触摸相同的路径（状态机 + 手臂 + 键位动作）。
-    func simulatePressForDiagnostics(keyId: String) {
+    /// 默认 0.35s 后自动抬手（模拟真实点击的按住时长）；传 `autoReleaseAfter: nil` 表示按住不放，
+    /// 由 `simulateReleaseForDiagnostics` 手动抬手（用于演示按住/甩尾回收周期）。
+    func simulatePressForDiagnostics(keyId: String, autoReleaseAfter: TimeInterval? = 0.35) {
         guard let view = keyViews[keyId] else { return }
         handlePressBegan(view.spec)
         onKeyAction?(view.spec)
+        if let delay = autoReleaseAfter {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                self?.handlePressEnded(view.spec)
+            }
+        }
+    }
+
+    /// 诊断/冒烟测试钩子（供 Harness 使用）：模拟抬手，吉祥物的手沿甩尾弧线从键上收回。
+    func simulateReleaseForDiagnostics(keyId: String) {
+        guard let view = keyViews[keyId] else { return }
+        handlePressEnded(view.spec)
     }
 
     /// 诊断/冒烟测试钩子（供 Harness 使用）：模拟在指定键帽上划输入次符号，走与真实上划相同的次键位回调。

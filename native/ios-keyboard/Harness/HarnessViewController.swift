@@ -157,8 +157,12 @@ final class HarnessViewController: UIViewController {
             }
         }
         if args.contains("arm") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                self?.keyboardView.simulatePressForDiagnostics(keyId: "letter_t")
+            // 按住 t 键 1.2s（爪保持按在键上），随后抬手看甩尾回收。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                self?.keyboardView.simulatePressForDiagnostics(keyId: "letter_t", autoReleaseAfter: nil)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+                self?.keyboardView.simulateReleaseForDiagnostics(keyId: "letter_t")
             }
         }
         if args.contains("symbols_cn") {

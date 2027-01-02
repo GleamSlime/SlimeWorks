@@ -151,30 +151,45 @@ final class MascotAnimator {
          "strokeEnd": NSNull(), "lineWidth": NSNull(), "shadowOpacity": NSNull()]
     }
 
-    // MARK: - 触发
+    // MARK: - 触发 / 保持 / 回收
+
+    /// 拍键阶段：idle（无手臂）→ holding（爪按在键上，等手指抬起）→ retracting（甩尾回收）。
+    private enum StrikePhase {
+        case idle
+        case holding
+        case retracting
+    }
+
+    private var phase: StrikePhase = .idle
+    private var strikeFrom = CGPoint.zero
+    private var strikeTo = CGPoint.zero
+    private var strikeExtendPath: UIBezierPath?
+    /// 手臂甩尾回收参考：38ms 出击后爪保持在键上，直到手指抬起（`releaseArm`）才沿二次贝塞尔
+    /// 甩尾弧线收回；连发键每次输出调用 `pulsePaw` 做按压弹跳。
 
     func setReducedMotion(_ reduced: Bool) {
         isReducedMotion = reduced
         if reduced { cancelAll() }
     }
 
-    /// 从猫肩向目标键帽中心伸出黑色手臂：参考节奏（38ms 出击 / 26ms 停留 / 120ms 回收）取整为
-    /// 粗黑手臂伸展 → 黑色小爪落键按压 → 灰色小爪印依次出现消散。
+    /// 从猫肩向目标键帽中心伸出黑色手臂（~60ms 强 easeOut 出击）：末端黑色小爪落键按压、
+    /// 沿线+落点留下灰色小爪印，随后**爪保持按在键上**，直到 `releaseArm()` 才回收。
     func triggerArm(
         from start: CGPoint,
         to end: CGPoint,
         accent: UIColor,
-        duration: CFTimeInterval = 0.07,
-        hold: CFTimeInterval = 0.05,
-        fade: CFTimeInterval = 0.15
+        duration: CFTimeInterval = 0.06
     ) {
         guard !isReducedMotion, let host = hostLayer else { return }
         armTriggerCount += 1
         let hostBounds = host.bounds
         let built = Self.armCurve(from: start, to: end)
-        let total = duration + hold + fade
-        let holdEndFrac = CGFloat((duration + hold) / total)
         let hand = accent
+
+        phase = .holding
+        strikeFrom = start
+        strikeTo = end
+        strikeExtendPath = built.path
 
         armLayer.frame = hostBounds
         armCoreLayer.isHidden = true
@@ -183,46 +198,42 @@ final class MascotAnimator {
         armLayer.path = built.path.cgPath
         armLayer.strokeColor = hand.cgColor
         armLayer.shadowColor = UIColor.black.cgColor
-        armLayer.opacity = 0
-
+        // 模型值 1：出击动画结束后手臂保持可见（不再自动淡出）。
+        armLayer.strokeEnd = 1
+        armLayer.opacity = 1
         let stroke = CABasicAnimation(keyPath: "strokeEnd")
         stroke.fromValue = 0
         stroke.toValue = 1
         stroke.duration = duration
         stroke.timingFunction = CAMediaTimingFunction(name: .easeOut)
-
-        let armOpacity = CAKeyframeAnimation(keyPath: "opacity")
-        armOpacity.values = [0.0, 1.0, 1.0, 0.0]
-        armOpacity.keyTimes = [0, 0.05, NSNumber(value: Double(holdEndFrac)), 1]
-        let armGroup = CAAnimationGroup()
-        armGroup.animations = [stroke, armOpacity]
-        armGroup.duration = total
-        armGroup.isRemovedOnCompletion = true
-        armLayer.add(armGroup, forKey: "arm")
+        stroke.isRemovedOnCompletion = true
+        armLayer.add(stroke, forKey: "armStroke")
+        let armIn = CABasicAnimation(keyPath: "opacity")
+        armIn.fromValue = 0
+        armIn.toValue = 1
+        armIn.duration = duration * 0.5
+        armIn.isRemovedOnCompletion = true
+        armLayer.add(armIn, forKey: "armIn")
 
         // 无白芯、无落点波纹：保持 impact 层静止隐藏。
         impactLayer.removeAllAnimations()
         impactLayer.opacity = 0
 
-        animatePaw(curve: built.curve, path: built.path, to: end, accent: hand, duration: duration, hold: hold, fade: fade, holdEndFrac: holdEndFrac)
+        animatePawLanding(curve: built.curve, path: built.path, to: end, accent: hand, duration: duration)
         if !cachesReleased, particlePool.isEmpty { ensureParticlePool() }
         spawnPawTrail(curve: built.curve, accent: hand, travelDuration: duration)
         // 落点爪印：猫爪落到键帽中心的瞬间，在点击位置原地弹出 2 枚小爪印（参考 spawnPawPrints）。
         spawnLandingPrints(at: end, landDelay: duration)
     }
 
-    /// 末端黑色小爪：沿路径移动到键帽中心 → 落点下压弹跳 → 停留 → 回缩淡出。
-    private func animatePaw(
+    /// 末端黑色小爪沿出击路径落到键帽中心并保持（不自动回收）。
+    private func animatePawLanding(
         curve: ArmCurve,
         path: UIBezierPath,
         to end: CGPoint,
         accent: UIColor,
-        duration: CFTimeInterval,
-        hold: CFTimeInterval,
-        fade: CFTimeInterval,
-        holdEndFrac: CGFloat
+        duration: CFTimeInterval
     ) {
-        let total = duration + hold + fade
         pawLayer.removeAllAnimations()
         pawLayer.isHidden = false
         pawLayer.bounds = CGRect(x: 0, y: 0, width: Self.pawSize, height: Self.pawSize)
@@ -230,13 +241,15 @@ final class MascotAnimator {
         pawLayer.fillColor = accent.cgColor
         pawLayer.shadowColor = UIColor.black.cgColor
         pawLayer.position = end
-        pawLayer.opacity = 0
+        pawLayer.opacity = 1
         pawLayer.setAffineTransform(.identity)
 
         let move = CAKeyframeAnimation(keyPath: "position")
         move.path = path.cgPath
         move.duration = duration
         move.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        move.fillMode = .backwards
+        move.isRemovedOnCompletion = true
         pawLayer.add(move, forKey: "pawMove")
 
         let startTangent = Self.cubicTangent(curve, t: 0.02)
@@ -247,33 +260,128 @@ final class MascotAnimator {
         rotate.values = [startRotation, endRotation]
         rotate.duration = duration
         rotate.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        rotate.isRemovedOnCompletion = true
         pawLayer.add(rotate, forKey: "pawRotate")
 
-        let opacity = CAKeyframeAnimation(keyPath: "opacity")
-        opacity.values = [0.0, 1.0, 1.0, 0.0]
-        opacity.keyTimes = [0, 0.08, NSNumber(value: Double(holdEndFrac)), 1]
-        opacity.duration = total
-        opacity.fillMode = .backwards
+        let opacity = CABasicAnimation(keyPath: "opacity")
+        opacity.fromValue = 0
+        opacity.toValue = 1
+        opacity.duration = duration * 0.4
+        opacity.isRemovedOnCompletion = true
         pawLayer.add(opacity, forKey: "pawOpacity")
 
-        let landFrac = CGFloat(duration / total)
+        // 落键按压弹跳：到位后快速下压回弹（1 → 1.18 → 0.94 → 1）。
         let scale = CAKeyframeAnimation(keyPath: "transform.scale")
-        scale.values = [0.35, 1.0, 1.18, 0.86, 1.0, 0.72]
-        scale.keyTimes = [
-            0,
-            NSNumber(value: Double(landFrac * 0.88)),
-            NSNumber(value: Double(landFrac * 1.02)),
-            NSNumber(value: Double(landFrac + 0.09)),
-            NSNumber(value: Double(holdEndFrac - 0.04)),
-            1,
-        ]
-        scale.duration = total
-        scale.fillMode = .backwards
+        scale.values = [0.4, 1.0, 1.18, 0.94, 1.0]
+        scale.keyTimes = [0, 0.7, 0.82, 0.92, 1]
+        scale.duration = duration
+        scale.isRemovedOnCompletion = true
         pawLayer.add(scale, forKey: "pawScale")
+    }
+
+    /// 手指抬起：爪沿二次贝塞尔甩尾弧线收回猫肩下方（参考 `CatOverlayView` retract 相位，
+    /// 垂直于回收方向的甩尾弯曲 + smoothstep 缓动），随后手臂与爪淡出。
+    func releaseArm() {
+        guard phase == .holding, hostLayer != nil, let extendPath = strikeExtendPath else {
+            cancelAll()
+            return
+        }
+        phase = .retracting
+        let start = strikeFrom
+        // 静息垂点：猫肩正下方 ~26pt（与吉祥物垂臂末端一致）。
+        let restTip = CGPoint(x: start.x, y: start.y + 26.0)
+        let whipSign: CGFloat = strikeTo.x < start.x ? -1 : 1
+        let mid = CGPoint(x: (start.x + restTip.x) * 0.5, y: (start.y + restTip.y) * 0.5)
+        let dx = restTip.x - start.x
+        let dy = restTip.y - start.y
+        let len = max(1.0, hypot(dx, dy))
+        let nx = -dy / len
+        let ny = dx / len
+        let bend = min(24.0, len * 0.30) * whipSign
+        let ctrl = CGPoint(x: mid.x + nx * bend, y: mid.y + ny * bend)
+
+        let retract = UIBezierPath()
+        retract.move(to: start)
+        retract.addQuadCurve(to: restTip, controlPoint: ctrl)
+
+        let duration: CFTimeInterval = 0.13
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in
+            guard let self else { return }
+            self.phase = .idle
+            self.armLayer.removeAllAnimations()
+            self.armLayer.path = nil
+            self.armLayer.opacity = 0
+            self.pawLayer.removeAllAnimations()
+            self.pawLayer.opacity = 0
+            self.pawLayer.setAffineTransform(.identity)
+        }
+
+        // 手臂形状：出击弧线 → 甩尾回收弧线（同控制点数的 path morph）。
+        let armMorph = CABasicAnimation(keyPath: "path")
+        armMorph.fromValue = extendPath.cgPath
+        armMorph.toValue = retract.cgPath
+        armMorph.duration = duration
+        armMorph.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        armMorph.isRemovedOnCompletion = false
+        armMorph.fillMode = .forwards
+        armLayer.add(armMorph, forKey: "armRetract")
+
+        // 爪沿回收路径回到静息垂点（从当前呈现位置起步，避免快捷点按时跳变）。
+        let currentPos = pawLayer.presentation()?.position ?? strikeTo
+        let pawReturn = CAKeyframeAnimation(keyPath: "position")
+        pawReturn.values = [currentPos, ctrl, restTip]
+        pawReturn.duration = duration
+        pawReturn.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        pawReturn.isRemovedOnCompletion = false
+        pawReturn.fillMode = .forwards
+        pawLayer.add(pawReturn, forKey: "pawReturn")
+
+        let pawOut = CABasicAnimation(keyPath: "opacity")
+        pawOut.fromValue = 1
+        pawOut.toValue = 0
+        pawOut.beginTime = CACurrentMediaTime() + duration
+        pawOut.duration = 0.06
+        pawOut.isRemovedOnCompletion = false
+        pawOut.fillMode = .forwards
+        pawLayer.add(pawOut, forKey: "pawOut")
+
+        let armOut = CABasicAnimation(keyPath: "opacity")
+        armOut.fromValue = 1
+        armOut.toValue = 0
+        armOut.beginTime = CACurrentMediaTime() + duration
+        armOut.duration = 0.06
+        armOut.isRemovedOnCompletion = false
+        armOut.fillMode = .forwards
+        armLayer.add(armOut, forKey: "armOut")
+
+        CATransaction.commit()
+    }
+
+    /// 连发键（退格/空格长按）每次输出的按压物理：爪在键上快速下压回弹一次，并原地补 1 枚爪印。
+    func pulsePaw() {
+        guard phase == .holding else { return }
+        let dip = CAKeyframeAnimation(keyPath: "transform.translation.y")
+        dip.values = [0, 2.6, 0]
+        dip.keyTimes = [0, 0.4, 1]
+        dip.duration = 0.10
+        dip.isRemovedOnCompletion = true
+        pawLayer.add(dip, forKey: "pawDip")
+
+        let squash = CAKeyframeAnimation(keyPath: "transform.scale")
+        squash.values = [1.0, 1.14, 0.94, 1.0]
+        squash.keyTimes = [0, 0.35, 0.7, 1]
+        squash.duration = 0.10
+        squash.isRemovedOnCompletion = true
+        pawLayer.add(squash, forKey: "pawSquash")
+
+        spawnLandingPrints(at: strikeTo, landDelay: 0.02)
     }
 
     /// 立即停止并隐藏手臂、猫爪、波纹与全部爪印（切换键盘/清空/退场时调用）。
     func cancelAll() {
+        phase = .idle
+        strikeExtendPath = nil
         for layer in [armLayer, armCoreLayer, pawLayer, impactLayer] {
             layer.removeAllAnimations()
             layer.opacity = 0
@@ -372,13 +480,13 @@ final class MascotAnimator {
 
     // MARK: - 几何
 
-    /// 猫肩/猫爪 → 目标键帽中心的三次贝塞尔曲线：先略微上拱再落到键帽上方。
+    /// 猫肩/猫爪 → 目标键帽中心的三次贝塞尔曲线：明显上拱的抛物弧（曲率随距离增大，避免「直线抡过去」）。
     static func armCurve(from start: CGPoint, to end: CGPoint) -> (path: UIBezierPath, curve: ArmCurve) {
         let dx = end.x - start.x
         let dy = end.y - start.y
-        let lift = max(16, min(72, abs(dx) * 0.20 + abs(dy) * 0.30))
-        let c1 = CGPoint(x: start.x + dx * 0.30, y: start.y - lift * 0.30)
-        let c2 = CGPoint(x: end.x - dx * 0.20, y: end.y - lift * 0.65)
+        let lift = max(22, min(92, abs(dx) * 0.34 + abs(dy) * 0.48))
+        let c1 = CGPoint(x: start.x + dx * 0.26, y: start.y - lift * 0.42)
+        let c2 = CGPoint(x: end.x - dx * 0.14, y: end.y - lift * 0.80)
         let curve = ArmCurve(p0: start, p1: c1, p2: c2, p3: end)
         let path = UIBezierPath()
         path.move(to: start)
