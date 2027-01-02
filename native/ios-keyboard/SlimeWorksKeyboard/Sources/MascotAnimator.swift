@@ -14,6 +14,35 @@ import UIKit
 /// - 固定 4 个专属图层（手臂、内芯、猫爪、落点波纹）+ 最多 8 个爪印粒子复用池，绝不新增图层；
 /// - `releaseParticleCaches()` 在内存告警时移除粒子池，此后只保留手臂/猫爪描边；
 /// - `isReducedMotion == true` 时不产生任何手臂/猫爪/粒子动画。
+/// 拍键阶段：idle（无手臂）→ holding（爪按在键上，等手指抬起）→ retracting（甩尾回收）。
+private enum StrikePhase {
+    case idle
+    case holding
+    case retracting
+}
+
+/// 单手通道：每只手独立的 4 个专属图层（手臂、内芯、猫爪、落点波纹）与拍键阶段/代际号。
+/// 左右手各一条通道，因此双指同时按住左右两个键时两只手能同时伸出、互不覆盖。
+private final class ArmChannel {
+    let hand: MascotHand
+    let armLayer = CAShapeLayer()
+    let armCoreLayer = CAShapeLayer()
+    let pawLayer = CAShapeLayer()
+    let impactLayer = CAShapeLayer()
+    var phase: StrikePhase = .idle
+    /// 出击代际号：每次 `triggerArm` / `cancelAll` 递增。`releaseArm` 的完成块只允许清理
+    /// 「同一代」的出击——否则上一轮的回收收尾（~0.19s 后触发）会把紧接着按下的新手臂
+    /// 误清掉并把 phase 归零（快速连按 / 长按退格时稳定出现丢臂与闲置手）。
+    var generation = 0
+    var from: CGPoint = .zero
+    var to: CGPoint = .zero
+    var extendPath: UIBezierPath?
+
+    init(hand: MascotHand) {
+        self.hand = hand
+    }
+}
+
 final class MascotAnimator {
     static let maxParticles = 8
     static let particlesPerTrigger = 6
@@ -35,21 +64,25 @@ final class MascotAnimator {
     }
 
     private weak var hostLayer: CALayer?
-    private let armLayer = CAShapeLayer()
-    private let armCoreLayer = CAShapeLayer()
-    private let pawLayer = CAShapeLayer()
-    private let impactLayer = CAShapeLayer()
+    /// 左右手各一条独立通道（每通道 4 个专属图层：手臂、内芯、猫爪、落点波纹）。
+    private let leftChannel = ArmChannel(hand: .left)
+    private let rightChannel = ArmChannel(hand: .right)
+    private var channels: [ArmChannel] { [leftChannel, rightChannel] }
     private var particlePool: [CAShapeLayer] = []
     private var nextParticleIndex = 0
     private var didAttach = false
+
+    private func channel(for hand: MascotHand) -> ArmChannel {
+        hand == .left ? leftChannel : rightChannel
+    }
 
     private(set) var isReducedMotion = false
     private(set) var cachesReleased = false
     private(set) var armTriggerCount = 0
     private(set) var particleTriggerCount = 0
 
-    /// 当前常驻图层数（手臂 + 内芯 + 猫爪 + 落点波纹 + 爪印粒子池），用于内存回归检查。
-    var residentLayerCount: Int { (didAttach ? 4 : 0) + particlePool.count }
+    /// 当前常驻图层数（左右手各 4：手臂 + 内芯 + 猫爪 + 落点波纹，共 8；外加爪印粒子池），用于内存回归检查。
+    var residentLayerCount: Int { (didAttach ? 8 : 0) + particlePool.count }
 
     // MARK: - 挂载
 
@@ -58,38 +91,42 @@ final class MascotAnimator {
         if didAttach && hostLayer === layer { return }
         detach()
         hostLayer = layer
-        configureArmLayer(armLayer, lineWidth: Self.armLineWidth)
-        configureArmLayer(armCoreLayer, lineWidth: Self.armCoreWidth)
-        armCoreLayer.shadowOpacity = 0
-        armCoreLayer.strokeColor = UIColor.clear.cgColor
-        armCoreLayer.isHidden = true
+        for ch in channels {
+            configureArmLayer(ch.armLayer, lineWidth: Self.armLineWidth)
+            configureArmLayer(ch.armCoreLayer, lineWidth: Self.armCoreWidth)
+            ch.armCoreLayer.shadowOpacity = 0
+            ch.armCoreLayer.strokeColor = UIColor.clear.cgColor
+            ch.armCoreLayer.isHidden = true
 
-        pawLayer.bounds = CGRect(x: 0, y: 0, width: Self.pawSize, height: Self.pawSize)
-        pawLayer.path = Self.pawPath().cgPath
-        pawLayer.strokeColor = UIColor.clear.cgColor
-        pawLayer.lineWidth = 0
-        pawLayer.shadowOpacity = 0.25
-        pawLayer.shadowRadius = 1.5
-        pawLayer.shadowOffset = .zero
-        pawLayer.opacity = 0
-        pawLayer.actions = Self.staticActions()
+            ch.pawLayer.bounds = CGRect(x: 0, y: 0, width: Self.pawSize, height: Self.pawSize)
+            ch.pawLayer.path = Self.pawPath().cgPath
+            ch.pawLayer.strokeColor = UIColor.clear.cgColor
+            ch.pawLayer.lineWidth = 0
+            ch.pawLayer.shadowOpacity = 0.25
+            ch.pawLayer.shadowRadius = 1.5
+            ch.pawLayer.shadowOffset = .zero
+            ch.pawLayer.opacity = 0
+            ch.pawLayer.actions = Self.staticActions()
 
-        impactLayer.bounds = CGRect(x: 0, y: 0, width: Self.impactSize, height: Self.impactSize)
-        impactLayer.path = UIBezierPath(ovalIn: CGRect(x: 3, y: 3, width: Self.impactSize - 6, height: Self.impactSize - 6)).cgPath
-        impactLayer.fillColor = UIColor.clear.cgColor
-        impactLayer.lineWidth = 1.6
-        impactLayer.opacity = 0
-        impactLayer.actions = Self.staticActions()
-
-        for layer in [armLayer, armCoreLayer, pawLayer, impactLayer] {
-            layer.removeFromSuperlayer()
-            layer.opacity = 0
-            layer.removeAllAnimations()
+            ch.impactLayer.bounds = CGRect(x: 0, y: 0, width: Self.impactSize, height: Self.impactSize)
+            ch.impactLayer.path = UIBezierPath(ovalIn: CGRect(x: 3, y: 3, width: Self.impactSize - 6, height: Self.impactSize - 6)).cgPath
+            ch.impactLayer.fillColor = UIColor.clear.cgColor
+            ch.impactLayer.lineWidth = 1.6
+            ch.impactLayer.opacity = 0
+            ch.impactLayer.actions = Self.staticActions()
         }
-        hostLayer?.addSublayer(armLayer)
-        hostLayer?.addSublayer(armCoreLayer)
-        hostLayer?.addSublayer(pawLayer)
-        hostLayer?.addSublayer(impactLayer)
+
+        for ch in channels {
+            for layer in [ch.armLayer, ch.armCoreLayer, ch.pawLayer, ch.impactLayer] {
+                layer.removeFromSuperlayer()
+                layer.opacity = 0
+                layer.removeAllAnimations()
+            }
+            hostLayer?.addSublayer(ch.armLayer)
+            hostLayer?.addSublayer(ch.armCoreLayer)
+            hostLayer?.addSublayer(ch.pawLayer)
+            hostLayer?.addSublayer(ch.impactLayer)
+        }
         didAttach = true
         if !cachesReleased { ensureParticlePool() }
     }
@@ -110,9 +147,11 @@ final class MascotAnimator {
 
     func detach() {
         cancelAll()
-        for layer in [armLayer, armCoreLayer, pawLayer, impactLayer] {
-            layer.removeAllAnimations()
-            layer.removeFromSuperlayer()
+        for ch in channels {
+            for layer in [ch.armLayer, ch.armCoreLayer, ch.pawLayer, ch.impactLayer] {
+                layer.removeAllAnimations()
+                layer.removeFromSuperlayer()
+            }
         }
         for layer in particlePool {
             layer.removeAllAnimations()
@@ -142,7 +181,9 @@ final class MascotAnimator {
     /// 保持 z 序：爪印粒子在最底层，其上为黑色手臂与末端猫爪。
     private func reorderSublayers(in host: CALayer) {
         for layer in particlePool { host.addSublayer(layer) }
-        for layer in [armLayer, armCoreLayer, pawLayer, impactLayer] { host.addSublayer(layer) }
+        for ch in channels {
+            for layer in [ch.armLayer, ch.armCoreLayer, ch.pawLayer, ch.impactLayer] { host.addSublayer(layer) }
+        }
     }
 
     private static func staticActions() -> [String: any CAAction] {
@@ -153,32 +194,19 @@ final class MascotAnimator {
 
     // MARK: - 触发 / 保持 / 回收
 
-    /// 拍键阶段：idle（无手臂）→ holding（爪按在键上，等手指抬起）→ retracting（甩尾回收）。
-    private enum StrikePhase {
-        case idle
-        case holding
-        case retracting
-    }
-
-    private var phase: StrikePhase = .idle
-    /// 出击代际号：每次 `triggerArm` / `cancelAll` 递增。`releaseArm` 的完成块只允许清理
-    /// 「同一代」的出击——否则上一轮的回收收尾（~0.19s 后触发）会把紧接着按下的新手臂
-    /// 误清掉并把 phase 归零（快速连按 / 长按退格时稳定出现丢臂与闲置手）。
-    private var strikeGeneration = 0
-    private var strikeFrom = CGPoint.zero
-    private var strikeTo = CGPoint.zero
-    private var strikeExtendPath: UIBezierPath?
-    /// 手臂甩尾回收参考：38ms 出击后爪保持在键上，直到手指抬起（`releaseArm`）才沿二次贝塞尔
-    /// 甩尾弧线收回；连发键每次输出调用 `pulsePaw` 做按压弹跳。
+    /// 手臂甩尾回收参考：38ms 出击后爪保持在键上，直到手指抬起（`releaseArm(hand:)`）才沿二次贝塞尔
+    /// 甩尾弧线收回；连发键每次输出调用 `pulsePaw(hand:)` 做按压弹跳。
 
     func setReducedMotion(_ reduced: Bool) {
         isReducedMotion = reduced
         if reduced { cancelAll() }
     }
 
-    /// 从猫肩向目标键帽中心伸出黑色手臂（~60ms 强 easeOut 出击）：末端黑色小爪落键按压、
-    /// 沿线+落点留下灰色小爪印，随后**爪保持按在键上**，直到 `releaseArm()` 才回收。
+    /// 从指定手的猫肩向目标键帽中心伸出黑色手臂（~60ms 强 easeOut 出击）：末端黑色小爪落键按压、
+    /// 沿线+落点留下灰色小爪印，随后**爪保持按在键上**，直到 `releaseArm(hand:)` 才回收。
+    /// 左右手各走独立通道：双指同时按住左右两个键时两只手同时伸出、互不覆盖。
     func triggerArm(
+        hand: MascotHand,
         from start: CGPoint,
         to end: CGPoint,
         accent: UIColor,
@@ -188,57 +216,59 @@ final class MascotAnimator {
         armTriggerCount += 1
         let hostBounds = host.bounds
         let built = Self.armCurve(from: start, to: end)
-        let hand = accent
+        let ch = channel(for: hand)
 
-        phase = .holding
-        strikeGeneration += 1
-        strikeFrom = start
-        strikeTo = end
-        strikeExtendPath = built.path
+        ch.phase = .holding
+        ch.generation += 1
+        ch.from = start
+        ch.to = end
+        ch.extendPath = built.path
 
-        armLayer.frame = hostBounds
-        armCoreLayer.isHidden = true
-        armLayer.removeAllAnimations()
-        armCoreLayer.removeAllAnimations()
-        armLayer.path = built.path.cgPath
-        armLayer.strokeColor = hand.cgColor
-        armLayer.shadowColor = UIColor.black.cgColor
+        ch.armLayer.frame = hostBounds
+        ch.armCoreLayer.isHidden = true
+        ch.armLayer.removeAllAnimations()
+        ch.armCoreLayer.removeAllAnimations()
+        ch.armLayer.path = built.path.cgPath
+        ch.armLayer.strokeColor = accent.cgColor
+        ch.armLayer.shadowColor = UIColor.black.cgColor
         // 模型值 1：出击动画结束后手臂保持可见（不再自动淡出）。
-        armLayer.strokeEnd = 1
-        armLayer.opacity = 1
+        ch.armLayer.strokeEnd = 1
+        ch.armLayer.opacity = 1
         let stroke = CABasicAnimation(keyPath: "strokeEnd")
         stroke.fromValue = 0
         stroke.toValue = 1
         stroke.duration = duration
         stroke.timingFunction = CAMediaTimingFunction(name: .easeOut)
         stroke.isRemovedOnCompletion = true
-        armLayer.add(stroke, forKey: "armStroke")
+        ch.armLayer.add(stroke, forKey: "armStroke")
         let armIn = CABasicAnimation(keyPath: "opacity")
         armIn.fromValue = 0
         armIn.toValue = 1
         armIn.duration = duration * 0.5
         armIn.isRemovedOnCompletion = true
-        armLayer.add(armIn, forKey: "armIn")
+        ch.armLayer.add(armIn, forKey: "armIn")
 
         // 无白芯、无落点波纹：保持 impact 层静止隐藏。
-        impactLayer.removeAllAnimations()
-        impactLayer.opacity = 0
+        ch.impactLayer.removeAllAnimations()
+        ch.impactLayer.opacity = 0
 
-        animatePawLanding(curve: built.curve, path: built.path, to: end, accent: hand, duration: duration)
+        animatePawLanding(channel: ch, curve: built.curve, path: built.path, to: end, accent: accent, duration: duration)
         if !cachesReleased, particlePool.isEmpty { ensureParticlePool() }
-        spawnPawTrail(curve: built.curve, accent: hand, travelDuration: duration)
-        // 落点爪印：猫爪落到键帽中心的瞬间，在点击位置原地弹出 2 枚小爪印（参考 spawnPawPrints）。
+        spawnPawTrail(curve: built.curve, accent: accent, travelDuration: duration)
+        // 落点爪印：猫爪落到键帽中心的瞬间，在点击位置原地弹出 2 枚小爪印。
         spawnLandingPrints(at: end, landDelay: duration)
     }
 
     /// 末端黑色小爪沿出击路径落到键帽中心并保持（不自动回收）。
     private func animatePawLanding(
+        channel ch: ArmChannel,
         curve: ArmCurve,
         path: UIBezierPath,
         to end: CGPoint,
         accent: UIColor,
         duration: CFTimeInterval
     ) {
+        let pawLayer = ch.pawLayer
         pawLayer.removeAllAnimations()
         pawLayer.isHidden = false
         pawLayer.bounds = CGRect(x: 0, y: 0, width: Self.pawSize, height: Self.pawSize)
@@ -284,19 +314,23 @@ final class MascotAnimator {
         pawLayer.add(scale, forKey: "pawScale")
     }
 
-    /// 手指抬起：爪沿二次贝塞尔甩尾弧线收回猫肩下方（参考 `CatOverlayView` retract 相位，
-    /// 垂直于回收方向的甩尾弯曲 + smoothstep 缓动），随后手臂与爪淡出。
-    func releaseArm() {
-        guard phase == .holding, hostLayer != nil, let extendPath = strikeExtendPath else {
-            cancelAll()
+    /// 指定手的手指抬起：爪沿二次贝塞尔甩尾弧线收回猫肩下方（参考 `CatOverlayView` retract 相位，
+    /// 垂直于回收方向的甩尾弯曲 + smoothstep 缓动），随后该手的手臂与爪淡出。另一只手不受影响。
+    func releaseArm(hand: MascotHand) {
+        let ch = channel(for: hand)
+        guard ch.phase == .holding, hostLayer != nil, let extendPath = ch.extendPath else {
+            cancelChannel(ch)
             return
         }
-        phase = .retracting
-        let generation = strikeGeneration
-        let start = strikeFrom
+        ch.phase = .retracting
+        let generation = ch.generation
+        let start = ch.from
+        let end = ch.to
+        let armLayer = ch.armLayer
+        let pawLayer = ch.pawLayer
         // 静息垂点：猫肩正下方 ~26pt（与吉祥物垂臂末端一致）。
         let restTip = CGPoint(x: start.x, y: start.y + 26.0)
-        let whipSign: CGFloat = strikeTo.x < start.x ? -1 : 1
+        let whipSign: CGFloat = end.x < start.x ? -1 : 1
         let mid = CGPoint(x: (start.x + restTip.x) * 0.5, y: (start.y + restTip.y) * 0.5)
         let dx = restTip.x - start.x
         let dy = restTip.y - start.y
@@ -314,15 +348,16 @@ final class MascotAnimator {
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak self] in
             guard let self else { return }
+            let target = self.channel(for: hand)
             // 已被新一次出击/取消取代：收尾交给新一轮，绝不能清掉它的手臂或归零 phase。
-            guard self.strikeGeneration == generation else { return }
-            self.phase = .idle
-            self.armLayer.removeAllAnimations()
-            self.armLayer.path = nil
-            self.armLayer.opacity = 0
-            self.pawLayer.removeAllAnimations()
-            self.pawLayer.opacity = 0
-            self.pawLayer.setAffineTransform(.identity)
+            guard target.generation == generation else { return }
+            target.phase = .idle
+            target.armLayer.removeAllAnimations()
+            target.armLayer.path = nil
+            target.armLayer.opacity = 0
+            target.pawLayer.removeAllAnimations()
+            target.pawLayer.opacity = 0
+            target.pawLayer.setAffineTransform(.identity)
         }
 
         // 手臂形状：出击弧线 → 甩尾回收弧线（同控制点数的 path morph）。
@@ -336,7 +371,7 @@ final class MascotAnimator {
         armLayer.add(armMorph, forKey: "armRetract")
 
         // 爪沿回收路径回到静息垂点（从当前呈现位置起步，避免快捷点按时跳变）。
-        let currentPos = pawLayer.presentation()?.position ?? strikeTo
+        let currentPos = pawLayer.presentation()?.position ?? end
         let pawReturn = CAKeyframeAnimation(keyPath: "position")
         pawReturn.values = [currentPos, ctrl, restTip]
         pawReturn.duration = duration
@@ -366,9 +401,11 @@ final class MascotAnimator {
         CATransaction.commit()
     }
 
-    /// 连发键（退格/空格长按）每次输出的按压物理：爪在键上快速下压回弹一次，并原地补 1 枚爪印。
-    func pulsePaw() {
-        guard phase == .holding else { return }
+    /// 连发键（退格/空格长按）每次输出的按压物理：指定手的爪在键上快速下压回弹一次，并原地补落点爪印。
+    func pulsePaw(hand: MascotHand) {
+        let ch = channel(for: hand)
+        guard ch.phase == .holding else { return }
+        let pawLayer = ch.pawLayer
         let dip = CAKeyframeAnimation(keyPath: "transform.translation.y")
         dip.values = [0, 2.6, 0]
         dip.keyTimes = [0, 0.4, 1]
@@ -383,19 +420,23 @@ final class MascotAnimator {
         squash.isRemovedOnCompletion = true
         pawLayer.add(squash, forKey: "pawSquash")
 
-        spawnLandingPrints(at: strikeTo, landDelay: 0.02)
+        spawnLandingPrints(at: ch.to, landDelay: 0.02)
     }
 
-    /// 立即停止并隐藏手臂、猫爪、波纹与全部爪印（切换键盘/清空/退场时调用）。
-    func cancelAll() {
-        phase = .idle
-        strikeGeneration += 1
-        strikeExtendPath = nil
-        for layer in [armLayer, armCoreLayer, pawLayer, impactLayer] {
+    private func cancelChannel(_ ch: ArmChannel) {
+        ch.phase = .idle
+        ch.generation += 1
+        ch.extendPath = nil
+        for layer in [ch.armLayer, ch.armCoreLayer, ch.pawLayer, ch.impactLayer] {
             layer.removeAllAnimations()
             layer.opacity = 0
             layer.setAffineTransform(.identity)
         }
+    }
+
+    /// 立即停止并隐藏两只手的全部手臂、猫爪、波纹与全部爪印（切换键盘/清空/退场时调用）。
+    func cancelAll() {
+        for ch in channels { cancelChannel(ch) }
         for layer in particlePool {
             layer.removeAllAnimations()
             layer.opacity = 0
@@ -412,9 +453,11 @@ final class MascotAnimator {
         }
         particlePool.removeAll()
         nextParticleIndex = 0
-        for layer in [armLayer, armCoreLayer, pawLayer, impactLayer] {
-            layer.removeAllAnimations()
-            layer.opacity = 0
+        for ch in channels {
+            for layer in [ch.armLayer, ch.armCoreLayer, ch.pawLayer, ch.impactLayer] {
+                layer.removeAllAnimations()
+                layer.opacity = 0
+            }
         }
     }
 

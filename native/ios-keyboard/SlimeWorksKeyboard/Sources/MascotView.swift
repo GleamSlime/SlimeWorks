@@ -58,14 +58,14 @@ final class MascotView: UIView {
     /// 姿态混合：0 = idleSit（无手臂、豆脚完整）；1 = activeHang（短臂完全垂下、豆脚收起）。
     private var postureBlend: CGFloat = 0
 
-    /// 正在拍键的一侧手：该侧的垂臂隐藏（同一只手在拍键，避免出现「三只手」）。
-    /// 抬手后不立即恢复垂臂——等拍键手臂完成回收（~0.24s）再出现。
-    private var strikeHand: MascotHand?
-    /// 抬手时刻 + 240ms（回收动画结束后恢复垂臂）；0 表示仍在按住。
-    private var strikeRestoreAtMs: Int = 0
-    /// 手指是否仍按在键上（beginStrike → endStrike 之间）。按住期间：
+    /// 正在拍键的手集合：该侧的垂臂隐藏（那只手已伸出拍键，避免出现「三只手」）。
+    /// 左右手可同时各伸一只（双指同时按住左右两个键），互不覆盖。
+    private var strikingHands: Set<MascotHand> = []
+    /// 每只手抬手后延迟恢复垂臂的时刻（回收动画结束后才让该侧垂臂重现）。
+    private var strikeRestoreAtMs: [MascotHand: Int] = [:]
+    /// 是否有任意一只手仍按在键上（beginStrike → endStrike 之间）。按住期间：
     /// ① 状态机保活（不回待机、不消失垂臂/豆脚抖动）；② 清空通知不清手臂（等抬手再收）。
-    private var isHoldActive = false
+    private var isHoldActive: Bool { !strikingHands.isEmpty }
 
     /// 参考配色（cat-keyboard `CatSkin.black`）：本体 #141518 / 深色模式描边 #3D424F / 胡须 #B5B9C2。
     private let furBlack = UIColor(hex: "#141518") ?? UIColor.black
@@ -163,8 +163,8 @@ final class MascotView: UIView {
             guard !isHoldActive else { break }
             machine.handleClear()
             // 清空/退场：拍键侧立即复位（垂臂恢复），由宿主同步 cancelAll 收回伸出臂。
-            strikeHand = nil
-            strikeRestoreAtMs = 0
+            strikingHands.removeAll()
+            strikeRestoreAtMs.removeAll()
             rebuildHangArms()
         }
         refreshVisuals()
@@ -179,9 +179,8 @@ final class MascotView: UIView {
             removeSweatAnimation()
             tiltCurrent = 0
             postureBlend = 0
-            isHoldActive = false
-            strikeHand = nil
-            strikeRestoreAtMs = 0
+            strikingHands.removeAll()
+            strikeRestoreAtMs.removeAll()
             rebuildPostureLayers()
         } else {
             startAnimations()
@@ -197,9 +196,8 @@ final class MascotView: UIView {
         removeSweatAnimation()
         tiltCurrent = 0
         postureBlend = 0
-        isHoldActive = false
-        strikeHand = nil
-        strikeRestoreAtMs = 0
+        strikingHands.removeAll()
+        strikeRestoreAtMs.removeAll()
         rebuildPostureLayers()
         refreshVisuals()
     }
@@ -227,10 +225,12 @@ final class MascotView: UIView {
         if isHoldActive { machine.keepAlive(nowMs: now) }
         let changed = machine.tick(nowMs: now)
         if machine.state == .idle { idlePhase += 0.07 }
-        if strikeHand != nil && strikeRestoreAtMs > 0 && now >= strikeRestoreAtMs {
-            strikeHand = nil
-            strikeRestoreAtMs = 0
-            rebuildHangArms()
+        if !strikeRestoreAtMs.isEmpty {
+            let due = strikeRestoreAtMs.filter { now >= $0.value }.map(\.key)
+            if !due.isEmpty {
+                for hand in due { strikeRestoreAtMs.removeValue(forKey: hand) }
+                rebuildHangArms()
+            }
         }
         updatePosture()
         updatePupils()
@@ -271,29 +271,28 @@ final class MascotView: UIView {
         shoulderAnchor(for: .right, in: view)
     }
 
-    /// 标记某侧手正在拍键：该侧垂臂随即隐藏（那只手已伸出），直到 `endStrike` 或清空复位。
+    /// 标记某侧手正在拍键：该侧垂臂随即隐藏（那只手已伸出），直到 `endStrike(hand:)` 或清空复位。
+    /// 左右手各自独立——双指同时按住左右两个键时两只手都能伸出。
     func beginStrike(hand: MascotHand, nowMs: Int) {
-        strikeHand = hand
-        strikeRestoreAtMs = 0
-        isHoldActive = true
+        strikingHands.insert(hand)
+        strikeRestoreAtMs.removeValue(forKey: hand)
         rebuildHangArms()
     }
 
-    /// 手指抬起：拍键侧手臂收回；该侧垂臂延迟 ~240ms 恢复（等回收动画走完，避免三只手闪烁）。
-    /// 与 `MascotAnimator.releaseArm` 配对调用。
-    func endStrike() {
-        guard strikeHand != nil || isHoldActive else { return }
-        isHoldActive = false
-        strikeRestoreAtMs = nowProvider() + 240
+    /// 指定手的手指抬起：该侧手臂收回；该侧垂臂延迟 ~240ms 恢复（等回收动画走完，避免三只手闪烁）。
+    /// 与 `MascotAnimator.releaseArm(hand:)` 配对调用；另一只手仍按着时不受影响。
+    func endStrike(hand: MascotHand) {
+        guard strikingHands.remove(hand) != nil else { return }
+        let now = nowProvider()
+        strikeRestoreAtMs[hand] = now + 240
         // 抬手即视为最近一次输入，按住时长不缩短抬手后的停留窗口。
-        machine.keepAlive(nowMs: nowProvider())
+        machine.keepAlive(nowMs: now)
     }
 
     /// 强制复位拍键态（宿主停止动画/切换键盘时调用）：立即恢复垂臂，不留残留状态。
     func resetStrike() {
-        isHoldActive = false
-        strikeHand = nil
-        strikeRestoreAtMs = 0
+        strikingHands.removeAll()
+        strikeRestoreAtMs.removeAll()
         rebuildHangArms()
     }
 
@@ -425,7 +424,8 @@ final class MascotView: UIView {
         let arms = UIBezierPath()
         for (dx, dir) in [(-8.8, CGFloat(-1)), (8.8, CGFloat(1))] {
             let side: MascotHand = dx < 0 ? .left : .right
-            if side == strikeHand { continue }
+            // 该手正在拍键、或刚抬手还在回收动画窗口内 → 不画这一侧的垂臂。
+            if strikingHands.contains(side) || strikeRestoreAtMs[side] != nil { continue }
             let anchorX = refX(dx)
             arms.move(to: CGPoint(x: anchorX, y: anchorY))
             arms.addQuadCurve(

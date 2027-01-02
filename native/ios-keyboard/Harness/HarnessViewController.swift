@@ -195,6 +195,23 @@ final class HarnessViewController: UIViewController {
                 self?.keyboardView.simulateReleaseForDiagnostics(keyId: "key_backspace")
             }
         }
+        if args.contains("twohands") {
+            // 双指同时按住左右各一键：两只手应同时伸出各按一个键（互不覆盖）。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+                self?.keyboardView.simulatePressForDiagnostics(keyId: "letter_e", autoReleaseAfter: nil)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+                self?.keyboardView.simulatePressForDiagnostics(keyId: "letter_p", autoReleaseAfter: nil)
+            }
+            // 先松开左手键：只收回左手，右手继续按住 p。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+                self?.keyboardView.simulateReleaseForDiagnostics(keyId: "letter_e")
+            }
+            // 再松开右手键。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.2) { [weak self] in
+                self?.keyboardView.simulateReleaseForDiagnostics(keyId: "letter_p")
+            }
+        }
         if args.contains("symbols_cn") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
                 self?.keyboardView.simulatePressForDiagnostics(keyId: "key_symbols")

@@ -34,8 +34,8 @@ final class KeyboardView: UIView {
         didSet { if oldValue != returnLabel { setNeedsLayout() } }
     }
     private(set) var mascotEnabled = true
-    /// 当前被吉祥物按住的键（按下→抬起配对）；nil 表示没有按住的键。
-    private var activeStrikeKeyId: String?
+    /// 当前被手指按住的键 → 负责该键的手（左右手可同时各按一个键：双指同时按住两个键时两只手都伸出）。
+    private var activeStrikes: [String: MascotHand] = [:]
     private(set) var reduceMotion = false
 
     let toolbarView = ToolbarView()
@@ -123,6 +123,8 @@ final class KeyboardView: UIView {
         guard mascotEnabled != enabled else { return }
         mascotEnabled = enabled
         if !enabled {
+            activeStrikes.removeAll()
+            mascotView.resetStrike()
             mascotView.handle(.clear)
             mascotView.stopAnimations()
             animator.cancelAll()
@@ -206,22 +208,26 @@ final class KeyboardView: UIView {
         }
         if !reduceMotion && !mascotView.isStatic {
             // 左手负责左半屏键盘、右手负责右半屏（按目标键相对键盘中线分配）；
-            // 拍键侧的垂臂随即隐藏（同一只手已伸出），避免出现第三只手。
+            // 拍键侧的垂臂随即隐藏（那只手已伸出），两只手各自独立——双指同时按住左右各一键两只手同时伸出。
             let hand: MascotHand = center.x < bounds.midX ? .left : .right
+            // 同一只手同一时刻只负责一个键：若这只手还登记着别的键（另一根手指快速连点同一半屏），
+            // 由本次按键接管这只手；旧键之后抬起时不再回收这只手（映射已移除）。
+            let sameHandKeys = activeStrikes.filter { $0.value == hand }.map(\.key)
+            for keyId in sameHandKeys { activeStrikes.removeValue(forKey: keyId) }
             let from = mascotView.shoulderAnchor(for: hand, in: self)
             mascotView.beginStrike(hand: hand, nowMs: now)
-            animator.triggerArm(from: from, to: center, accent: MascotAnimator.handColor)
-            activeStrikeKeyId = spec.id
+            animator.triggerArm(hand: hand, from: from, to: center, accent: MascotAnimator.handColor)
+            activeStrikes[spec.id] = hand
         }
         mascotView.startAnimations()
     }
 
-    /// 手指抬起：吉祥物的手从键上沿甩尾弧线收回（按下期间一直按在键上）。
+    /// 手指抬起：该键对应的那只手从键上沿甩尾弧线收回（按下期间一直按在键上）；
+    /// 另一只手若还按着别的键，保持不动。
     private func handlePressEnded(_ spec: KeySpec) {
-        guard spec.id == activeStrikeKeyId else { return }
-        activeStrikeKeyId = nil
-        animator.releaseArm()
-        mascotView.endStrike()
+        guard let hand = activeStrikes.removeValue(forKey: spec.id) else { return }
+        animator.releaseArm(hand: hand)
+        mascotView.endStrike(hand: hand)
     }
 
     /// 选词/发送确认：吉祥物进入「发送」态，保持片刻后自动复位待机。
@@ -236,7 +242,7 @@ final class KeyboardView: UIView {
         guard mascotEnabled else { return }
         // 手指还按在键上（如长按退格把组合串删空）：保留按住的手臂与姿态，
         // 等抬手由 handlePressEnded 正常走「松手 → 甩尾回收」，避免收臂后残留闲置手。
-        if activeStrikeKeyId != nil { return }
+        if !activeStrikes.isEmpty { return }
         mascotView.handle(.clear)
         animator.cancelAll()
     }
@@ -248,7 +254,7 @@ final class KeyboardView: UIView {
     func stopAnimations() {
         mascotView.stopAnimations()
         animator.cancelAll()
-        activeStrikeKeyId = nil
+        activeStrikes.removeAll()
         mascotView.resetStrike()
         toastTimer?.invalidate()
         toastTimer = nil
@@ -357,8 +363,10 @@ final class KeyboardView: UIView {
         view.onPressEnded = { [weak self] spec in self?.handlePressEnded(spec) }
         view.onTap = { [weak self] spec in self?.onKeyAction?(spec) }
         view.onRepeat = { [weak self] spec in
-            // 连发输出（长按退格/空格）：吉祥物的手随每次输出做一次按压弹跳。
-            self?.animator.pulsePaw()
+            // 连发输出（长按退格/空格）：按着这个键的那只手随每次输出做一次按压弹跳。
+            if let self, let hand = self.activeStrikes[spec.id] {
+                self.animator.pulsePaw(hand: hand)
+            }
             self?.onKeyAction?(spec)
         }
         view.onSecondaryAction = { [weak self] spec, action in
@@ -428,7 +436,9 @@ final class KeyboardView: UIView {
     /// （爪做一次按压回弹 + 键位动作），用于回归「长按退格删空组合串」。
     func simulateRepeatForDiagnostics(keyId: String) {
         guard let view = keyViews[keyId] else { return }
-        animator.pulsePaw()
+        if let hand = activeStrikes[keyId] {
+            animator.pulsePaw(hand: hand)
+        }
         onKeyAction?(view.spec)
     }
 
