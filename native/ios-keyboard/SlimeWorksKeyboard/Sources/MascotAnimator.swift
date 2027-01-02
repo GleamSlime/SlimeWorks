@@ -480,13 +480,14 @@ final class MascotAnimator {
 
     // MARK: - 几何
 
-    /// 猫肩/猫爪 → 目标键帽中心的三次贝塞尔曲线：明显上拱的抛物弧（曲率随距离增大，避免「直线抡过去」）。
+    /// 猫肩/猫爪 → 目标键帽中心的浅弧三次贝塞尔：贴着键面走的「滑翔」弧线（先沿出膛方向平伸、
+    /// 后段下沉落键），绝不高架桥式拱起——弦长仅 ~10% 的轻微弯度（参考用户标注的期望曲线）。
     static func armCurve(from start: CGPoint, to end: CGPoint) -> (path: UIBezierPath, curve: ArmCurve) {
         let dx = end.x - start.x
         let dy = end.y - start.y
-        let lift = max(22, min(92, abs(dx) * 0.34 + abs(dy) * 0.48))
-        let c1 = CGPoint(x: start.x + dx * 0.26, y: start.y - lift * 0.42)
-        let c2 = CGPoint(x: end.x - dx * 0.14, y: end.y - lift * 0.80)
+        // 控制点几乎贴住弦：c1 沿弦 45% 且只抬 ~8% 弦长，c2 距终点 12% 且压低，形成先平后沉的浅 S 弧。
+        let c1 = CGPoint(x: start.x + dx * 0.45, y: start.y + dy * 0.10)
+        let c2 = CGPoint(x: end.x - dx * 0.12, y: end.y - dy * 0.30)
         let curve = ArmCurve(p0: start, p1: c1, p2: c2, p3: end)
         let path = UIBezierPath()
         path.move(to: start)

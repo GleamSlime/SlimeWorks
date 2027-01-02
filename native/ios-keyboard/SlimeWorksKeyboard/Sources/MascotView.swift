@@ -59,8 +59,10 @@ final class MascotView: UIView {
     private var postureBlend: CGFloat = 0
 
     /// 正在拍键的一侧手：该侧的垂臂隐藏（同一只手在拍键，避免出现「三只手」）。
+    /// 抬手后不立即恢复垂臂——等拍键手臂完成回收（~0.24s）再出现。
     private var strikeHand: MascotHand?
-    private var strikeClearsAtMs: Int = 0
+    /// 抬手时刻 + 240ms（回收动画结束后恢复垂臂）；0 表示仍在按住。
+    private var strikeRestoreAtMs: Int = 0
 
     /// 参考配色（cat-keyboard `CatSkin.black`）：本体 #141518 / 深色模式描边 #3D424F / 胡须 #B5B9C2。
     private let furBlack = UIColor(hex: "#141518") ?? UIColor.black
@@ -154,6 +156,10 @@ final class MascotView: UIView {
             machine.handleSubmit(nowMs: now)
         case .clear:
             machine.handleClear()
+            // 清空/退场：拍键侧立即复位（垂臂恢复），由宿主同步 cancelAll 收回伸出臂。
+            strikeHand = nil
+            strikeRestoreAtMs = 0
+            rebuildHangArms()
         }
         refreshVisuals()
     }
@@ -207,8 +213,9 @@ final class MascotView: UIView {
         let now = nowProvider()
         let changed = machine.tick(nowMs: now)
         if machine.state == .idle { idlePhase += 0.07 }
-        if strikeHand != nil && now >= strikeClearsAtMs {
+        if strikeHand != nil && strikeRestoreAtMs > 0 && now >= strikeRestoreAtMs {
             strikeHand = nil
+            strikeRestoreAtMs = 0
             rebuildHangArms()
         }
         updatePosture()
@@ -250,20 +257,18 @@ final class MascotView: UIView {
         shoulderAnchor(for: .right, in: view)
     }
 
-    /// 标记某侧手正在拍键：该侧垂臂随即隐藏（那只手已伸出），直到 `endStrike` 或兜底超时。
+    /// 标记某侧手正在拍键：该侧垂臂随即隐藏（那只手已伸出），直到 `endStrike` 或清空复位。
     func beginStrike(hand: MascotHand, nowMs: Int) {
         strikeHand = hand
-        // 兜底：若宿主漏报抬起事件（如键盘切换），1.2s 后自动恢复垂臂。
-        strikeClearsAtMs = nowMs + 1200
+        strikeRestoreAtMs = 0
         rebuildHangArms()
     }
 
-    /// 手指抬起：拍键侧手臂收回，该侧垂臂恢复（与 `MascotAnimator.releaseArm` 配对调用）。
+    /// 手指抬起：拍键侧手臂收回；该侧垂臂延迟 ~240ms 恢复（等回收动画走完，避免三只手闪烁）。
+    /// 与 `MascotAnimator.releaseArm` 配对调用。
     func endStrike() {
         guard strikeHand != nil else { return }
-        strikeHand = nil
-        strikeClearsAtMs = 0
-        rebuildHangArms()
+        strikeRestoreAtMs = nowProvider() + 240
     }
 
     // MARK: - 几何
