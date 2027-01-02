@@ -31,6 +31,15 @@ enum LLMCorrection {
         return preedit.allSatisfy { $0.isASCII && $0.isLetter }
     }
 
+    /// 本地无中文候选兜底：生僻词/新词/长尾词本地词库未命中时，较短拼音也允许交给 LLM 尝试转换
+    /// （仅在开启纠错、配置了合法地址、纯字母且长度 4–64 时生效；由调用方确认本地中文候选数为 0）。
+    static func shouldRequestFallback(config: ImeSharedConfig, preedit: String) -> Bool {
+        guard config.llmCorrectEnabled else { return false }
+        guard normalizeEndpoint(config.llmEndpoint) != nil else { return false }
+        guard preedit.count >= 4, preedit.count <= 64 else { return false }
+        return preedit.allSatisfy { $0.isASCII && $0.isLetter }
+    }
+
     /// 规范化服务地址：去空白与末尾 `/`，只接受 http/https 且必须带 host。
     static func normalizeEndpoint(_ raw: String) -> String? {
         var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)

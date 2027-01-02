@@ -20,12 +20,12 @@
 | QWERTY 字母布局、Shift、退格长按重复、空格、强调色回车、`123`、Emoji、地球键 | `Sources/KeyboardLayout.swift`、`KeyCapView.swift`、`KeyboardView.swift` | 面板：字母 / 九宫格 / 符号 / 数字小键盘 / Emoji；键帽圆角/轻阴影/按压缩放/变色；Shift 单次生效；**字母键上划输入数字与中/英两套符号**（键顶小字提示；上划先显示白色凸起气泡，长按 0.5s 切 `j & J` 三格面板，左右滑动选择中间项，松手输入所选项）；**空格右侧「中/英」切换键**（同时切换上划符号表、英文直输/中文拼音）；空格横向滑动移动光标（`HorizontalSlideTracker`） |
 | 工具栏 11 个图标入口 | `Sources/ToolbarView.swift` | 设置、键盘、表情、文字样式、颜文字、对话、主题、贴纸、吉祥物、布局、剪切板；SF Symbols 缺失时回退单字 |
 | 候选栏：双行布局（上行带 `'` 分段的拼音、下行横向候选）+ 首候选胶囊高亮 + 混合 Emoji/数字 + `×N` 徽标 + 展开更多 | `Sources/CandidateBarView.swift`、`ClipboardPanelView.swift` | 候选胶囊复用池（上限 24）；组合串显示在候选文字**上方**（`engine.preeditDisplay` 按音节 `'` 分段，双拼显示展开后全拼）；首候选主题色胶囊；`×N` 为个人词频累计次数；展开为底部浮层列表（最多 60 行）；无候选显示占位或 Full Access 引导 |
-| 本地拼音引擎（`nihao→你好`、`shilaimu→史莱姆`、`nh→泥壕`、模糊前缀、中英混输、数字/Emoji 候选、词频覆盖） | `Sources/PinyinEngine.swift` | 纯 Foundation，可 macOS 单测；内置本地词库（约 380 条，含长句组词所需单字/词组）；详见 §5 |
-| 长句分词组词：`zheyangshurumeiwenti → 这样输入没问题`、`nihaoshijie → 你好世界`、`miao → 喵/秒/苗` | `Sources/PinyinEngine.swift` | `PinyinSyllableSegmenter` 动态规划切分全拼音节（音节表含 zhi/chi/shi/zi/ci/si）；`phraseCandidates` 以音节前缀 + 词典做 beam DP 组词（多字词跨度加权、单字跨度轻度降权，避免逐字拆分反超），输出整句与短前缀候选；`syllableFallbackTable` 全音节常用单字兜底（389 个音节），保证任意合法拼音都有中文候选、长句在词典缺词处用单字衔接成整句 |
+| 本地拼音引擎（富词库 + 索引检索 + 模糊音 + 简拼/混合缩写 + 长句组词 + 自造词 + 个人词频） | `Sources/PinyinEngine.swift`、`PinyinDictionary.swift` | 纯 Foundation，可 macOS 单测；**内置兜底约 380 条 + 随包富词库 `Resources/lite_dict.tsv`（40,486 条，由 `scripts/ime/build_dict.py` 从 rime-ice 生成）**；`PinyinDictionaryIndex` 维护有序拼音/首字母/九宫格签名索引 + 高频混合缩写表（二分定位前缀区间，不再逐键全表扫描）；支持模糊音、简拼前缀、混合缩写（`nhao→你好`）、对数概率 Viterbi 长句组词、自造词（持久化 + 候选浮层「＋记为自造词」入口）、个人词频持久化（UserDefaults）；详见 §5 / §5.1 |
+| 长句分词组词：`zheyangshurumeiwenti → 这样输入没问题`、`jintiantianqizhenhao → 今天天气真好`、`miao → 喵/秒/苗` | `Sources/PinyinEngine.swift` | `PinyinSyllableSegmenter` 动态规划切分全拼音节（音节表含 zhi/chi/shi/zi/ci/si）；`phraseCandidates` 改为 **unigram 对数概率 Viterbi/beam**（每词 −log 全库权重和，避免单字词频巨大导致逐字拆分反超整词；beam 8、跨度 10、每节点 4 候选），≥3 音节整句候选锚定当次最高权重排前并附前缀短句；`syllableFallbackTable` 全音节常用单字兜底，保证任意合法拼音都有候选 |
 | 回车语义：有组合串时按回车直接上屏**原始拼音**（不选首候选）；候选只有点击/空格才选词 | `KeyboardViewController.swift` / `HarnessViewController.swift` | `engine.commitRawPreedit()` 返回原始 preedit 并清空；空格仍提交首候选 |
 | 双拼（小鹤 / 自然码 / 微软）与九宫格 T9 | `Sources/PinyinEngine.swift`、`KeyboardLayout.swift` | `PinyinSchema` 两键一音节展开（`zh→v, ch→i, sh→u`）；`NineKeyMapper.signature` T9 前缀匹配；工具栏「布局」浮层会话内切换；九宫格面板 4 行（数字字母键 + 右列 ⌫/符/回车 + 底行） |
 | 符号面板：左侧 4 分类导航 + 右侧 4×4 分页网格 + 底行 5 键 | `Sources/KeyboardLayout.swift`、`KeyboardView.swift`、`KeyboardViewController.swift` | 常用 74 / 中文 80 / 英文 96 / 表情 64（去重后 `symbolCategories`），每页 16 个；底行 返回 / 锁（`lock.open`↔`lock.fill`）/ 上翻（首页禁用灰）/ 下翻（末页禁用灰）/ 退格；锁定后输入符号不自动返回；未锁定输入后自动回到来源面板 |
-| 长句纠错（Ollama / 云拼音网关，P1，默认关闭） | `Sources/LLMCorrection.swift`、`SharedContracts.swift`、`KeyboardViewController.swift` | 配置字段 `llm_correct_enabled/llm_endpoint/llm_model/llm_timeout_ms` 由主应用写入 `ime_config.json`；仅当开启完全访问、地址为 http/https、组合串 ≥6 纯字母时请求 `/api/generate`（非流式），输出经首行/去前缀/去引号/拒绝拼音回显/限长清洗后插入候选首位（注释「长句纠错」） |
+| 长句纠错 + 本地无中文候选兜底（Ollama / 云拼音网关，P1，默认关闭） | `Sources/LLMCorrection.swift`、`SharedContracts.swift`、`KeyboardViewController.swift` | 配置字段 `llm_correct_enabled/llm_endpoint/llm_model/llm_timeout_ms` 由主应用写入 `ime_config.json`；开启完全访问、地址为 http/https 时：组合串 ≥6 纯字母走长句纠错；**本地词库无任何中文候选（生僻/长尾/新词）时 4 字母起也走 `shouldRequestFallback` 兜底**；请求 `/api/generate`（非流式），输出经清洗后插入候选首位 |
 | 分享扩展快捷同步剪切板（P1） | `ShareExtension/*`、`Sources/SharedContracts.swift`（`ClipboardShareMerger`） | `SlimeWorksShare.appex`（`com.apple.share-services`，支持文本/URL）；把分享文本去重合并进 App Group `ime_clipboard_cache.json`（最多 100 条、256KB 上限、新条目置顶），键盘剪切板浮层即可上屏；嵌入 Harness 并已在模拟器 `pluginkit` 注册 |
 | 联想同步接口 `predictCandidates(preedit:context:)` | `Sources/PinyinEngine.swift` | 纯本地同步实现（下一词词表 + 个人词频 `context_prev` + 缓存上限 24）；**未实现真实 HTTP/加密/节点请求**，`node_predict` 仅预留枚举 |
 | 皮肤解析（`skin_id` → 主题，缺失回退） | `Sources/Theme.swift` | `ThemeCatalog.normalizedSkinId` / `load` / `nextSkinId` |
@@ -270,27 +270,25 @@ xcrun simctl io booted screenshot build/screenshots/05_select_nh_freq.png
   - `context_match_bonus = 1`：该候选的个人词频记录中 `context_prev` 是当前上下文的非空后缀。
   - 并列时按基础分、再按词典/生成顺序稳定排序。
 - **`×N` 徽标**：`Candidate.badgeCount = userFreq`（个人模型累计选择次数，不是连击）；`userFreq == 0` 不显示。
-- **选词**：`select(candidate, context:, nowMs:)` 返回上屏文本、清空组合串、记录累计次数/衰减权重/上下文并生成内存 `SelectionEvent`（队列上限 200，内存告警裁剪到 20）。**不写共享容器、不上报节点**。
+- **选词**：`select(candidate, context:, nowMs:)` 返回上屏文本、清空组合串、记录累计次数/衰减权重/上下文并生成内存 `SelectionEvent`（队列上限 200，内存告警裁剪到 20）。选词结果通过 `UserDefaultsPersonalStorage` 持久化到扩展容器（键 `ime.personal_frequency.v1`，重开键盘仍生效）；**不写共享容器、不上报节点**。
+- **自造词**：`UserDictionaryStore`（键 `ime.user_words.v1`）持久化「拼音 → 中文词」，并入检索索引且权重取词库最大值；精确命中排首位并注释「自造词」；候选浮层顶部「＋ 记为自造词」把当前组合串 + 首候选保存并上屏。
 - **联想**：`predictCandidates(preedit:context:)` 同步；`preedit` 为空时基于 `context` 末尾最长后缀命中内置 `nextWords`（如 `你好 → 世界/吗/呀/👋`），并合并个人词频 `context_prev` 命中（`source=user_history`）；结果缓存上限 24，选词/换词典/内存告警时失效。
-- **未接入**：`librime`、`librime-predict`、`node_predict` 在线联想、词频上报（`ime_report_selection`）、`ime_sync_user_model`。整个扩展**没有任何网络请求代码**（不 import/调用 URLSession/CFNetwork），因此未开 Full Access 时不会发起网络请求这一约束在实现上天然成立。
+- **未接入**：`librime`、`librime-predict`、`node_predict` 在线联想、词频上报（`ime_report_selection`）、`ime_sync_user_model`。网络请求仅存在于 LLM 纠错路径（`LLMCorrectionService`，需开启完全访问且主应用配置地址），其余路径纯本地。
 
-### 5.1 内置词库与 lite 词库
+### 5.1 内置词库、随包富词库与外部 lite 词库
 
-- 内置兜底词典约 380 条（同一拼音可多候选）（`PinyinEngine.builtinEntries`），覆盖：PRD 示例（`ni hao` 你好/泥壕/拟好、`shi lai mu` 史莱姆）、长句组词所需单字与词组（`zhe/zhe yang/shu ru/mei wen ti` 等）、高频单音节、常用词/短语、输入法界面词、常见地名/品牌词、中文数字读法等；不含整句硬编码（长句由 DP 组词生成）。
-- 外部 lite 词库：只读共享容器 `ime/dict/lite/current.txt`，格式（UTF-8 文本）：
-
-```
-# 注释行
-拼音（音节间可空格）<TAB>候选词<TAB>基础权重<数字> [<TAB>简拼权重]
-ni hao	你好	1000	280
-ni hao	泥壕	260	360
-python	派森	600
-```
-
-  - 解析规则：Tab 分隔优先（拼音可含空格）；无 Tab 时接受空白分隔 3–4 列（拼音不含空格）；同 `(拼音, 词)` 覆盖内置权重；新词追加。
-  - 资源上限：文件 ≤ 4 MB、有效行 ≤ 20000、合并后条目 ≤ 12000（超出按基础权重裁剪）；非法行跳过；整文件无有效条目时保持原词典。
-  - 读取失败/缺失 → 使用内置词库（状态占位显示「内置离线词库」）。
-  - 格式为**本次实现自定义**（节点 `lite` 词库当前为 tar 包，尚无既有文本格式约定；主应用落盘链路尚未实现），`Resources/lite_dict.sample.txt` 仅为示例。
+- **内置兜底词典**约 380 条（`PinyinEngine.builtinEntries` + `syllableFallbackEntries`）：PRD 验收示例（`ni hao` 你好/泥壕/拟好、`shi lai mu` 史莱姆）、长句组词所需单字与词组、高频单音节、界面词等；不加载富词库时（如纯逻辑单测）仍按该词典工作。
+- **随包富词库** `Resources/lite_dict.tsv`（**40,486 条**，写入 App bundle，`PinyinEngine.bundledDictionaryURL()` 启动时加载，`dictionaryTag = "builtin-lite"`）：
+  - 生成：`scripts/ime/build_dict.py` 从开源词库 **rime-ice**（`cn_dicts/8105.dict.yaml` 通用规范汉字表 8105 字 + `cn_dicts/base.dict.yaml`）按词频截取 top 32,000 多字词 + 全量单字，输出 `拼音(空格分隔)\t词\t权重\t简拼权重`；缓存源文件在 `build/ime-dict-src/`（CDN 大文件自动按 Range 分块下载）。
+  - 重新生成：`python3 scripts/ime/build_dict.py`（lite，默认写入 iOS 资源）；`python3 scripts/ime/build_dict.py --tier full --out build/ime/full_dict.tsv` 可生成含 `ext`/`tencent` 的桌面全量档。
+  - 许可证：词库数据来自 rime-ice（GPL-3.0），随资源附带 `Resources/lite_dict.LICENSE.txt`；构建脚本位于 `scripts/ime/`，不链接进扩展二进制。
+- **索引检索**（`PinyinDictionary.swift`）：
+  - 有序拼音索引（前缀/精确）、首字母索引（完整/前缀）、九宫格签名索引、高频混合缩写表（top 6000 多字词按「各音节首字母或完整音节」展开，如 `nhao`/`nih`→你好）；查询二分定位前缀区间，只扫描命中区间。
+  - 模糊音：`PinyinEngine.fuzzyVariants` 对 `zh/z、ch/c、sh/s、in/ing、an/ang、en/eng、ian/iang、uan/uang` 做最多 2 处双向替换（罚系数 0.88^depth，最多 16 变体），命中注释「模糊音」。
+- **外部 lite 词库**（App Group 只读 `ime/dict/lite/current.txt`，格式同上；主应用落盘链路仍未实现）：
+  - 解析规则：Tab 分隔优先（拼音可含空格）；无 Tab 时接受空白分隔 3–4 列；同 `(拼音, 词)` 覆盖权重；新词追加。
+  - 资源上限：文件 ≤ 8 MB、有效行 ≤ 60,000、合并后条目 ≤ **50,000**（超出按基础权重裁剪）；非法行跳过；以基础权重覆盖时与内置富词库合并，对外部低权重新词可能被高权重富词库挤出上限。
+  - 读取失败/缺失 → 使用内置兜底 + 随包富词库；`Resources/lite_dict.sample.txt` 保留为格式示例。
 
 ---
 

@@ -11,10 +11,11 @@ xcrun swiftc -O -swift-version 5 \
   "$ROOT/SlimeWorksKeyboard/Sources/SharedContracts.swift" \
   "$ROOT/SlimeWorksKeyboard/Sources/Theme.swift" \
   "$ROOT/SlimeWorksKeyboard/Sources/PinyinEngine.swift" \
+  "$ROOT/SlimeWorksKeyboard/Sources/PinyinDictionary.swift" \
   "$ROOT/SlimeWorksKeyboard/Sources/MascotStateMachine.swift" \
   "$ROOT/SlimeWorksKeyboard/Sources/KeyboardLayout.swift" \
   "$ROOT/SlimeWorksKeyboard/Sources/LLMCorrection.swift" \
   "$ROOT/Tests/main.swift" \
   -o "$OUT/run_tests"
 
-"$OUT/run_tests" "$ROOT/../shared/themes"
+"$OUT/run_tests" "$ROOT/../shared/themes" "$ROOT/SlimeWorksKeyboard/Resources/lite_dict.tsv"

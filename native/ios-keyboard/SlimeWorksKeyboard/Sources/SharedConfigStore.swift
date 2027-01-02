@@ -9,8 +9,8 @@ import Foundation
 final class SharedConfigStore {
     static let maxConfigBytes = 128 * 1024
     static let maxJSONBytes = 1024 * 1024
-    static let maxDictionaryBytes = 4 * 1024 * 1024
-    static let maxDictionaryLines = 20_000
+    static let maxDictionaryBytes = 8 * 1024 * 1024
+    static let maxDictionaryLines = 60_000
 
     let appGroupId: String
     private let fileManager = FileManager.default

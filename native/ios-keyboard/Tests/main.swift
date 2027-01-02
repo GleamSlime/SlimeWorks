@@ -879,6 +879,13 @@ do {
     noEndpoint.llmEndpoint = ""
     check(LLMCorrection.shouldRequest(config: noEndpoint, preedit: "zheyangshurumeiwenti") == false, "未配置地址不请求")
 
+    // 本地无中文候选兜底：4 字母起也可请求（由调用方确认 localChineseCount == 0）
+    check(LLMCorrection.shouldRequestFallback(config: config, preedit: "sijian"), "本地无中文候选时 6 字母以内也允许 LLM 兜底")
+    check(LLMCorrection.shouldRequestFallback(config: config, preedit: "abc") == false, "短于 4 字母不兜底")
+    check(LLMCorrection.shouldRequestFallback(config: disabled, preedit: "sijian") == false, "关闭纠错不兜底")
+    check(LLMCorrection.shouldRequestFallback(config: noEndpoint, preedit: "sijian") == false, "无地址不兜底")
+    check(LLMCorrection.shouldRequestFallback(config: config, preedit: "si'jian") == false, "含分隔符不兜底")
+
     let prompt = LLMCorrection.prompt(pinyin: "zheyangshurumeiwenti", localBest: "这样输入没问题")
     check(prompt.contains("zheyangshurumeiwenti") && prompt.contains("这样输入没问题"), "提示词包含拼音与本地组词参考")
     check(!LLMCorrection.prompt(pinyin: "zheyangshuru", localBest: "").contains("参考"), "无本地参考时不拼接参考行")
@@ -965,6 +972,114 @@ do {
     // 损坏的旧缓存可恢复：忽略不可解析内容并重新建立
     let recovered = ClipboardShareMerger.merge(existingData: Data("not-json".utf8), text: "恢复", nowMs: 42)
     check(recovered.flatMap { ClipboardCacheSnapshot.parse(data: $0) }?.entries.first?.text == "恢复", "损坏缓存可被覆盖重建")
+}
+
+// MARK: - 富词库（随包 lite_dict.tsv）、索引检索、模糊音与混合缩写
+
+section("PinyinEngine 富词库与索引检索")
+do {
+    let dictPath = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : ""
+    check(!dictPath.isEmpty && FileManager.default.fileExists(atPath: dictPath), "随包 lite_dict.tsv 存在")
+    let rich = PinyinEngine(dictionaryURL: URL(fileURLWithPath: dictPath))
+    check(rich.dictionaryEntryCount > 30_000, "随包 lite 词库条目 3 万+，实际 \(rich.dictionaryEntryCount)")
+    check(rich.dictionaryTag == "builtin-lite", "富词库版本标记 builtin-lite")
+
+    // 常用词覆盖（此前 232 条兜底词库缺失的词）
+    check(rich.candidates(for: "juede").first?.text == "觉得", "juede 首候选 觉得，实际 \(rich.candidates(for: "juede").first?.text ?? "nil")")
+    check(rich.candidates(for: "xihuan").first?.text == "喜欢", "xihuan 首候选 喜欢，实际 \(rich.candidates(for: "xihuan").first?.text ?? "nil")")
+    check(rich.candidates(for: "rengongzhineng").first?.text == "人工智能", "rengongzhineng 首候选 人工智能，实际 \(rich.candidates(for: "rengongzhineng").first?.text ?? "nil")")
+    check(rich.candidates(for: "shijie").first?.text == "世界", "shijie 首候选 世界")
+    check(rich.candidates(for: "diannao").first?.text == "电脑", "diannao 首候选 电脑")
+    check(rich.candidates(for: "wenti").first?.text == "问题", "wenti 首候选 问题")
+
+    // 长句 Viterbi 组词（对数概率打分不会被单字拆分反超）
+    let longSentence = rich.candidates(for: "zheyangshurumeiwenti")
+    check(longSentence.first?.text == "这样输入没问题", "长句首候选 这样输入没问题，实际 \(longSentence.first?.text ?? "nil")")
+    check(longSentence.contains { $0.text == "这样" }, "长句输入仍给出前缀短句 这样")
+    let weather = rich.candidates(for: "jintiantianqizhenhao")
+    check(weather.first?.text == "今天天气真好", "今天天气真好，实际 \(weather.first?.text ?? "nil")")
+
+    // 全拼前缀
+    let prefix = rich.candidates(for: "shishi")
+    check(prefix.first?.text == "事实" || prefix.contains { $0.text == "事实" }, "全拼前缀命中 事实（shishi）")
+    check(rich.candidates(for: "shij").contains { $0.text == "时间" }, "未输完音节 shij 前缀命中 时间")
+
+    // 简拼（完整/前缀）
+    check(rich.candidates(for: "zg").contains { $0.text == "中国" }, "简拼 zg 命中 中国")
+    check(rich.candidates(for: "nh").contains { $0.text == "你好" }, "简拼 nh 命中 你好")
+
+    // 混合缩写（首字母 + 完整音节混拼）
+    check(rich.candidates(for: "nhao").contains { $0.text == "你好" }, "混合缩写 nhao 命中 你好")
+    check(rich.candidates(for: "nih").contains { $0.text == "你好" }, "混合缩写 nih 命中 你好")
+
+    // 模糊音（翘舌/平舌、前后鼻音）
+    let fuzzyS = rich.candidates(for: "sijian")
+    check(fuzzyS.contains { $0.text == "时间" && $0.comment == "模糊音" }, "模糊音 sijian 命中 时间，实际 \(fuzzyS.prefix(4).map { $0.text })")
+    let fuzzyZ = rich.candidates(for: "zongguo")
+    check(fuzzyZ.first?.text == "中国", "模糊音 zongguo 首候选 中国，实际 \(fuzzyZ.first?.text ?? "nil")")
+    let fuzzyN = rich.candidates(for: "shijiang")
+    check(fuzzyN.contains { $0.text == "时间" }, "模糊音后鼻音 shijiang 命中 时间")
+    check(PinyinEngine.fuzzyVariants(of: "sijian").contains { $0.variant == "shijian" }, "fuzzyVariants 展开 sijian → shijian")
+
+    // 九宫格走签名索引
+    let nine = PinyinEngine(dictionaryURL: URL(fileURLWithPath: dictPath))
+    nine.setNineKeyMode(true)
+    let nineCandidates = nine.candidates(for: "7445426")
+    check(nineCandidates.contains { $0.text == "时间" }, "九宫格 7445426 命中 时间")
+    check(nineCandidates.count <= PinyinEngine.maxCandidates, "九宫格候选数不超上限")
+
+    // 富词库下自造词仍生效且标注来源
+    check(rich.addUserWord(pinyin: "shi lai mu wang", word: "史莱姆王"), "富词库可添加自造词")
+    let custom = rich.candidates(for: "shilaimuwang")
+    check(custom.first?.text == "史莱姆王" && custom.first?.comment == "自造词", "自造词精确命中排首位并标注 自造词")
+}
+
+// MARK: - 个人词频持久化与自造词
+
+final class InMemoryDictionaryStorage: PersonalDictionaryStorage {
+    var map: [String: Data] = [:]
+    func data(forKey key: String) -> Data? { map[key] }
+    func set(_ data: Data?, forKey key: String) {
+        if let data { map[key] = data } else { map.removeValue(forKey: key) }
+    }
+}
+
+section("个人词频持久化与自造词")
+do {
+    let storage = InMemoryDictionaryStorage()
+    let store = PersonalFrequencyStore(storage: storage)
+    let engine = PinyinEngine(personal: store, loadBundledDictionary: false)
+    if let nihao = engine.candidates(for: "nihao").first {
+        _ = engine.select(nihao, context: "", nowMs: 1_000)
+    }
+    check(store.info(for: "你好")?.count == 1, "选词后个人词频累计 1")
+
+    // 同一 storage 重新构造 → 自动恢复词频，候选带 ×1 徽标
+    let restored = PersonalFrequencyStore(storage: storage)
+    check(restored.info(for: "你好")?.count == 1, "个人词频持久化后重新载入恢复")
+    let userStore = UserDictionaryStore(storage: storage)
+    let engine2 = PinyinEngine(personal: restored, userDictionary: userStore, loadBundledDictionary: false)
+    let restoredTop = engine2.candidates(for: "nihao").first
+    check(restoredTop?.text == "你好" && restoredTop?.badgeCount == 1, "重开后个人词频仍生效并带徽标")
+
+    // 自造词：添加/校验/持久化/参与排序/删除
+    check(userStore.words.isEmpty, "初始无自造词")
+    check(engine2.addUserWord(pinyin: "ai ni ya", word: "爱你呀"), "添加自造词 爱你呀")
+    check(engine2.userWordCount == 1, "自造词数量 1")
+    let custom = engine2.candidates(for: "ainiya")
+    check(custom.first?.text == "爱你呀" && custom.first?.comment == "自造词", "自造词精确命中排首位并标注 自造词")
+    check(engine2.addUserWord(pinyin: "bad123", word: "测试词") == false, "非法拼音拒绝")
+    check(engine2.addUserWord(pinyin: "ce shi", word: "abc") == false, "非中文词拒绝")
+    check(engine2.addUserWord(pinyin: "ai ni ya", word: "爱你呀"), "重复添加幂等成功")
+    check(engine2.userWordCount == 1, "重复添加不产生重复条目")
+
+    let reopenedUsers = UserDictionaryStore(storage: storage)
+    check(reopenedUsers.words == [UserWord(pinyin: "ai ni ya", word: "爱你呀")], "自造词持久化恢复")
+    let engine3 = PinyinEngine(userDictionary: reopenedUsers, loadBundledDictionary: false)
+    check(engine3.candidates(for: "ainiya").contains { $0.text == "爱你呀" }, "重开引擎后自造词仍参与排序")
+    check(engine3.removeUserWord(pinyin: "ai ni ya", word: "爱你呀"), "删除自造词")
+    check(engine3.userWordCount == 0 && !engine3.candidates(for: "ainiya").contains { $0.text == "爱你呀" && $0.comment == "自造词" }, "删除后自造词标记不再出现")
+    check(UserDictionaryStore(storage: storage).words.isEmpty, "删除已持久化")
 }
 
 // MARK: - 汇总

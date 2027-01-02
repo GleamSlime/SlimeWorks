@@ -102,6 +102,9 @@ end
 themes_group.children.each do |ref|
   harness.resources_build_phase.add_file_reference(ref)
 end
+resources_group.children.each do |ref|
+  harness.resources_build_phase.add_file_reference(ref)
+end
 harness.build_configurations.each do |config|
   config.build_settings.merge!(
     'PRODUCT_BUNDLE_IDENTIFIER' => "#{BUNDLE_ID}.harness",

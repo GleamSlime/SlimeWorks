@@ -93,9 +93,22 @@ enum KeyboardSheetBuilder {
         )
     }
 
-    /// 展开更多候选：以列表展示全部候选（含注释与来源）。
-    static func candidates(_ candidates: [Candidate]) -> SheetContent {
-        let rows: [SheetRow] = candidates.prefix(maxCandidateRows).enumerated().map { index, candidate in
+    /// 自造词入口行 id（控制器据此把当前组合串 + 首候选保存为自造词）。
+    static let addUserWordRowId = "userword:add"
+
+    /// 展开更多候选：以列表展示全部候选（含注释与来源）；有组合串时顶部附「记为自造词」入口。
+    static func candidates(_ candidates: [Candidate], preedit: String = "", topCandidate: Candidate? = nil) -> SheetContent {
+        var rows: [SheetRow] = []
+        if !preedit.isEmpty, let top = topCandidate, top.kind == .chinese {
+            rows.append(SheetRow(
+                id: addUserWordRowId,
+                title: "＋ 记为自造词：\(top.text)",
+                subtitle: "拼音 \(preedit) · 保存后下次输入该拼音即排前",
+                symbolName: "plus.circle",
+                enabled: true
+            ))
+        }
+        let candidateRows: [SheetRow] = candidates.prefix(maxCandidateRows).enumerated().map { index, candidate in
             var subtitleParts: [String] = []
             if let comment = candidate.comment, !comment.isEmpty { subtitleParts.append(comment) }
             if let badge = candidate.badgeCount { subtitleParts.append("已选 \(badge) 次") }
@@ -108,12 +121,13 @@ enum KeyboardSheetBuilder {
                 enabled: true
             )
         }
+        rows.append(contentsOf: candidateRows)
         return SheetContent(
             title: "全部候选（\(candidates.count)）",
             notice: nil,
             rows: rows,
             emptyText: rows.isEmpty ? "暂无候选" : nil,
-            footer: "点击候选上屏；数字小键盘面板中的数字会进入组合串。"
+            footer: "点击候选上屏；顶部「记为自造词」保存当前拼音与候选；数字小键盘面板中的数字会进入组合串。"
         )
     }
 
@@ -142,7 +156,14 @@ enum KeyboardSheetBuilder {
     }
 
     static func settingsGuide(skinName: String, dictTag: String, hasFullAccess: Bool) -> SheetContent {
-        let dictLine = dictTag == "builtin" ? "内置离线兜底词库（约 200 词）" : "已加载 lite 词库（\(dictTag)）"
+        let dictLine: String
+        if dictTag == "builtin" {
+            dictLine = "内置离线兜底词库（约 200 词）"
+        } else if dictTag == "builtin-lite" {
+            dictLine = "内置富词库（随包 lite_dict，约 4 万条）"
+        } else {
+            dictLine = "已加载 lite 词库（\(dictTag)）"
+        }
         let accessLine = hasFullAccess ? "已开启「允许完全访问」" : "未开启「允许完全访问」（仅本地输入）"
         return message(
             title: "输入法状态",

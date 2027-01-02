@@ -7,7 +7,12 @@ import UIKit
 final class KeyboardViewController: UIInputViewController {
     private let configStore = SharedConfigStore()
     private let themeStore = ThemeStore()
-    private let engine = PinyinEngine()
+    /// 个人词频与自造词持久化到扩展进程本地 UserDefaults（跨会话保留；节点快照仍由主应用写入共享容器）。
+    private static let personalStorage = UserDefaultsPersonalStorage(defaults: .standard)
+    private let engine = PinyinEngine(
+        personal: PersonalFrequencyStore(storage: KeyboardViewController.personalStorage),
+        userDictionary: UserDictionaryStore(storage: KeyboardViewController.personalStorage)
+    )
     private let keyboardView = KeyboardView()
     private var heightConstraint: NSLayoutConstraint?
 
@@ -166,7 +171,7 @@ final class KeyboardViewController: UIInputViewController {
         if let personal = configStore.loadPersonalFrequency(), personal.nodeId == sharedConfig.nodeId {
             engine.personal.load(personal, nowMs: now)
         }
-        dictTag = "builtin"
+        dictTag = engine.dictionaryTag
         if let lines = configStore.loadLiteDictionaryLines() {
             let count = engine.loadDictionary(lines: lines, versionTag: "lite-\(sharedConfig.dictVersion)")
             if count > 0 { dictTag = "lite-\(sharedConfig.dictVersion)" }
@@ -443,14 +448,20 @@ final class KeyboardViewController: UIInputViewController {
                 state.placeholder = "无候选，按空格输入首候选 / 回车输入原文"
                 state.placeholderIsHint = false
             }
-            maybeRequestLLMCorrection(preedit: preedit, localBest: candidates.first?.text ?? "")
+            let localChineseCount = candidates.filter { $0.kind == .chinese }.count
+            maybeRequestLLMCorrection(
+                preedit: preedit, localBest: candidates.first?.text ?? "", localChineseCount: localChineseCount
+            )
         }
         keyboardView.candidateBar.render(state)
     }
 
-    /// 长句纠错：满足条件时异步请求，结果仍对应当前组合串才插入首候选并刷新候选栏。
-    private func maybeRequestLLMCorrection(preedit: String, localBest: String) {
-        guard hasFullAccessFlag, LLMCorrection.shouldRequest(config: sharedConfig, preedit: preedit) else { return }
+    /// 长句纠错 / 本地无中文候选兜底：满足条件时异步请求，结果仍对应当前组合串才插入首候选并刷新候选栏。
+    private func maybeRequestLLMCorrection(preedit: String, localBest: String, localChineseCount: Int) {
+        guard hasFullAccessFlag else { return }
+        let eligible = LLMCorrection.shouldRequest(config: sharedConfig, preedit: preedit)
+            || (localChineseCount == 0 && LLMCorrection.shouldRequestFallback(config: sharedConfig, preedit: preedit))
+        guard eligible else { return }
         if llmCandidate != nil, llmPreeditKey.hasPrefix(preedit + "|") { return }
         let expectedKey = preedit + "|" + localBest
         llmService.correct(config: sharedConfig, pinyin: preedit, localBest: localBest) { [weak self] candidate in
@@ -473,6 +484,9 @@ final class KeyboardViewController: UIInputViewController {
         }
         if dictTag == "builtin" {
             return ("内置离线词库 · 输入拼音开始", false)
+        }
+        if dictTag == "builtin-lite" {
+            return ("内置词库 · 输入拼音开始", false)
         }
         return ("已加载 lite 词库 · 输入拼音开始", false)
     }
@@ -610,12 +624,34 @@ final class KeyboardViewController: UIInputViewController {
     private func showCandidatesSheet() {
         guard !displayedCandidates.isEmpty else { return }
         let snapshot = displayedCandidates
-        keyboardView.showSheet(KeyboardSheetBuilder.candidates(snapshot), onSelect: { [weak self] rowId in
-            guard let self = self,
-                  let index = Self.parseIndex(rowId, prefix: "cand:"),
+        let preedit = engine.preedit
+        let sheet = KeyboardSheetBuilder.candidates(snapshot, preedit: preedit, topCandidate: snapshot.first)
+        keyboardView.showSheet(sheet, onSelect: { [weak self] rowId in
+            guard let self = self else { return }
+            if rowId == KeyboardSheetBuilder.addUserWordRowId {
+                self.addUserWordFromComposition(topCandidate: snapshot.first)
+                return
+            }
+            guard let index = Self.parseIndex(rowId, prefix: "cand:"),
                   index < snapshot.count else { return }
             self.selectCandidateObject(snapshot[index])
         })
+    }
+
+    /// 把当前组合串与首候选保存为自造词（持久化并立即参与排序），随后按普通选词上屏。
+    private func addUserWordFromComposition(topCandidate: Candidate?) {
+        let preedit = engine.preedit
+        guard !preedit.isEmpty, let topCandidate = topCandidate, topCandidate.kind == .chinese else {
+            keyboardView.showToast("当前没有可保存的中文候选")
+            return
+        }
+        guard engine.addUserWord(pinyin: preedit, word: topCandidate.text) else {
+            keyboardView.showToast("自造词保存失败：请检查拼音格式")
+            return
+        }
+        keyboardView.showToast("已添加自造词：\(topCandidate.text)")
+        selectCandidateObject(topCandidate)
+        refreshCandidateBar()
     }
 
     private func showKaomojiSheet() {

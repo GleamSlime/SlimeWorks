@@ -429,8 +429,20 @@ final class HarnessViewController: UIViewController {
     private func showCandidatesSheet() {
         guard !displayed.isEmpty else { return }
         let snapshot = displayed
-        keyboardView.showSheet(KeyboardSheetBuilder.candidates(snapshot), onSelect: { [weak self] rowId in
-            guard let self = self, rowId.hasPrefix("cand:"), let index = Int(rowId.dropFirst("cand:".count)),
+        let sheet = KeyboardSheetBuilder.candidates(snapshot, preedit: engine.preedit, topCandidate: snapshot.first)
+        keyboardView.showSheet(sheet, onSelect: { [weak self] rowId in
+            guard let self = self else { return }
+            if rowId == KeyboardSheetBuilder.addUserWordRowId {
+                guard let top = snapshot.first else { return }
+                if self.engine.addUserWord(pinyin: self.engine.preedit, word: top.text) {
+                    self.keyboardView.showToast("已添加自造词：\(top.text)")
+                    self.select(top)
+                } else {
+                    self.keyboardView.showToast("自造词保存失败")
+                }
+                return
+            }
+            guard rowId.hasPrefix("cand:"), let index = Int(rowId.dropFirst("cand:".count)),
                   index < snapshot.count else { return }
             self.select(snapshot[index])
         })

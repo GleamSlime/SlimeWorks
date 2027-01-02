@@ -342,13 +342,29 @@ final class PersonalFrequencyStore {
         var contextPrev: String
     }
 
+    private struct PersistedEntry: Codable {
+        let text: String
+        let count: Int
+        let decayed: Double
+        let lastUsedAtMs: Int
+        let contextPrev: String
+    }
+
     /// 内存待上报队列上限：无 Full Access 时不上报，只保留最近事件，防止无限增长。
     static let maxPendingEvents = 200
+    static let storageKey = "ime.personal_frequency.v1"
     /// 个人词频权重半衰期（天），与 PRD 默认值一致。
     var halfLifeDays: Double = 30
 
     private(set) var entries: [String: Entry] = [:]
     private(set) var pendingEvents: [SelectionEvent] = []
+    /// 可选持久化后端：键盘扩展传 `UserDefaults` 实现，选词学习跨启动保留；测试默认 nil（纯内存）。
+    private let storage: PersonalDictionaryStorage?
+
+    init(storage: PersonalDictionaryStorage? = nil) {
+        self.storage = storage
+        loadPersisted()
+    }
 
     /// 载入只读快照：`count` 作为累计次数，`decayed` 由最近使用时间按半衰期折算（简化模型）。
     func load(_ snapshot: PersonalFrequencySnapshot, nowMs: Int) {
@@ -387,6 +403,7 @@ final class PersonalFrequencyStore {
             pendingEvents.removeFirst(pendingEvents.count - Self.maxPendingEvents + 1)
         }
         pendingEvents.append(event)
+        persist()
         return event
     }
 
@@ -398,12 +415,40 @@ final class PersonalFrequencyStore {
         if entries.count > 2000 {
             let sorted = entries.sorted { $0.value.decayed > $1.value.decayed }.prefix(2000)
             entries = Dictionary(uniqueKeysWithValues: sorted.map { ($0.key, $0.value) })
+            persist()
         }
     }
 
     func removeAll() {
         entries.removeAll()
         pendingEvents.removeAll()
+        storage?.set(nil, forKey: Self.storageKey)
+    }
+
+    /// 从持久化后端恢复个人词频（损坏数据静默忽略）。
+    private func loadPersisted() {
+        guard let storage, let data = storage.data(forKey: Self.storageKey),
+              let decoded = try? JSONDecoder().decode([PersistedEntry].self, from: data) else { return }
+        for item in decoded where item.count > 0 && !item.text.isEmpty {
+            entries[item.text] = Entry(
+                count: item.count,
+                decayed: max(0, item.decayed),
+                lastUsedAtMs: item.lastUsedAtMs,
+                contextPrev: item.contextPrev
+            )
+        }
+    }
+
+    private func persist() {
+        guard let storage else { return }
+        let list = entries.map {
+            PersistedEntry(
+                text: $0.key, count: $0.value.count, decayed: $0.value.decayed,
+                lastUsedAtMs: $0.value.lastUsedAtMs, contextPrev: $0.value.contextPrev
+            )
+        }
+        guard let data = try? JSONEncoder().encode(list) else { return }
+        storage.set(data, forKey: Self.storageKey)
     }
 }
 
@@ -411,9 +456,12 @@ final class PersonalFrequencyStore {
 
 /// 本地全拼输入引擎（不依赖 librime）。
 ///
-/// 能力：内置最小全拼词典（全拼精确 / 模糊前缀 / 简拼首字母 / 中英混输 / 数字与 Emoji 混排候选）、
-/// 个人词频加权（共享容器只读快照 + 会话内选词学习）、上下文联想（`predictCandidates`，纯本地词表 + 个人词频上下文）。
-/// 未实现：librime 静态库、节点在线联想（`node_predict` 仅预留）、词频上报与写共享容器。
+/// 能力：内置最小全拼词典 + 随包 `lite_dict.tsv` 富词库（约 4 万条，全拼精确 / 模糊前缀 / 模糊音 /
+/// 简拼首字母及前缀 / 混合缩写如 `nhao`→你好 / 长句 Viterbi 组词 / 九宫格 T9 / 中英混输 /
+/// 数字与 Emoji 混排候选）、自造词（持久化）、个人词频加权（共享容器只读快照 + 持久化会话学习）、
+/// 上下文联想（`predictCandidates`，纯本地词表 + 个人词频上下文）。
+/// 索引由 `PinyinDictionaryIndex` 维护（有序拼音/首字母/九宫格/混合缩写），查询走二分定位前缀区间。
+/// 未实现：librime 静态库、节点在线联想（`node_predict` 仅预留）、词频上报（节点侧）。
 final class PinyinEngine {
     // 排序参数：与 PRD 统一排序公式同语义（客户端本地兜底实现；节点侧 Rust 为权威实现）。
     static let alpha: Double = 0.8
@@ -421,20 +469,57 @@ final class PinyinEngine {
     static let emojiBaseRatio: Double = 0.45
     static let maxCandidates = 96
     static let maxPreeditLength = 48
-    /// 合并词典后的条目上限：lite 词库再大也裁剪到该数量，守住扩展内存。
-    static let maxDictionaryEntries = 12_000
+    /// 合并词典后的条目上限（内置兜底 + 随包 lite 词库约 4.05 万条 + 外部覆盖/自造词留余量）。
+    /// 索引化后查询不再全表扫描，上限提高以容纳完整 lite 词库。
+    static let maxDictionaryEntries = 50_000
     private static let maxPredictCache = 24
 
     private(set) var preedit: String = ""
     private(set) var entries: [DictEntry] = []
     let personal: PersonalFrequencyStore
+    /// 自造词存储（持久化 + 并入检索索引）。
+    let userDictionary: UserDictionaryStore
     private var predictCache: [String: [Candidate]] = [:]
-    private var pinyinIndex: [String: [DictEntry]] = [:]
+    /// 非自造词的词库条目（内置兜底 + 资源词库 + 外部 lite 覆盖合并后的结果）。
+    private var dictionaryEntries: [DictEntry] = []
+    /// 检索索引（含自造词合并后的最终条目）。
+    private var index = PinyinDictionaryIndex()
     private var dictionaryVersionTag: String = "builtin"
 
-    init(personal: PersonalFrequencyStore = PersonalFrequencyStore()) {
+    init(
+        personal: PersonalFrequencyStore = PersonalFrequencyStore(),
+        userDictionary: UserDictionaryStore = UserDictionaryStore(),
+        dictionaryURL: URL? = nil,
+        loadBundledDictionary: Bool = true
+    ) {
         self.personal = personal
+        self.userDictionary = userDictionary
         rebuild(with: Self.builtinEntries + Self.syllableFallbackEntries)
+        if loadBundledDictionary {
+            let url = dictionaryURL ?? Self.bundledDictionaryURL()
+            if let url, let lines = Self.readDictionaryLines(at: url) {
+                let loaded = loadDictionary(lines: lines, versionTag: "builtin-lite")
+                if loaded > 0 { dictionaryVersionTag = "builtin-lite" }
+            }
+        }
+    }
+
+    /// 随包富词库 `lite_dict.tsv`（由 `scripts/ime/build_dict.py` 从 rime-ice 生成）。
+    static func bundledDictionaryURL() -> URL? {
+        Bundle.main.url(forResource: "lite_dict", withExtension: "tsv")
+    }
+
+    /// 读取词典文本文件为行数组（有大小上限，防止异常文件拖垮扩展内存）。
+    static func readDictionaryLines(at url: URL, maxBytes: Int = 8 * 1024 * 1024) -> [String]? {
+        guard let data = try? Data(contentsOf: url), data.count <= maxBytes,
+              let text = String(data: data, encoding: .utf8) else { return nil }
+        var lines: [String] = []
+        lines.reserveCapacity(data.count / 24)
+        text.enumerateLines { line, _ in
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty && !trimmed.hasPrefix("#") { lines.append(trimmed) }
+        }
+        return lines.isEmpty ? nil : lines
     }
 
     // MARK: 输入状态
@@ -538,9 +623,9 @@ final class PinyinEngine {
         let parsed = lines.compactMap { DictEntry.parse(line: $0) }
         guard !parsed.isEmpty else { return 0 }
         var merged: [String: DictEntry] = [:]
-        merged.reserveCapacity(min(entries.count + parsed.count, Self.maxDictionaryEntries * 2))
-        for entry in entries { merged[entry.pinyin + "\u{1F}" + entry.word] = entry }
-        for entry in parsed { merged[entry.pinyin + "\u{1F}" + entry.word] = entry }
+        merged.reserveCapacity(min(dictionaryEntries.count + parsed.count, Self.maxDictionaryEntries * 2))
+        for entry in dictionaryEntries { merged[PinyinDictionaryIndex.entryKey(entry)] = entry }
+        for entry in parsed { merged[PinyinDictionaryIndex.entryKey(entry)] = entry }
         var list = Array(merged.values)
         if list.count > Self.maxDictionaryEntries {
             list.sort { $0.weight > $1.weight }
@@ -554,13 +639,31 @@ final class PinyinEngine {
     var dictionaryTag: String { dictionaryVersionTag }
     var dictionaryEntryCount: Int { entries.count }
 
+    /// 新增自造词（拼音 + 中文词）：持久化并立即参与候选排序，成功返回 true。
+    @discardableResult
+    func addUserWord(pinyin: String, word: String) -> Bool {
+        guard userDictionary.add(pinyin: pinyin, word: word) else { return false }
+        rebuildIndex()
+        return true
+    }
+
+    /// 删除自造词；成功返回 true。
+    @discardableResult
+    func removeUserWord(pinyin: String, word: String) -> Bool {
+        guard userDictionary.remove(pinyin: pinyin, word: word) else { return false }
+        rebuildIndex()
+        return true
+    }
+
+    var userWordCount: Int { userDictionary.words.count }
+
     private func rebuild(with list: [DictEntry]) {
         // 同 (pinyin, word) 去重，保留先出现（内置优先）或权重更高者。
         var seen: [String: Int] = [:]
         var unique: [DictEntry] = []
         unique.reserveCapacity(list.count)
         for entry in list {
-            let key = entry.pinyin + "\u{1F}" + entry.word
+            let key = PinyinDictionaryIndex.entryKey(entry)
             if let index = seen[key] {
                 if entry.weight > unique[index].weight { unique[index] = entry }
             } else {
@@ -568,10 +671,28 @@ final class PinyinEngine {
                 unique.append(entry)
             }
         }
-        entries = unique
-        var index: [String: [DictEntry]] = [:]
-        for entry in unique { index[entry.pinyin, default: []].append(entry) }
-        pinyinIndex = index
+        dictionaryEntries = unique
+        rebuildIndex()
+    }
+
+    /// 重建最终检索条目 = 词库条目 ∪ 自造词，并刷新索引。
+    /// 自造词权重取词库最大权重，保证其精确命中时排在前面，再叠加个人词频。
+    private func rebuildIndex() {
+        let maxWeight = dictionaryEntries.map { $0.weight }.max() ?? 1000
+        let userWeight = max(1000, maxWeight)
+        let userEntries = userDictionary.makeEntries(weight: userWeight)
+        var merged: [String: DictEntry] = [:]
+        merged.reserveCapacity(dictionaryEntries.count + userEntries.count)
+        for entry in dictionaryEntries { merged[PinyinDictionaryIndex.entryKey(entry)] = entry }
+        var keys: Set<String> = []
+        for entry in userEntries {
+            let key = PinyinDictionaryIndex.entryKey(entry)
+            merged[key] = entry
+            keys.insert(key)
+        }
+        let combined = Array(merged.values)
+        entries = combined
+        index.rebuild(entries: combined, userWordKeys: keys)
         invalidatePredictCache()
     }
 
@@ -689,37 +810,79 @@ final class PinyinEngine {
         return letterCandidates(letters)
     }
 
-    /// 纯字母：全拼精确 > 模糊前缀 > 简拼 > 长句组词 > Emoji 混排 > 英文兜底。
+    /// 纯字母：全拼精确/前缀（含模糊音）> 简拼（完整/前缀）> 混合缩写 > 长句组词 > Emoji 混排 > 英文兜底。
     /// 双拼方案下先展开为全拼再查询；九宫格走 `nineKeyCandidates`。
     private func letterCandidates(_ letters: String) -> [RawCandidate] {
         guard !letters.isEmpty else { return [] }
         let search = fullPinyin(for: letters)
         var raw: [RawCandidate] = []
         var maxChineseBase: Double = 0
-        for entry in entries {
-            if entry.pinyin == search {
-                raw.append(RawCandidate(text: entry.word, comment: nil, source: .localDict, kind: .chinese, base: entry.weight))
-                if entry.weight > maxChineseBase { maxChineseBase = entry.weight }
-            } else if entry.pinyin.hasPrefix(search) {
-                // 模糊前缀：前缀越接近完整音节、权重越高
-                let ratio = Double(search.count) / Double(max(entry.pinyin.count, 1))
-                let base = entry.weight * (0.45 + 0.25 * ratio)
-                raw.append(RawCandidate(text: entry.word, comment: nil, source: .localDict, kind: .chinese, base: base))
-                if base > maxChineseBase { maxChineseBase = base }
-            }
-            // 简拼：如 nh → 你好 / 泥壕；仅长度 ≥2 时启用，避免与单字母前缀重复
-            if search.count >= 2 && entry.initials == search && entry.pinyin != search {
-                raw.append(RawCandidate(text: entry.word, comment: "简拼", source: .localDict, kind: .chinese, base: entry.shortWeight))
-                if entry.shortWeight > maxChineseBase { maxChineseBase = entry.shortWeight }
+
+        func append(_ entry: DictEntry, base: Double, comment: String? = nil) {
+            let resolvedComment = comment ?? (index.isUserWord(entry) ? "自造词" : nil)
+            raw.append(RawCandidate(
+                text: entry.word, comment: resolvedComment, source: .localDict, kind: .chinese, base: base
+            ))
+            if base > maxChineseBase { maxChineseBase = base }
+        }
+
+        // 1) 全拼精确 / 前缀 + 模糊音（z=zh、c=ch、s=sh、in=ing、an=ang、en=eng、ian=iang、uan=uang）：
+        //    有序拼音索引二分定位前缀区间，只扫描命中区间。
+        for item in Self.fuzzyVariants(of: search) {
+            let variant = item.variant
+            let penalty = item.penalty
+            let isFuzzy = penalty < 0.999
+            let range = index.pinyinRange(prefix: variant)
+            guard !range.isEmpty else { continue }
+            for pos in range {
+                let entry = index.pinyinEntry(at: pos)
+                if entry.pinyin == variant {
+                    append(entry, base: entry.weight * penalty, comment: isFuzzy ? "模糊音" : nil)
+                } else {
+                    // 模糊前缀：前缀越接近完整音节、权重越高
+                    let ratio = Double(variant.count) / Double(max(entry.pinyin.count, 1))
+                    append(entry, base: entry.weight * (0.45 + 0.25 * ratio) * penalty,
+                           comment: isFuzzy ? "模糊音" : nil)
+                }
             }
         }
-        // 长句组词：整串音节切分后按词典做动态规划组词（如 zheyangshurumeiwenti → 这样输入没问题）。
-        let phraseRaw = phraseCandidates(search: search)
-        for item in phraseRaw {
+        // 2) 简拼（首字母）：支持完整简拼与简拼前缀（如 nh → 你好；nhx → 多字词首字母前缀）。
+        if search.count >= 2, search.count <= 12 {
+            let range = index.initialsRange(prefix: search)
+            for pos in range {
+                let entry = index.initialsEntry(at: pos)
+                guard !entry.initials.isEmpty else { continue }
+                if entry.initials == search {
+                    append(entry, base: entry.shortWeight, comment: "简拼")
+                } else if entry.initials.hasPrefix(search) {
+                    let ratio = Double(search.count) / Double(max(entry.initials.count, 1))
+                    append(entry, base: entry.shortWeight * (0.45 + 0.25 * ratio), comment: "简拼")
+                }
+            }
+        }
+        // 3) 混合缩写（各音节取首字母或完整音节，如 nhao / nih → 你好）：仅覆盖高频多字词。
+        if search.count >= 2, search.count <= 16 {
+            let range = index.mixedRange(prefix: search)
+            for pos in range {
+                let item = index.mixedKey(at: pos)
+                let exact = item.key == search
+                // 2 字母查询只认纯首字母索引（避免前缀噪声）；混合表只匹配更长前缀或精确键。
+                if !exact && search.count < 3 { continue }
+                let entry = index.entry(at: item.entryIndex)
+                let ratio = exact ? 1.0 : Double(search.count) / Double(max(item.key.count, 1))
+                let base = entry.weight * (exact ? 0.27 : 0.16 + 0.10 * ratio)
+                append(entry, base: base, comment: "简拼")
+            }
+        }
+        // 4) 长句组词：整串音节切分后按词典做动态规划组词（如 zheyangshurumeiwenti → 这样输入没问题）。
+        //    已由全拼精确命中同文本时保留原候选（注释与权重更准），组词候选排在整句首位。
+        let phraseRaw = phraseCandidates(search: search, anchorBase: max(maxChineseBase, 1000))
+        let existingChineseTexts = Set(raw.filter { $0.kind == .chinese }.map { $0.text })
+        for item in phraseRaw where !existingChineseTexts.contains(item.text) {
             raw.append(item)
             if item.base > maxChineseBase { maxChineseBase = item.base }
         }
-        // Emoji 混排：取权重靠前的中文候选映射 Emoji（最多 4 个）
+        // 5) Emoji 混排：取权重靠前的中文候选映射 Emoji（最多 4 个）
         if maxChineseBase > 0 {
             let topChinese = raw.filter { $0.kind == .chinese }.sorted { $0.base > $1.base }.prefix(4)
             for item in topChinese {
@@ -749,68 +912,145 @@ final class PinyinEngine {
         return raw
     }
 
-    /// 长句组词：把完整音节串按词典最优路径拼接为整句候选；同时给出前几个音节的短句候选。
-    private func phraseCandidates(search: String) -> [RawCandidate] {
+    /// 模糊音变体：对输入串按常见模糊对（z/zh、c/ch、s/sh、in/ing、an/ang、en/eng、ian/iang、uan/uang）
+    /// 做最多 2 处双向替换，返回 (变体, 罚系数)；原串排第一且罚系数为 1。最多展开 16 个变体。
+    static func fuzzyVariants(of input: String) -> [(variant: String, penalty: Double)] {
+        guard input.count >= 2, input.allSatisfy({ $0.isASCII && $0.isLetter }) else {
+            return [(input, 1.0)]
+        }
+        let rules: [(long: String, plain: String)] = [
+            ("zh", "z"), ("ch", "c"), ("sh", "s"),
+            ("iang", "ian"), ("uang", "uan"), ("ing", "in"),
+            ("ang", "an"), ("eng", "en"),
+        ]
+        var results: [(String, Double)] = [(input, 1.0)]
+        var seen: Set<String> = [input]
+        var frontier: [String] = [input]
+        let maxEdits = 2
+        let maxVariants = 16
+        for depth in 1...maxEdits {
+            var next: [String] = []
+            for base in frontier {
+                for rule in rules {
+                    var candidates: [String] = []
+                    if let short = collapseLong(base, long: rule.long, short: rule.plain) { candidates.append(short) }
+                    if let expanded = expandPlain(base, plain: rule.plain, long: rule.long) { candidates.append(expanded) }
+                    for candidate in candidates where !seen.contains(candidate) {
+                        seen.insert(candidate)
+                        results.append((candidate, pow(0.88, Double(depth))))
+                        next.append(candidate)
+                        if results.count >= maxVariants { return results }
+                    }
+                }
+            }
+            frontier = next
+            if frontier.isEmpty { break }
+        }
+        return results
+    }
+
+    /// 翘舌/后鼻音 → 平舌/前鼻音（`zh`→`z`、`ang`→`an` 等）。
+    private static func collapseLong(_ input: String, long: String, short: String) -> String? {
+        guard input.contains(long) else { return nil }
+        let replaced = input.replacingOccurrences(of: long, with: short)
+        return replaced == input ? nil : replaced
+    }
+
+    /// 平舌/前鼻音 → 翘舌/后鼻音（`z`→`zh`、`an`→`ang` 等）；已处于长形式的片段原样保留。
+    private static func expandPlain(_ input: String, plain: String, long: String) -> String? {
+        let plainChars = Array(plain)
+        let longChars = Array(long)
+        let chars = Array(input)
+        var out = ""
+        out.reserveCapacity(chars.count + 4)
+        var i = 0
+        var changed = false
+        while i < chars.count {
+            if i + longChars.count <= chars.count, Array(chars[i..<(i + longChars.count)]) == longChars {
+                out.append(contentsOf: chars[i..<(i + longChars.count)])
+                i += longChars.count
+                continue
+            }
+            if i + plainChars.count <= chars.count, Array(chars[i..<(i + plainChars.count)]) == plainChars {
+                out.append(contentsOf: longChars)
+                i += plainChars.count
+                changed = true
+                continue
+            }
+            out.append(chars[i])
+            i += 1
+        }
+        return changed ? out : nil
+    }
+
+    /// 长句组词（Viterbi/beam）：按 unigram 对数概率（log(weight) − log(全库权重和)）对整串音节动态规划，
+    /// 每个词计一次分词成本（−logZ），自然避免「逐字拆分」因单字词频巨大压过整词；
+    /// 覆盖整句的最优路径锚定到当次候选最大权重附近（保证长句输入时整句候选排前），并补充前缀短句候选。
+    private func phraseCandidates(search: String, anchorBase: Double) -> [RawCandidate] {
         let syllables = PinyinSyllableSegmenter.segmentLetterRun(search)
         guard syllables.count >= 2, syllables.allSatisfy({ PinyinSyllableSegmenter.isValidSyllable($0) }) else { return [] }
         let n = syllables.count
         var prefixes: [String] = [""]
         prefixes.reserveCapacity(n + 1)
         for syllable in syllables { prefixes.append(prefixes[prefixes.count - 1] + syllable) }
-        // beams[i]：覆盖前 i 个音节的最优若干路径（按得分降序，去重文本）。
-        var beams: [[(text: String, base: Double, words: Int)]] = Array(repeating: [], count: n + 1)
+        let logZ = index.logTotalWeight
+        // beams[i]：覆盖前 i 个音节的最优若干路径（按对数概率降序，去重文本）。
+        var beams: [[(text: String, score: Double, words: Int)]] = Array(repeating: [], count: n + 1)
         beams[0] = [("", 0, 0)]
         for i in 0..<n where !beams[i].isEmpty {
-            let upper = min(n, i + 8)
+            let upper = min(n, i + 10)
             for j in (i + 1)...upper {
                 let start = prefixes[i].count
                 let end = prefixes[j].count
                 let key = String(prefixes[j][prefixes[j].index(prefixes[j].startIndex, offsetBy: start)..<prefixes[j].index(prefixes[j].startIndex, offsetBy: end)])
-                guard let matches = pinyinIndex[key], !matches.isEmpty else { continue }
-                let top = matches.sorted { $0.weight > $1.weight }.prefix(2)
-                for entry in top {
-                    // 多字词优先：整词跨度越长，组词权重加成越高，避免被逐字拆分反超；单字跨度轻度降权。
-                    let spanLength = j - i
-                    let wordBonus: Double
-                    if entry.word.count >= 2 {
-                        wordBonus = 1.0 + 1.35 * Double(spanLength - 1)
-                    } else {
-                        wordBonus = 0.8
-                    }
-                    let spanWeight = entry.weight * wordBonus
+                let matches = index.exactPinyin(key)
+                guard !matches.isEmpty else { continue }
+                for entry in matches.prefix(4) {
+                    let wordScore = log(Double(max(entry.weight, 1)) + 1) - logZ
+                    // 同分词成本下轻微偏好长词，抑制无意义的单字碎片切分。
+                    let lengthBonus: Double = entry.word.count >= 2 ? 0.35 * Double(min(entry.word.count, 4) - 1) : 0
+                    let step = wordScore + lengthBonus
                     for path in beams[i] {
                         let text = path.text + entry.word
-                        let base = path.base + spanWeight
+                        let score = path.score + step
                         if let existing = beams[j].firstIndex(where: { $0.text == text }) {
-                            if beams[j][existing].base < base { beams[j][existing] = (text, base, path.words + 1) }
+                            if beams[j][existing].score < score { beams[j][existing] = (text, score, path.words + 1) }
                         } else {
-                            beams[j].append((text, base, path.words + 1))
+                            beams[j].append((text, score, path.words + 1))
                         }
                     }
                 }
-                beams[j].sort { $0.base > $1.base }
-                if beams[j].count > 4 { beams[j] = Array(beams[j].prefix(4)) }
+                beams[j].sort { $0.score > $1.score }
+                if beams[j].count > 8 { beams[j] = Array(beams[j].prefix(8)) }
             }
         }
         var result: [RawCandidate] = []
-        for path in beams[n].prefix(3) where path.words >= 1 {
+        guard let bestFull = beams[n].first else { return [] }
+        let anchor = max(anchorBase, 1)
+        // 整句覆盖 ≥3 音节时提升整句候选到首位；2 音节多为「字+字」碎片，不应压过精确/模糊词。
+        let fullCoverageFactor: Double = n >= 3 ? 1.15 : 0.42
+        for (rank, path) in beams[n].prefix(4).enumerated() where path.words >= 1 {
+            let relative = exp(min(0, path.score - bestFull.score))
+            let base = anchor * fullCoverageFactor * relative - Double(rank) * 0.001
             result.append(RawCandidate(
                 text: path.text, comment: "组词", source: .localDict, kind: .chinese,
-                base: path.base * 0.6
+                base: max(1, base)
             ))
         }
-        // 前缀短句候选（如输入整句时仍给出「这样」），从最短前缀开始补充，按句长递减。
+        // 前缀短句候选（如输入整句时仍给出「这样」），从最短前缀开始补充，按未覆盖音节数衰减。
         if n >= 3 {
             var added = 0
             for k in 2..<n {
                 guard let path = beams[k].first else { continue }
                 if result.contains(where: { $0.text == path.text }) { continue }
+                let relative = exp(min(0, path.score - bestFull.score))
+                let base = anchor * 0.42 * relative - Double(n - k) * 10
                 result.append(RawCandidate(
                     text: path.text, comment: "组词", source: .localDict, kind: .chinese,
-                    base: path.base * 0.42 - Double(n - k) * 10
+                    base: max(1, base)
                 ))
                 added += 1
-                if added >= 3 { break }
+                if added >= 4 { break }
             }
         }
         return result
@@ -819,15 +1059,24 @@ final class PinyinEngine {
     /// 九宫格 T9：把 2-9 数字串按拼音签名前缀匹配词典，权重高者优先。
     private func nineKeyCandidates(_ digits: String) -> [RawCandidate] {
         var raw: [RawCandidate] = []
-        for entry in entries {
+        // 九宫格签名索引二分定位前缀区间（替代全表逐条计算签名）。
+        let range = index.nineKeyRange(prefix: digits)
+        for pos in range {
+            let entry = index.nineKeyEntry(at: pos)
             let signature = NineKeyMapper.signature(entry.pinyin)
             guard !signature.isEmpty, signature.hasPrefix(digits) else { continue }
+            let base: Double
             if signature == digits {
-                raw.append(RawCandidate(text: entry.word, comment: nil, source: .localDict, kind: .chinese, base: entry.weight))
+                base = entry.weight
             } else {
                 let ratio = Double(digits.count) / Double(max(signature.count, 1))
-                raw.append(RawCandidate(text: entry.word, comment: nil, source: .localDict, kind: .chinese, base: entry.weight * (0.35 + 0.3 * ratio)))
+                base = entry.weight * (0.35 + 0.3 * ratio)
             }
+            raw.append(RawCandidate(
+                text: entry.word,
+                comment: index.isUserWord(entry) ? "自造词" : nil,
+                source: .localDict, kind: .chinese, base: base
+            ))
         }
         raw.append(RawCandidate(text: digits, comment: "数字", source: .localDict, kind: .number, base: 120))
         return raw
