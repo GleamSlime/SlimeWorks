@@ -32,6 +32,7 @@
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		7A771EA67DB3F4BACC675DD1 /* WidgetNodeClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1D1F011BB2485731CE308F6 /* WidgetNodeClient.swift */; };
 		800519C55A799CF8EEBF30B2 /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AF30275B843D38A23371DCB1 /* Pods_Runner.framework */; };
+		818746422345FCF59A5FF595 /* LLMCorrection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AC653D0F3329E454AF5C794 /* LLMCorrection.swift */; };
 		83318C9B95ED5A5EE2E55366 /* SlimeWorksKeyboard.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = C3F7310E46D64327BF564F2C /* SlimeWorksKeyboard.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		8CAE3D2300B8A348AE62E67A /* PinyinEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 936624A41249AAD00395C967 /* PinyinEngine.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
@@ -143,6 +144,7 @@
 		97C146FD1CF9000F007C117D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		9AC653D0F3329E454AF5C794 /* LLMCorrection.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LLMCorrection.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B5C /* LibraryWidgetModels.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LibraryWidgetModels.swift; path = ../widgets/WidgetCore/Sources/WidgetCore/LibraryWidgetModels.swift; sourceTree = "<group>"; };
 		A562487DF5F910F0D3F29F5F /* WidgetViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WidgetViews.swift; path = ../widgets/WidgetCore/Sources/SlimeWidgetExtension/WidgetViews.swift; sourceTree = "<group>"; };
 		A956A44A38E9E6C1EDC58D6D /* Pods-RunnerTests.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.release.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.release.xcconfig"; sourceTree = "<group>"; };
@@ -250,6 +252,7 @@
 				253D254E6DE881EEDDC77F0C /* Theme+UIKit.swift */,
 				F576D28CC9C970F54BD1C687 /* Theme.swift */,
 				F5AC99BF0B42867B9A67C32A /* ToolbarView.swift */,
+				9AC653D0F3329E454AF5C794 /* LLMCorrection.swift */,
 			);
 			name = Sources;
 			path = Sources;
@@ -693,6 +696,7 @@
 				31249614167A407F21897BE3 /* Theme+UIKit.swift in Sources */,
 				6B2445061DA772ADCAD54E2C /* Theme.swift in Sources */,
 				1CD602DD818E9F42A25EEB18 /* ToolbarView.swift in Sources */,
+				818746422345FCF59A5FF595 /* LLMCorrection.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
